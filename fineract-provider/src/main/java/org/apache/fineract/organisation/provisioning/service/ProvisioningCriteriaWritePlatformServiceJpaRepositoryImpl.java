@@ -85,9 +85,7 @@ public class ProvisioningCriteriaWritePlatformServiceJpaRepositoryImpl implement
 
     @Override
     public CommandProcessingResult deleteProvisioningCriteria(Long criteriaId) {
-        if (!this.provisioningCriteriaRepository.existsById(criteriaId)) {
-            throw new ProvisioningCriteriaNotFoundException(criteriaId);
-        }
+        this.provisioningCriteriaRepository.findById(criteriaId).orElseThrow(() -> new ProvisioningCriteriaNotFoundException(criteriaId));
         if (this.provisioningEntriesReadPlatformService.retrieveProvisioningEntryDataByCriteriaId(criteriaId) != null) {
             throw new ProvisioningCriteriaCannotBeDeletedException(criteriaId);
         }
@@ -105,15 +103,12 @@ public class ProvisioningCriteriaWritePlatformServiceJpaRepositoryImpl implement
             if (provisioningCriteria == null) {
                 throw new ProvisioningCategoryNotFoundException(criteriaId);
             }
-            // A request without loanProducts or definitions keeps the current ones
-            final List<LoanProduct> products = command.parameterExists(ProvisioningCriteriaConstants.JSON_LOANPRODUCTS_PARAM)
-                    ? this.provisioningCriteriaAssembler.parseLoanProducts(command.parsedJson())
-                    : null;
-            provisioningCriteria.update(command, products);
-            if (command.parameterExists(ProvisioningCriteriaConstants.JSON_PROVISIONING_DEFINITIONS_PARAM)) {
+            List<LoanProduct> products = this.provisioningCriteriaAssembler.parseLoanProducts(command.parsedJson());
+            final Map<String, Object> changes = provisioningCriteria.update(command, products);
+            if (!changes.isEmpty()) {
                 updateProvisioningCriteriaDefinitions(provisioningCriteria, command);
+                provisioningCriteriaRepository.saveAndFlush(provisioningCriteria);
             }
-            provisioningCriteriaRepository.saveAndFlush(provisioningCriteria);
             return new CommandProcessingResultBuilder() //
                     .withCommandId(command.commandId()) //
                     .withEntityId(provisioningCriteria.getId()) //
@@ -174,6 +169,6 @@ public class ProvisioningCriteriaWritePlatformServiceJpaRepositoryImpl implement
         }
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.provisioning.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

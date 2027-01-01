@@ -21,6 +21,7 @@ package org.apache.fineract.investor.service;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.service.Page;
@@ -58,9 +59,7 @@ public class ExternalAssetOwnerLoanProductAttributesReadServiceImpl implements E
     }
 
     @Override
-    // The separator keeps the two parts apart: concatenated bare, loan product 1 with attribute key "23" and loan
-    // product 12 with attribute key "3" both key on "123", and the read path does not reject a numeric key.
-    @Cacheable(cacheNames = "externalAssetOwnerLoanProductAttributes", key = "{T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier(), #loanProductId, #attributeKey}", unless = "#attributeKey == null")
+    @Cacheable(cacheNames = "externalAssetOwnerLoanProductAttributes", key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat(#loanProductId.toString() + #attributeKey)", unless = "#attributeKey == null")
     public Page<ExternalTransferLoanProductAttributesData> retrieveAllLoanProductAttributesByLoanProductId(final Long loanProductId,
             final String attributeKey) {
         validateLoanProduct(loanProductId);
@@ -73,6 +72,12 @@ public class ExternalAssetOwnerLoanProductAttributesReadServiceImpl implements E
 
         return new Page<>(pageOfAttributeData.getContent().stream().map(mapper::mapLoanProductAttributes).toList(),
                 pageOfAttributeData.getNumberOfElements());
+    }
+
+    @Override
+    public Optional<String> getAttributeValue(final Long loanProductId, final String attributeKey) {
+        return retrieveAllLoanProductAttributesByLoanProductId(loanProductId, attributeKey).getPageItems().stream().findFirst()
+                .map(ExternalTransferLoanProductAttributesData::getAttributeValue);
     }
 
     private void addAttributeValues(List<ExternalTransferLoanProductAttributesTemplateData> result,

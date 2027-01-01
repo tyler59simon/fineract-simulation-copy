@@ -110,9 +110,10 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
 
         DateFormat dateFormat = new SimpleDateFormat("dd MMMM yyyy", Locale.US);
         dateFormat.setTimeZone(Utils.getTimeZoneOfTenant());
-        Calendar today = Utils.getCalendarOfTenant();
+        Calendar today = Calendar.getInstance(Utils.getTimeZoneOfTenant());
         today.add(Calendar.DAY_OF_MONTH, -14);
         final String disbursalDate = dateFormat.format(today.getTime());
+        final String recalculationRestFrequencyDate = "01 January 2012";
         final boolean isMultiTrancheLoan = false;
 
         Long collateralId = createCollateralProduct();
@@ -126,11 +127,11 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
         Long loanProductId = createLoanProductWithInterestRecalculation(LoanProductTestBuilder.RBI_INDIA_STRATEGY,
                 LoanProductTestBuilder.RECALCULATION_COMPOUNDING_METHOD_NONE,
                 LoanProductTestBuilder.RECALCULATION_STRATEGY_REDUCE_NUMBER_OF_INSTALLMENTS,
-                LoanProductTestBuilder.RECALCULATION_FREQUENCY_TYPE_DAILY, "0",
+                LoanProductTestBuilder.RECALCULATION_FREQUENCY_TYPE_DAILY, "0", recalculationRestFrequencyDate,
                 LoanProductTestBuilder.INTEREST_APPLICABLE_STRATEGY_ON_PRE_CLOSE_DATE, isMultiTrancheLoan);
 
         Long loanId = applyForLoanApplicationForInterestRecalculation(clientId, groupId, calendarId, loanProductId, disbursalDate,
-                LoanProductTestBuilder.RBI_INDIA_STRATEGY, collaterals);
+                recalculationRestFrequencyDate, LoanProductTestBuilder.RBI_INDIA_STRATEGY, collaterals);
 
         assertNotNull(loanId);
         verifyLoanStatus(loanId, LoanStatus.SUBMITTED_AND_PENDING_APPROVAL);
@@ -143,7 +144,7 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
         verifyLoanStatus(loanId, LoanStatus.ACTIVE);
 
         LOG.info("---------------------------------CHANGING GROUP MEETING DATE ------------------------------------------");
-        Calendar rescheduledDate = Utils.getCalendarOfTenant();
+        Calendar rescheduledDate = Calendar.getInstance(Utils.getTimeZoneOfTenant());
         rescheduledDate.add(Calendar.DAY_OF_MONTH, 14);
         String oldMeetingDate = dateFormat.format(rescheduledDate.getTime());
         rescheduledDate.add(Calendar.DAY_OF_MONTH, 1);
@@ -179,20 +180,21 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
 
         DateFormat dateFormat = new SimpleDateFormat("dd MMMM yyyy", Locale.US);
         dateFormat.setTimeZone(Utils.getTimeZoneOfTenant());
-        Calendar today = Utils.getCalendarOfTenant();
+        Calendar today = Calendar.getInstance(Utils.getTimeZoneOfTenant());
         today.add(Calendar.DAY_OF_MONTH, -14);
         final String approveDate = dateFormat.format(today.getTime());
         final String expectedDisbursementDate = dateFormat.format(today.getTime());
         final String disbursementDate = dateFormat.format(today.getTime());
+        final String recalculationRestFrequencyDate = "01 January 2012";
         final boolean isMultiTrancheLoan = true;
 
         Long loanProductId = createLoanProductWithInterestRecalculation(LoanProductTestBuilder.RBI_INDIA_STRATEGY,
                 LoanProductTestBuilder.RECALCULATION_COMPOUNDING_METHOD_NONE,
                 LoanProductTestBuilder.RECALCULATION_STRATEGY_REDUCE_NUMBER_OF_INSTALLMENTS,
-                LoanProductTestBuilder.RECALCULATION_FREQUENCY_TYPE_DAILY, "0",
+                LoanProductTestBuilder.RECALCULATION_FREQUENCY_TYPE_DAILY, "0", recalculationRestFrequencyDate,
                 LoanProductTestBuilder.INTEREST_APPLICABLE_STRATEGY_ON_PRE_CLOSE_DATE, isMultiTrancheLoan);
 
-        Calendar secondTrancheDate = Utils.getCalendarOfTenant();
+        Calendar secondTrancheDate = Calendar.getInstance(Utils.getTimeZoneOfTenant());
         secondTrancheDate.add(Calendar.DAY_OF_MONTH, -7);
         String secondDisbursement = dateFormat.format(secondTrancheDate.getTime());
 
@@ -210,7 +212,7 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
         collaterals.add(collateral(clientCollateralId, BigDecimal.valueOf(1)));
 
         Long loanId = applyForLoanApplicationForInterestRecalculation(clientId, groupId, calendarId, loanProductId, disbursementDate,
-                LoanProductTestBuilder.RBI_INDIA_STRATEGY, createTranches, collaterals);
+                recalculationRestFrequencyDate, LoanProductTestBuilder.RBI_INDIA_STRATEGY, createTranches, collaterals);
 
         verifyLoanStatus(loanId, LoanStatus.SUBMITTED_AND_PENDING_APPROVAL);
 
@@ -223,7 +225,7 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
         disburseLoanWithNetDisbursalAmount(loanId, disbursementDate, "5000");
 
         LOG.info("---------------------------------CHANGING GROUP MEETING DATE ------------------------------------------");
-        Calendar rescheduledDate = Utils.getCalendarOfTenant();
+        Calendar rescheduledDate = Calendar.getInstance(Utils.getTimeZoneOfTenant());
         rescheduledDate.add(Calendar.DAY_OF_MONTH, 14);
         String oldMeetingDate = dateFormat.format(rescheduledDate.getTime());
         rescheduledDate.add(Calendar.DAY_OF_MONTH, 1);
@@ -284,7 +286,7 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
     private Long createCalendarMeeting(Long centerId) {
         DateFormat dateFormat = new SimpleDateFormat("dd MMMM yyyy", Locale.US);
         dateFormat.setTimeZone(Utils.getTimeZoneOfTenant());
-        Calendar today = Utils.getCalendarOfTenant();
+        Calendar today = Calendar.getInstance(Utils.getTimeZoneOfTenant());
         final String startDate = dateFormat.format(today.getTime());
         final String frequency = "2";
         final String interval = "2";
@@ -303,7 +305,8 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
     private Long createLoanProductWithInterestRecalculation(final String repaymentStrategy,
             final String interestRecalculationCompoundingMethod, final String rescheduleStrategyMethod,
             final String recalculationRestFrequencyType, final String recalculationRestFrequencyInterval,
-            final String preCloseInterestCalculationStrategy, final boolean isMultiTrancheLoan) {
+            final String recalculationRestFrequencyDate, final String preCloseInterestCalculationStrategy,
+            final boolean isMultiTrancheLoan) {
         final PostLoanProductsRequest loanProductRequest = new LoanProductTestBuilder().withPrincipal("10000.00")
                 .withNumberOfRepayments("12").withRepaymentAfterEvery("2").withRepaymentTypeAsWeek().withinterestRatePerPeriod("2")
                 .withInterestRateFrequencyTypeAsMonths().withTranches(isMultiTrancheLoan)
@@ -318,14 +321,14 @@ public class LoanReschedulingWithinCenterTest extends FeignLoanTestBase {
     }
 
     private Long applyForLoanApplicationForInterestRecalculation(final Long clientId, Long groupId, Long calendarId,
-            final Long loanProductId, final String disbursementDate, final String repaymentStrategy,
+            final Long loanProductId, final String disbursementDate, final String restStartDate, final String repaymentStrategy,
             List<PostLoansRequestCollateralData> collaterals) {
         return applyForLoanApplicationForInterestRecalculation(clientId, groupId, calendarId, loanProductId, disbursementDate,
-                repaymentStrategy, null, collaterals);
+                restStartDate, repaymentStrategy, null, collaterals);
     }
 
     private Long applyForLoanApplicationForInterestRecalculation(final Long clientId, Long groupId, Long calendarId,
-            final Long loanProductId, final String disbursementDate, final String repaymentStrategy,
+            final Long loanProductId, final String disbursementDate, final String restStartDate, final String repaymentStrategy,
             List<PostLoansDisbursementData> tranches, List<PostLoansRequestCollateralData> collaterals) {
         LOG.info("--------------------------------APPLYING FOR LOAN APPLICATION--------------------------------");
         return applyForLoan(new PostLoansRequest()//
