@@ -60,11 +60,11 @@ public class ExternalServicesConfigurationTest extends FeignIntegrationTest {
                 String newValue = "test";
                 LOG.info("{} : {}", name, value);
                 Map<String, Object> arrayListValue = externalServicesHelper.updateProperty("S3", name, newValue);
-                Assertions.assertNotNull(arrayListValue.get(name));
-                Assertions.assertEquals(arrayListValue.get(name), newValue);
+                Assertions.assertNotNull(arrayListValue.get("value"));
+                Assertions.assertEquals(arrayListValue.get("value"), newValue);
                 Map<String, Object> arrayListValue1 = externalServicesHelper.updateProperty("S3", name, value);
-                Assertions.assertNotNull(arrayListValue1.get(name));
-                Assertions.assertEquals(arrayListValue1.get(name), value);
+                Assertions.assertNotNull(arrayListValue1.get("value"));
+                Assertions.assertEquals(arrayListValue1.get("value"), value);
             }
 
         }
@@ -85,11 +85,11 @@ public class ExternalServicesConfigurationTest extends FeignIntegrationTest {
                 String newValue = "test";
                 LOG.info("{} : {}", name, value);
                 Map<String, Object> arrayListValue = externalServicesHelper.updateProperty("SMTP", name, newValue);
-                Assertions.assertNotNull(arrayListValue.get(name));
-                Assertions.assertEquals(arrayListValue.get(name), newValue);
+                Assertions.assertNotNull(arrayListValue.get("value"));
+                Assertions.assertEquals(arrayListValue.get("value"), newValue);
                 Map<String, Object> arrayListValue1 = externalServicesHelper.updateProperty("SMTP", name, value);
-                Assertions.assertNotNull(arrayListValue1.get(name));
-                Assertions.assertEquals(arrayListValue1.get(name), value);
+                Assertions.assertNotNull(arrayListValue1.get("value"));
+                Assertions.assertEquals(arrayListValue1.get("value"), value);
             }
 
         }
@@ -129,7 +129,7 @@ public class ExternalServicesConfigurationTest extends FeignIntegrationTest {
         String password = "realSecret123";
         try {
             Map<String, Object> changes = externalServicesHelper.updateProperty("SMTP", "password", password);
-            Assertions.assertEquals(password, changes.get("password"));
+            Assertions.assertEquals(password, changes.get("value"));
             String masked = retrieveValue("SMTP", "password");
             Assertions.assertNotEquals(password, masked);
 

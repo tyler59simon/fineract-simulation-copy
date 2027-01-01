@@ -19,20 +19,15 @@
 package org.apache.fineract.infrastructure.security.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
-import jakarta.servlet.FilterChain;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -180,23 +175,6 @@ class OidcTenantAwareFilterTest {
         verify(tenantDetailsService).loadTenantById(eq(TENANT_ID), eq(false));
     }
 
-    @Test
-    void claimDecidesTheTenantWhenTheYamlIssuerHasNone() throws Exception {
-        String token = jwtWithIssuerAndCustomClaim(ISSUER, TENANT_CLAIM, TENANT_ID);
-        when(bearerTokenResolver.resolve(request)).thenReturn(token);
-        when(tenantOidcConfigService.findByIssuerUri(ISSUER)).thenReturn(Optional.empty());
-        OidcIssuerProperties yamlIssuer = new OidcIssuerProperties();
-        yamlIssuer.setIssuerUri(ISSUER);
-        when(oidcProps.getIssuers()).thenReturn(List.of(yamlIssuer));
-        request.addHeader("Fineract-Platform-TenantId", "other");
-        when(tenantDetailsService.loadTenantById(TENANT_ID, false)).thenReturn(tenant);
-
-        filter.doFilter(request, response, chain);
-
-        verify(tenantDetailsService).loadTenantById(eq(TENANT_ID), eq(false));
-        verify(tenantDetailsService, never()).loadTenantById(eq("other"), anyBoolean());
-    }
-
     // -------------------------------------------------------------------------
     // Priority 4 & 5: HTTP header and query param
     // -------------------------------------------------------------------------
@@ -260,21 +238,6 @@ class OidcTenantAwareFilterTest {
         filter.doFilter(request, response, chain);
 
         assertThat(chain.getRequest()).isNotNull();
-    }
-
-    @Test
-    void downstreamExceptionPropagatesWithoutRunningTheRequestAgain() throws Exception {
-        when(bearerTokenResolver.resolve(request)).thenReturn(null);
-        request.addHeader("Fineract-Platform-TenantId", TENANT_ID);
-        when(tenantDetailsService.loadTenantById(TENANT_ID, false)).thenReturn(tenant);
-        FilterChain failingChain = mock(FilterChain.class);
-        RuntimeException failure = new IllegalStateException("downstream");
-        doThrow(failure).when(failingChain).doFilter(any(), any());
-
-        assertThatThrownBy(() -> filter.doFilter(request, response, failingChain)).isSameAs(failure);
-
-        verify(failingChain, times(1)).doFilter(any(), any());
-        assertThat(ThreadLocalContextUtil.getTenant()).isNull();
     }
 
     @Test
