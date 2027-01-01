@@ -20,17 +20,14 @@ package org.apache.fineract.integrationtests.common;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
 
 /**
  * The default value of every global configuration. Tests that change a configuration restore these defaults through
  * {@link org.apache.fineract.integrationtests.client.feign.helpers.FeignGlobalConfigurationHelper}.
  */
+@SuppressWarnings("rawtypes")
 public final class GlobalConfigurationHelper {
-
-    public static final String IDEMPOTENCY_RECOVERABLE_ERROR_CODES_DEFAULT = "error.msg.clients.activationDate.in.the.future,error.msg.group.activationDate.in.the.future";
 
     private GlobalConfigurationHelper() {}
 
@@ -43,9 +40,9 @@ public final class GlobalConfigurationHelper {
      *      integration test state using Spring Framework's integration test infrastructure for transaction commits and
      *      rollbacks.
      */
-    public static List<Map<String, Object>> getAllDefaultGlobalConfigurations() {
+    public static ArrayList<HashMap> getAllDefaultGlobalConfigurations() {
 
-        List<Map<String, Object>> defaults = new ArrayList<>();
+        ArrayList<HashMap> defaults = new ArrayList<>();
 
         HashMap<String, Object> makerCheckerDefault = new HashMap<>();
         makerCheckerDefault.put("name", GlobalConfigurationConstants.MAKER_CHECKER);
@@ -339,8 +336,7 @@ public final class GlobalConfigurationHelper {
         HashMap<String, Object> isBusinessDateEnabled = new HashMap<>();
         isBusinessDateEnabled.put("name", GlobalConfigurationConstants.ENABLE_BUSINESS_DATE);
         isBusinessDateEnabled.put("value", 0L);
-        // enabled for the whole run, see BusinessDatePin
-        isBusinessDateEnabled.put("enabled", true);
+        isBusinessDateEnabled.put("enabled", false);
         isBusinessDateEnabled.put("trapDoor", false);
         defaults.add(isBusinessDateEnabled);
 
@@ -625,21 +621,6 @@ public final class GlobalConfigurationHelper {
         payoffSchedulePreviewMaxTermPeriods.put("enabled", true);
         payoffSchedulePreviewMaxTermPeriods.put("trapDoor", false);
         defaults.add(payoffSchedulePreviewMaxTermPeriods);
-
-        HashMap<String, Object> idempotencyRecoverableErrorCodes = new HashMap<>();
-        idempotencyRecoverableErrorCodes.put("name", GlobalConfigurationConstants.IDEMPOTENCY_RECOVERABLE_ERROR_CODES);
-        idempotencyRecoverableErrorCodes.put("value", 0L);
-        idempotencyRecoverableErrorCodes.put("enabled", true);
-        idempotencyRecoverableErrorCodes.put("trapDoor", false);
-        idempotencyRecoverableErrorCodes.put("string_value", IDEMPOTENCY_RECOVERABLE_ERROR_CODES_DEFAULT);
-        defaults.add(idempotencyRecoverableErrorCodes);
-
-        HashMap<String, Object> loanLossProvisioningJobAutoPost = new HashMap<>();
-        loanLossProvisioningJobAutoPost.put("name", GlobalConfigurationConstants.LOAN_LOSS_PROVISIONING_JOB_AUTO_POST);
-        loanLossProvisioningJobAutoPost.put("value", 0L);
-        loanLossProvisioningJobAutoPost.put("enabled", true);
-        loanLossProvisioningJobAutoPost.put("trapDoor", false);
-        defaults.add(loanLossProvisioningJobAutoPost);
 
         return defaults;
     }

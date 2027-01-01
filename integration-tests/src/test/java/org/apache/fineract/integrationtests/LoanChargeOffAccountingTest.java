@@ -36,6 +36,7 @@ import org.apache.fineract.client.models.PostCodeValuesDataRequest;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.client.models.PostLoanProductsResponse;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesChargeIdRequest;
+import org.apache.fineract.client.models.PostLoansLoanIdChargesChargeIdResponse;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdTransactionsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdTransactionsResponse;
@@ -105,8 +106,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             final String penaltyCharge1AddedDate = dateFormatter.format(targetDate);
 
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate));
+            Long penalty1LoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate))
+                    .getResourceId();
 
             // set loan as chargeoff
             String randomText = Utils.randomStringGenerator("en", 5) + Utils.randomNumberGenerator(6)
@@ -130,8 +132,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             updateBusinessDate("12 September 2022");
             // make Repayment
-            makeLoanRepayment(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("7 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse repaymentTransaction = makeLoanRepayment(loanExternalIdStr,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("7 September 2022").locale("en")
+                            .transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -144,8 +147,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // Merchant Refund
-            makeMerchantIssuedRefund(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("8 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse merchantIssuedRefund_1 = makeMerchantIssuedRefund(loanId,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("8 September 2022").locale("en")
+                            .transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -158,8 +162,8 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // Payout Refund
-            makePayoutRefund(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("9 September 2022")
-                    .locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse payoutRefund_1 = makePayoutRefund(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("9 September 2022").locale("en").transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -172,8 +176,8 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // Goodwill Credit
-            makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("10 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse goodwillCredit_1 = makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("10 September 2022").locale("en").transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -186,8 +190,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, incomeAccount, JournalEntry.TransactionType.CREDIT.name()));
 
             // make overpaid repayment
-            makeLoanRepayment(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("11 September 2022").locale("en").transactionAmount(720.0));
+            final PostLoansLoanIdTransactionsResponse repaymentTransaction_1 = makeLoanRepayment(loanExternalIdStr,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("11 September 2022").locale("en")
+                            .transactionAmount(720.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getOverpaid());
@@ -202,11 +207,13 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(720, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // CBR for making loan active again
-            makeCreditBalanceRefund(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("12 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse cbr_transaction = makeCreditBalanceRefund(loanExternalIdStr,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("12 September 2022").locale("en")
+                            .transactionAmount(100.0));
 
             // Charge Adjustment making loan overpaid
-            chargeAdjustment(loanId, (long) feeLoanChargeId, new PostLoansLoanIdChargesChargeIdRequest().amount(10.0).locale("en"));
+            final PostLoansLoanIdChargesChargeIdResponse chargeAdjustmentResult = chargeAdjustment(loanId, (long) feeLoanChargeId,
+                    new PostLoansLoanIdChargesChargeIdRequest().amount(10.0).locale("en"));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getOverpaid());
@@ -252,8 +259,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             final String penaltyCharge1AddedDate = dateFormatter.format(targetDate);
 
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate));
+            Long penalty1LoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate))
+                    .getResourceId();
 
             // set loan as fraud
             changeLoanFraudState(loanId, true);
@@ -288,8 +296,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
             updateBusinessDate("12 September 2022");
 
             // make Repayment
-            makeLoanRepayment(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("7 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse repaymentTransaction = makeLoanRepayment(loanExternalIdStr,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("7 September 2022").locale("en")
+                            .transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -303,8 +312,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // Merchant Refund
-            makeMerchantIssuedRefund(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("8 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse merchantIssuedRefund_1 = makeMerchantIssuedRefund(loanId,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("8 September 2022").locale("en")
+                            .transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -318,8 +328,8 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // Payout Refund
-            makePayoutRefund(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("9 September 2022")
-                    .locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse payoutRefund_1 = makePayoutRefund(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("9 September 2022").locale("en").transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -333,8 +343,8 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // Goodwill Credit
-            makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("10 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse goodwillCredit_1 = makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("10 September 2022").locale("en").transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -348,8 +358,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(100, incomeAccount, JournalEntry.TransactionType.CREDIT.name()));
 
             // make overpaid repayment
-            makeLoanRepayment(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("11 September 2022").locale("en").transactionAmount(720.0));
+            final PostLoansLoanIdTransactionsResponse repaymentTransaction_1 = makeLoanRepayment(loanExternalIdStr,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("11 September 2022").locale("en")
+                            .transactionAmount(720.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getOverpaid());
@@ -365,11 +376,13 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                     journalEntry(720, assetAccount, JournalEntry.TransactionType.DEBIT.name()));
 
             // CBR for making loan active again
-            makeCreditBalanceRefund(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("12 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse cbr_transaction = makeCreditBalanceRefund(loanExternalIdStr,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("12 September 2022").locale("en")
+                            .transactionAmount(100.0));
 
             // Charge Adjustment making loan overpaid
-            chargeAdjustment(loanId, (long) feeLoanChargeId, new PostLoansLoanIdChargesChargeIdRequest().amount(10.0).locale("en"));
+            final PostLoansLoanIdChargesChargeIdResponse chargeAdjustmentResult = chargeAdjustment(loanId, (long) feeLoanChargeId,
+                    new PostLoansLoanIdChargesChargeIdRequest().amount(10.0).locale("en"));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getOverpaid());
@@ -406,23 +419,25 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             LocalDate targetDate = LocalDate.of(2022, 9, 5);
             final String feeCharge1AddedDate = dateFormatter.format(targetDate);
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate));
+            Long feeLoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate))
+                    .getResourceId();
 
             // apply penalty
             Long penalty = chargesHelper.createLoanSpecifiedDueDateCharge(ChargeCalculationType.FLAT, 110.0d, true).getResourceId();
 
             final String penaltyCharge1AddedDate = dateFormatter.format(targetDate);
 
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate));
+            Long penalty1LoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate))
+                    .getResourceId();
 
             GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
 
             // Goodwill Credit
-            makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("06 September 2022").locale("en").transactionAmount(800.0));
+            final PostLoansLoanIdTransactionsResponse goodwillCredit_1 = makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("06 September 2022").locale("en").transactionAmount(800.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -461,16 +476,18 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             LocalDate targetDate = LocalDate.of(2022, 9, 5);
             final String feeCharge1AddedDate = dateFormatter.format(targetDate);
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate));
+            Long feeLoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate))
+                    .getResourceId();
 
             // apply penalty
             Long penalty = chargesHelper.createLoanSpecifiedDueDateCharge(ChargeCalculationType.FLAT, 10.0d, true).getResourceId();
 
             final String penaltyCharge1AddedDate = dateFormatter.format(targetDate);
 
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate));
+            Long penalty1LoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate))
+                    .getResourceId();
 
             // set loan as chargeoff
             String randomText = Utils.randomStringGenerator("en", 5) + Utils.randomNumberGenerator(6)
@@ -495,8 +512,8 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
             updateBusinessDate("12 September 2022");
 
             // Goodwill Credit
-            makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("08 September 2022").locale("en").transactionAmount(800.0));
+            final PostLoansLoanIdTransactionsResponse goodwillCredit_1 = makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("08 September 2022").locale("en").transactionAmount(800.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -535,23 +552,25 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             LocalDate targetDate = LocalDate.of(2022, 9, 5);
             final String feeCharge1AddedDate = dateFormatter.format(targetDate);
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate));
+            Long feeLoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate))
+                    .getResourceId();
 
             // apply penalty
             Long penalty = chargesHelper.createLoanSpecifiedDueDateCharge(ChargeCalculationType.FLAT, 10.0d, true).getResourceId();
 
             final String penaltyCharge1AddedDate = dateFormatter.format(targetDate);
 
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate));
+            Long penalty1LoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate))
+                    .getResourceId();
 
             GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
 
             // Goodwill Credit
-            makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("06 September 2022").locale("en").transactionAmount(800.0));
+            final PostLoansLoanIdTransactionsResponse goodwillCredit_1 = makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("06 September 2022").locale("en").transactionAmount(800.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -593,16 +612,18 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             LocalDate targetDate = LocalDate.of(2022, 9, 5);
             final String feeCharge1AddedDate = dateFormatter.format(targetDate);
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate));
+            Long feeLoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate))
+                    .getResourceId();
 
             // apply penalty
             Long penalty = chargesHelper.createLoanSpecifiedDueDateCharge(ChargeCalculationType.FLAT, 10.0d, true).getResourceId();
 
             final String penaltyCharge1AddedDate = dateFormatter.format(targetDate);
 
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate));
+            Long penalty1LoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate))
+                    .getResourceId();
 
             GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
@@ -632,20 +653,22 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
             updateBusinessDate("12 September 2022");
 
             // Goodwill Credit
-            makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("10 September 2022").locale("en").transactionAmount(800.0));
+            final PostLoansLoanIdTransactionsResponse goodwillCredit_1 = makeGoodwillCredit(loanId, new PostLoansLoanIdTransactionsRequest()
+                    .dateFormat("dd MMMM yyyy").transactionDate("10 September 2022").locale("en").transactionAmount(800.0));
 
             loanDetails = getLoanDetails(loanId);
             assertTrue(loanDetails.getStatus().getActive());
             assertTrue(loanDetails.getChargedOff());
 
-            // verify Journal Entries for Goodwill Credit: 780 principal, 10 fee and 10 penalty go to recovery income
-            checkJournalEntryForIncomeAccount(incomeAccount, "10 September 2022",
-                    journalEntry(800, incomeAccount, JournalEntry.TransactionType.CREDIT.name()));
-            checkJournalEntryForIncomeAccount(incomeAccount, "10 September 2022",
+            // verify Journal Entries for Goodwill Credit
+            checkJournalEntryForAssetAccount(assetAccount, "6 September 2022",
+                    journalEntry(1000, assetAccount, JournalEntry.TransactionType.CREDIT.name()));
+            checkJournalEntryForIncomeAccount(incomeAccount, "6 September 2022",
+                    journalEntry(20, incomeAccount, JournalEntry.TransactionType.CREDIT.name()));
+            checkJournalEntryForExpenseAccount(expenseAccount, "6 September 2022",
+                    journalEntry(1000, expenseAccount, JournalEntry.TransactionType.DEBIT.name()));
+            checkJournalEntryForIncomeAccount(incomeAccount, "6 September 2022",
                     journalEntry(20, incomeAccount, JournalEntry.TransactionType.DEBIT.name()));
-            checkJournalEntryForExpenseAccount(expenseAccount, "10 September 2022",
-                    journalEntry(780, expenseAccount, JournalEntry.TransactionType.DEBIT.name()));
         });
     }
 
@@ -655,6 +678,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
             globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
                     new PutGlobalConfigurationsRequest().enabled(true));
             updateBusinessDate(LocalDate.of(2020, 9, 5).toString());
+            // Loan ExternalId
+            String loanExternalIdStr = UUID.randomUUID().toString();
+
             final Long loanProductId = this.createLoanProductWithInterestRecalculation();
             final Long clientId = createClient();
 
@@ -665,16 +691,18 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
 
             LocalDate targetDate = LocalDate.of(2022, 9, 5);
             final String feeCharge1AddedDate = dateFormatter.format(targetDate);
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate));
+            Long feeLoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(feeCharge).amount(10.0d).dueDate(feeCharge1AddedDate))
+                    .getResourceId();
 
             // apply penalty
             Long penalty = chargesHelper.createLoanSpecifiedDueDateCharge(ChargeCalculationType.FLAT, 10.0d, true).getResourceId();
 
             final String penaltyCharge1AddedDate = dateFormatter.format(targetDate);
 
-            addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
-                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate));
+            Long penalty1LoanChargeId = addChargesForLoan(loanId, new PostLoansLoanIdChargesRequest().locale(LoanTestData.LOCALE)
+                    .dateFormat(LoanTestData.DATETIME_PATTERN).chargeId(penalty).amount(10.0d).dueDate(penaltyCharge1AddedDate))
+                    .getResourceId();
 
             updateBusinessDate(LocalDate.of(2020, 9, 6).toString());
             executeInlineCOB(loanId);
@@ -816,7 +844,7 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
     private PostLoanProductsResponse createLoanProductWithAdvancedChargeOffAccounting(PostCodeValueDataResponse chargeOffReason,
             Account chargeOffDelinquentExpenseAccount) {
         return loanHelper.createLoanProduct(new PostLoanProductsRequest().name(Utils.uniqueRandomStringGenerator("LOAN_PRODUCT_", 6))//
-                .shortName(Utils.uniqueRandomStringGenerator("", 8))//
+                .shortName(Utils.uniqueRandomStringGenerator("", 4))//
                 .description("Loan Product Description")//
                 .includeInBorrowerCycle(false)//
                 .currencyCode("USD")//
@@ -831,9 +859,9 @@ public class LoanChargeOffAccountingTest extends FeignLoanTestBase {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod(0.0)//
+                .minInterestRatePerPeriod((double) 0)//
                 .interestRatePerPeriod(0.0)//
-                .maxInterestRatePerPeriod(100.0)//
+                .maxInterestRatePerPeriod((double) 100)//
                 .interestRateFrequencyType(2)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(0L)//

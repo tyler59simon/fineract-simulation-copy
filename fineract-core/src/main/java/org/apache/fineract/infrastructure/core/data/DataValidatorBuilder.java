@@ -27,8 +27,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.Getter;
@@ -140,13 +138,6 @@ public class DataValidatorBuilder {
         this.dataValidationErrors.add(error);
     }
 
-    public void failWithExactCodeAndMessage(final String errorCode, final String defaultEnglishMessage,
-            final Object... defaultUserMessageArgs) {
-        final ApiParameterError error = ApiParameterError.parameterError(errorCode, defaultEnglishMessage, this.parameter,
-                defaultUserMessageArgs);
-        this.dataValidationErrors.add(error);
-    }
-
     public void failWithCodeNoParameterAddedToErrorCode(final String errorCode, final Object... defaultUserMessageArgs) {
         String validationErrorCode = "validation.msg." + this.resource + "." + errorCode;
         String defaultEnglishMessage = "Failed data validation due to: " + errorCode + ".";
@@ -201,26 +192,21 @@ public class DataValidatorBuilder {
     public DataValidatorBuilder notNull() {
         if (this.value == null && !this.ignoreNullValue) {
 
-            final String realParameterName = mandatoryParameterName();
+            String realParameterName = this.parameter;
+            final StringBuilder validationErrorCode = new StringBuilder("validation.msg.").append(this.resource).append(".")
+                    .append(this.parameter);
+            if (this.arrayIndex != null && StringUtils.isNotBlank(this.arrayPart)) {
+                validationErrorCode.append(".").append(this.arrayPart);
+                realParameterName = this.parameter + '[' + this.arrayIndex + "][" + this.arrayPart + ']';
+            }
+
+            validationErrorCode.append(".cannot.be.blank");
             String defaultEnglishMessage = "The parameter `" + realParameterName + "` is mandatory.";
-            final ApiParameterError error = ApiParameterError.parameterError(mandatoryErrorCode(), defaultEnglishMessage, realParameterName,
-                    this.arrayIndex);
+            final ApiParameterError error = ApiParameterError.parameterError(validationErrorCode.toString(), defaultEnglishMessage,
+                    realParameterName, this.arrayIndex);
             this.dataValidationErrors.add(error);
         }
         return this;
-    }
-
-    private boolean isArrayElement() {
-        return this.arrayIndex != null && StringUtils.isNotBlank(this.arrayPart);
-    }
-
-    private String mandatoryParameterName() {
-        return isArrayElement() ? this.parameter + '[' + this.arrayIndex + "][" + this.arrayPart + ']' : this.parameter;
-    }
-
-    private String mandatoryErrorCode() {
-        return "validation.msg." + this.resource + "." + this.parameter + (isArrayElement() ? "." + this.arrayPart : "")
-                + ".cannot.be.blank";
     }
 
     public DataValidatorBuilder notBlank() {
@@ -229,10 +215,18 @@ public class DataValidatorBuilder {
         }
 
         if (this.value == null || StringUtils.isBlank(this.value.toString())) {
-            final String realParameterName = mandatoryParameterName();
+            String realParameterName = this.parameter;
+            final StringBuilder validationErrorCode = new StringBuilder("validation.msg.").append(this.resource).append(".")
+                    .append(this.parameter);
+            if (this.arrayIndex != null && StringUtils.isNotBlank(this.arrayPart)) {
+                validationErrorCode.append(".").append(this.arrayPart);
+                realParameterName = this.parameter + '[' + this.arrayIndex + "][" + this.arrayPart + ']';
+            }
+
+            validationErrorCode.append(".cannot.be.blank");
             String defaultEnglishMessage = "The parameter `" + realParameterName + "` is mandatory.";
-            final ApiParameterError error = ApiParameterError.parameterError(mandatoryErrorCode(), defaultEnglishMessage, realParameterName,
-                    this.arrayIndex);
+            final ApiParameterError error = ApiParameterError.parameterError(validationErrorCode.toString(), defaultEnglishMessage,
+                    realParameterName, this.arrayIndex);
             this.dataValidationErrors.add(error);
         }
         return this;
@@ -327,7 +321,7 @@ public class DataValidatorBuilder {
 
         List<String> valuesListLowercase = valuesList.stream().map(String::toLowerCase).toList();
 
-        if (this.value == null || !valuesListLowercase.contains(this.value.toString().toLowerCase(Locale.ROOT))) {
+        if (this.value == null || !valuesListLowercase.contains(this.value.toString().toLowerCase())) {
             final String valuesListStr = String.join(", ", valuesList);
             String validationErrorCode = "validation.msg." + this.resource + "." + this.parameter + ".is.not.one.of.expected.enumerations";
             String defaultEnglishMessage = "The parameter `" + this.parameter + "` must be one of [ " + valuesListStr + " ] " + ".";
@@ -948,12 +942,7 @@ public class DataValidatorBuilder {
     }
 
     private DataValidatorBuilder validateStringFor(final String validInputs) {
-        if (this.value == null) {
-            // A null that was not marked optional is a missing mandatory value. Report it, unless notNull() or
-            // notBlank() earlier in the chain already did, so that the parameter gets one error and not two.
-            if (!this.ignoreNullValue && !isMandatoryErrorReported()) {
-                notNull();
-            }
+        if (this.value == null && this.ignoreNullValue) {
             return this;
         }
         final Iterable<String> inputs = Splitter.onPattern(VALID_INPUT_SEPARATOR).split(validInputs);
@@ -972,13 +961,6 @@ public class DataValidatorBuilder {
             this.dataValidationErrors.add(error);
         }
         return this;
-    }
-
-    private boolean isMandatoryErrorReported() {
-        final String code = mandatoryErrorCode();
-        final String parameterName = mandatoryParameterName();
-        return this.dataValidationErrors.stream().anyMatch(
-                error -> code.equals(error.getUserMessageGlobalisationCode()) && Objects.equals(parameterName, error.getParameterName()));
     }
 
     public DataValidatorBuilder validateForBooleanValue() {

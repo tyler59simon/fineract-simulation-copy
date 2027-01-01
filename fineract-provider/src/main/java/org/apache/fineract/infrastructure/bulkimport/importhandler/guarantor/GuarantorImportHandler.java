@@ -25,16 +25,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.bulkimport.constants.GuarantorConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandlerUtils;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.helper.DateSerializer;
@@ -64,26 +60,20 @@ public class GuarantorImportHandler implements ImportHandler {
 
     @Override
     public Count process(final Workbook workbook, final String locale, final String dateFormat) {
-        AtomicInteger errorCount = new AtomicInteger();
-        List<GuarantorData> guarantors = readExcelFile(workbook, locale, dateFormat, errorCount);
-        return importEntity(workbook, guarantors, dateFormat, errorCount.get());
+        List<GuarantorData> guarantors = readExcelFile(workbook, locale, dateFormat);
+        return importEntity(workbook, guarantors, dateFormat);
     }
 
-    private List<GuarantorData> readExcelFile(final Workbook workbook, final String locale, final String dateFormat,
-            AtomicInteger errorCount) {
+    private List<GuarantorData> readExcelFile(final Workbook workbook, final String locale, final String dateFormat) {
         List<GuarantorData> guarantors = new ArrayList<>();
         Sheet addGuarantorSheet = workbook.getSheet(TemplatePopulateImportConstants.GUARANTOR_SHEET_NAME);
-        Integer noOfEntries = BulkImportTemplateLayout.of(GlobalEntityType.GUARANTORS).countRows(addGuarantorSheet);
+        Integer noOfEntries = ImportHandlerUtils.getNumberOfRows(addGuarantorSheet, GuarantorConstants.LOAN_ACCOUNT_NO_COL);
         Long loanAccountId = null;
         for (int rowIndex = 1; rowIndex <= noOfEntries; rowIndex++) {
             Row row;
             row = addGuarantorSheet.getRow(rowIndex);
             if (ImportHandlerUtils.isNotImported(row, GuarantorConstants.STATUS_COL)) {
-                try {
-                    guarantors.add(readGuarantor(workbook, row, loanAccountId, locale, dateFormat));
-                } catch (RuntimeException re) {
-                    ImportHandlerUtils.logReadExcelError(re, addGuarantorSheet, rowIndex, GuarantorConstants.STATUS_COL, errorCount);
-                }
+                guarantors.add(readGuarantor(workbook, row, loanAccountId, locale, dateFormat));
             }
         }
         return guarantors;
@@ -113,14 +103,15 @@ public class GuarantorImportHandler implements ImportHandler {
         String clientRelationshipTypeInfo = ImportHandlerUtils.readAsString(GuarantorConstants.CLIENT_RELATIONSHIP_TYPE_COL, row);
         Integer clientRelationshipTypeId = null;
         if (clientRelationshipTypeInfo != null) {
-            clientRelationshipTypeId = Integer.parseInt(StringUtils.substringAfterLast(clientRelationshipTypeInfo, SEPARATOR).trim());
+            List<String> clientRelationshipTypeAr = Splitter.on(SEPARATOR).splitToList(clientRelationshipTypeInfo);
+            clientRelationshipTypeId = Integer.parseInt(clientRelationshipTypeAr.get(1));
         }
         String firstname = ImportHandlerUtils.readAsString(GuarantorConstants.FIRST_NAME_COL, row);
         String lastname = ImportHandlerUtils.readAsString(GuarantorConstants.LAST_NAME_COL, row);
         String addressLine1 = ImportHandlerUtils.readAsString(GuarantorConstants.ADDRESS_LINE_1_COL, row);
         String addressLine2 = ImportHandlerUtils.readAsString(GuarantorConstants.ADDRESS_LINE_2_COL, row);
         String city = ImportHandlerUtils.readAsString(GuarantorConstants.CITY_COL, row);
-        LocalDate dob = ImportHandlerUtils.readAsDate(GuarantorConstants.DOB_COL, row, dateFormat, locale);
+        LocalDate dob = ImportHandlerUtils.readAsDate(GuarantorConstants.DOB_COL, row);
         String zip = ImportHandlerUtils.readAsString(GuarantorConstants.ZIP_COL, row);
         Integer savingsId = ImportHandlerUtils.readAsInt(GuarantorConstants.SAVINGS_ID_COL, row);
         BigDecimal amount = BigDecimal.valueOf(ImportHandlerUtils.readAsDouble(GuarantorConstants.AMOUNT, row));
@@ -129,11 +120,10 @@ public class GuarantorImportHandler implements ImportHandler {
                 addressLine2, city, dob, zip, savingsId, amount, row.getRowNum(), loanAccountId, locale, dateFormat);
     }
 
-    private Count importEntity(final Workbook workbook, final List<GuarantorData> guarantors, final String dateFormat,
-            final int readErrorCount) {
-        int errorCount = readErrorCount;
+    private Count importEntity(final Workbook workbook, final List<GuarantorData> guarantors, final String dateFormat) {
         Sheet addGuarantorSheet = workbook.getSheet(TemplatePopulateImportConstants.GUARANTOR_SHEET_NAME);
         int successCount = 0;
+        int errorCount = 0;
         String errorMessage = "";
         GsonBuilder gsonBuilder = GoogleGsonSerializerHelper.createGsonBuilder();
         gsonBuilder.registerTypeAdapter(LocalDate.class, new DateSerializer(dateFormat));

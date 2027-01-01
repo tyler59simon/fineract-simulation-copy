@@ -125,7 +125,7 @@ public class TemplatesApiResource {
             Example Request:
 
             templates/template
-            """, responses = @ApiResponse(responseCode = "default", content = @Content(schema = @Schema(implementation = TemplateDetailsData.class))))
+            """, responses = @ApiResponse(responseCode = "default", content = @Content(schema = @Schema(implementation = TemplateData.class))))
     @AlternativeOperationId("template_20")
     public TemplateDetailsData retrieveTemplateDetails() {
         return templateDetails(null);
@@ -144,7 +144,7 @@ public class TemplatesApiResource {
 
     @GET
     @Path("{templateId}/template")
-    @Operation(operationId = "retrieveTemplateById", responses = @ApiResponse(responseCode = "default", content = @Content(schema = @Schema(implementation = TemplateDetailsData.class))))
+    @Operation(operationId = "retrieveTemplateById", responses = @ApiResponse(responseCode = "default", content = @Content(schema = @Schema(implementation = TemplateData.class))))
     @AlternativeOperationId("getTemplateByTemplate")
     public TemplateDetailsData retrieveTemplateById(@PathParam("templateId") final Long templateId) {
         return templateDetails(templateService.findOneById(templateId));
@@ -214,8 +214,8 @@ public class TemplatesApiResource {
             }
         }
 
-        parametersMap.putAll(result);
         parametersMap.put("BASE_URI", uriInfo.getBaseUri());
+        parametersMap.putAll(result);
 
         return this.templateMergeService.compile(template, parametersMap);
     }
