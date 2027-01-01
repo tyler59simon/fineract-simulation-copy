@@ -173,16 +173,14 @@ public class LoanChargeAssembler {
                                     loanCharges.add(loanCharge);
                                 } else {
                                     // tranche
-                                    ExternalId trancheExternalId = externalId;
                                     for (LoanDisbursementDetails disbursementDetail : disbursementDetails) {
                                         LoanTrancheDisbursementCharge loanTrancheDisbursementCharge = null;
                                         if (chargeDefinition.isPercentageOfApprovedAmount() && disbursementDetail
                                                 .expectedDisbursementDateAsLocalDate().equals(expectedDisbursementDate)) {
                                             final LoanCharge loanCharge = createNewWithoutLoan(chargeDefinition, principal, amount,
                                                     chargeTime, chargeCalculation, dueDate, chargePaymentModeEnum, numberOfRepayments,
-                                                    trancheExternalId);
+                                                    externalId);
                                             loanCharges.add(loanCharge);
-                                            trancheExternalId = externalIdFactory.create();
                                             if (loanCharge.isTrancheDisbursementCharge()) {
                                                 loanTrancheDisbursementCharge = new LoanTrancheDisbursementCharge(loanCharge,
                                                         disbursementDetail);
@@ -193,9 +191,8 @@ public class LoanChargeAssembler {
                                                 final LoanCharge loanCharge = createNewWithoutLoan(chargeDefinition,
                                                         disbursementDetail.getPrincipal(), amount, chargeTime, chargeCalculation,
                                                         disbursementDetail.expectedDisbursementDateAsLocalDate(), chargePaymentModeEnum,
-                                                        numberOfRepayments, trancheExternalId);
+                                                        numberOfRepayments, externalId);
                                                 loanCharges.add(loanCharge);
-                                                trancheExternalId = externalIdFactory.create();
                                                 if (loanCharge.isTrancheDisbursementCharge()) {
                                                     loanTrancheDisbursementCharge = new LoanTrancheDisbursementCharge(loanCharge,
                                                             disbursementDetail);
@@ -207,15 +204,14 @@ public class LoanChargeAssembler {
                                 }
                             } else if (ChargeTimeType.TRANCHE_DISBURSEMENT.getValue().equals(chargeDefinition.getChargeTimeType())) {
                                 LoanTrancheDisbursementCharge loanTrancheDisbursementCharge = null;
-                                ExternalId chargeExternalId = externalId;
                                 for (LoanDisbursementDetails disbursementDetail : disbursementDetails) {
                                     if (ChargeTimeType.TRANCHE_DISBURSEMENT.getValue().equals(chargeDefinition.getChargeTimeType())) {
+                                        final ExternalId chargeExternalId = externalIdFactory.create(externalIdStr);
                                         final LoanCharge loanCharge = createNewWithoutLoan(chargeDefinition,
                                                 disbursementDetail.getPrincipal(), amount, chargeTime, chargeCalculation,
                                                 disbursementDetail.expectedDisbursementDateAsLocalDate(), chargePaymentModeEnum,
                                                 numberOfRepayments, chargeExternalId);
                                         loanCharges.add(loanCharge);
-                                        chargeExternalId = externalIdFactory.create();
                                         loanTrancheDisbursementCharge = new LoanTrancheDisbursementCharge(loanCharge, disbursementDetail);
                                         loanCharge.updateLoanTrancheDisbursementCharge(loanTrancheDisbursementCharge);
                                     }

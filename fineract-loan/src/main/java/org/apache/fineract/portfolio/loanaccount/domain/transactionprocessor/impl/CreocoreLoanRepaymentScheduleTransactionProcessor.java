@@ -157,9 +157,4 @@ public class CreocoreLoanRepaymentScheduleTransactionProcessor extends AbstractL
         }
         return transactionAmountRemaining;
     }
-
-    @Override
-    public boolean isInterestBeforePrincipalForPaymentInAdvance() {
-        return true;
-    }
 }
