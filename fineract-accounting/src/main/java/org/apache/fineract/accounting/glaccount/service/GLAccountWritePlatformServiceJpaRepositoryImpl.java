@@ -214,6 +214,10 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
                 .build();
     }
 
+    /**
+     * @param command
+     * @return
+     */
     private GLAccount validateParentGLAccount(final Long parentAccountId) {
         GLAccount parentGLAccount = null;
         if (parentAccountId != null) {
@@ -227,6 +231,10 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
         return parentGLAccount;
     }
 
+    /**
+     * @param command
+     * @param dve
+     */
     private void handleGLAccountDataIntegrityIssues(final JsonCommand command, final Throwable realCause,
             final NonTransientDataAccessException dve) {
         if (realCause.getMessage().contains("acc_gl_code")) {
@@ -236,7 +244,7 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
 
         LOG.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.glAccount.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource GL Account.");
+                "Unknown data integrity issue with resource GL Account: " + realCause.getMessage());
     }
 
     private CodeValue retrieveTagId(final Long tagId, final GLAccountType accountType) {

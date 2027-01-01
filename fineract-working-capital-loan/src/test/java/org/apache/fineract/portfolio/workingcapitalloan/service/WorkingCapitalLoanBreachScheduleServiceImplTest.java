@@ -87,10 +87,6 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
             WorkingCapitalLoanPeriodFrequencyType.DAYS, 0, List.of(), List.of());
 
     @Mock
-    private WorkingCapitalLoanChargebackAfterMaturityResolver chargebackAfterMaturityResolver;
-    @Mock
-    private WorkingCapitalLoanChargedBackChargeTracker chargedBackChargeTracker;
-    @Mock
     private WorkingCapitalLoanBreachScheduleRepository repository;
 
     @Mock
@@ -135,8 +131,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest = new WorkingCapitalLoanBreachScheduleServiceImpl(repository, mapper, loanRepository, breachActionRepository,
                 nearBreachActionRepository, transactionRepository, balanceRepository, businessEventNotifierService,
                 new WorkingCapitalLoanActiveBreachResetResolver(breachActionRepository),
-                new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService),
-                chargebackAfterMaturityResolver, chargedBackChargeTracker);
+                new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService));
         loan = new WorkingCapitalLoan();
         loan.setId(LOAN_ID);
         balance = WorkingCapitalLoanBalance.createFor(loan);
@@ -456,8 +451,8 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         final WorkingCapitalLoanBreachSchedule splitPeriod = period(1, LocalDate.of(2026, 5, 25), LocalDate.of(2026, 5, 28), 4);
         splitPeriod.setNearBreach(true);
         final WorkingCapitalLoanBreachSchedule openedPeriod = period(2, LocalDate.of(2026, 5, 29), LocalDate.of(2026, 6, 7), 10);
-        when(repository.findByLoanIdOrderByPeriodNumberAsc(LOAN_ID)).thenReturn(List.of(splitPeriod, openedPeriod))
-                .thenReturn(List.of(splitPeriod, openedPeriod)).thenReturn(List.of(splitPeriod));
+        when(repository.findByLoanIdOrderByPeriodNumberAsc(LOAN_ID)).thenReturn(List.of(splitPeriod, openedPeriod),
+                List.of(splitPeriod, openedPeriod), List.of(splitPeriod));
         when(transactionRepository.fetchTransactionDateAndAmount(anyLong(), any())).thenReturn(List.of());
         givenNearBreachResolvesTo(splitPeriod, Boolean.TRUE);
 
@@ -537,8 +532,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         final WorkingCapitalLoanBreachScheduleServiceImpl service = new WorkingCapitalLoanBreachScheduleServiceImpl(repository, mapper,
                 loanRepository, breachActionRepository, nearBreachActionRepository, transactionRepository, balanceRepository,
                 businessEventNotifierService, new WorkingCapitalLoanActiveBreachResetResolver(breachActionRepository),
-                new WorkingCapitalLoanNearBreachRederivation(evaluationService, businessEventNotifierService),
-                chargebackAfterMaturityResolver, chargedBackChargeTracker);
+                new WorkingCapitalLoanNearBreachRederivation(evaluationService, businessEventNotifierService));
         givenActiveLoanWithNearBreachConfiguration();
         final LocalDate transactionDate = LocalDate.of(2026, 5, 25);
         final WorkingCapitalLoanBreachSchedule openPeriod = period(3, LocalDate.of(2026, 5, 21), LocalDate.of(2026, 6, 10),

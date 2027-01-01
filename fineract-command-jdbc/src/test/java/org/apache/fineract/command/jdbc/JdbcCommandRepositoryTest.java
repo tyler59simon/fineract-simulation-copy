@@ -19,6 +19,7 @@
 package org.apache.fineract.command.jdbc;
 
 import static org.apache.fineract.command.core.CommandState.ERROR;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.Instant;
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +30,6 @@ import org.apache.fineract.command.test.sample.command.DummyCommand;
 import org.apache.fineract.command.test.sample.data.DummyRequest;
 import org.apache.fineract.command.test.sample.data.DummyResponse;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
@@ -37,7 +37,6 @@ import org.springframework.test.context.ContextConfiguration;
 @Slf4j
 @SpringBootTest
 @ContextConfiguration(classes = TestConfiguration.class)
-@DisabledIfSystemProperty(named = "fineract.test.database", matches = "mysql|mariadb")
 class JdbcCommandRepositoryTest extends CommandBaseTest {
 
     @Autowired
@@ -77,5 +76,26 @@ class JdbcCommandRepositoryTest extends CommandBaseTest {
         var found = commandRepository.findById(result.getId());
 
         log.info("Found command: {}", found.orElse(null));
+    }
+
+    @Test
+    void theCommandRecordsWhatItActedOnAndWhatItDid() {
+        var command = new DummyCommand();
+
+        command.setPayload(DummyRequest.builder().content("hello").build());
+        command.setCreatedAt(Instant.now());
+
+        var saved = commandRepository.save(commandMapper.map(command));
+        var stored = commandRepository.findById(saved.getId()).orElseThrow();
+
+        // the names an audit search and a checker inbox look a command up by, and from which the approval permission
+        // is derived; a row without them is invisible to both
+        assertEquals("DUMMY", stored.getEntityName(), "The entity the command acted on must be recorded.");
+        assertEquals("CREATE", stored.getActionName(), "The action it performed must be recorded.");
+
+        var readBack = commandMapper.map(stored);
+
+        assertEquals("DUMMY", readBack.entityName(), "A command read back must carry the names it was recorded with.");
+        assertEquals("CREATE", readBack.actionName());
     }
 }

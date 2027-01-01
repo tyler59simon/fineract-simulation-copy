@@ -78,7 +78,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -102,9 +101,6 @@ public class LoanAccrualsProcessingServiceImplTest {
 
     @Mock
     private LoanStatus loanStatus;
-
-    @Mock
-    private InterestScheduleModelRepositoryWrapper interestScheduleModelRepositoryWrapper;
 
     @Mock
     private BusinessEventNotifierService businessEventNotifierService;
@@ -159,8 +155,7 @@ public class LoanAccrualsProcessingServiceImplTest {
                 journalEntryPoster);
         loanPeriodicAccrualService = new LoanPeriodicAccrualServiceImpl(externalIdFactory, businessEventNotifierService,
                 configurationDomainService, loanRepositoryWrapper, loanTransactionRepository, loanScheduleFactory, null, null,
-                loanChargeService, loanBalanceService, journalEntryPoster, loanAccrualTransactionService,
-                interestScheduleModelRepositoryWrapper);
+                loanChargeService, loanBalanceService, journalEntryPoster, loanAccrualTransactionService);
         ReflectionTestUtils.setField(accrualsProcessingService, "loanAccrualTransactionService", loanAccrualTransactionService);
         ReflectionTestUtils.setField(accrualsProcessingService, "loanPeriodicAccrualService", loanPeriodicAccrualService);
         ReflectionTestUtils.setField(accrualsProcessingService, "loanAccrualReprocessingService",
@@ -245,139 +240,6 @@ public class LoanAccrualsProcessingServiceImplTest {
 
         // Then
         assertThat(result).isEqualByComparingTo("12.34");
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "true, true, false, true", // overdue progressive loan with interest recalculation
-            "true, true, true, false", // no overdue installment
-            "true, false, false, false", // no interest recalculation
-            "false, true, false, false" }) // cumulative loan
-    void updateInterestOfOverdueInstallments_ShouldOnlyRecalculateOverdueProgressiveLoan(final boolean progressive,
-            final boolean interestRecalculation, final boolean obligationsMet, final boolean recalculated) {
-        // Given
-        final LocalDate tillDate = LocalDate.of(2026, 5, 1);
-        final LoanRepaymentScheduleInstallment installment = mock(LoanRepaymentScheduleInstallment.class);
-        when(installment.getDueDate()).thenReturn(LocalDate.of(2026, 4, 1));
-        when(installment.isObligationsMet()).thenReturn(obligationsMet);
-        when(loan.getRepaymentScheduleInstallments()).thenReturn(List.of(installment));
-        when(loan.isProgressiveSchedule()).thenReturn(progressive);
-        when(loan.isInterestBearingAndInterestRecalculationEnabled()).thenReturn(interestRecalculation);
-
-        // When
-        ReflectionTestUtils.invokeMethod(loanPeriodicAccrualService, "updateInterestOfOverdueInstallments", loan, tillDate);
-
-        // Then
-        verify(interestScheduleModelRepositoryWrapper, times(recalculated ? 1 : 0)).getSavedModel(loan, tillDate);
-    }
-
-    /**
-     * The loan is accrued up to the last due date and its interest changes after that, for example because a repayment
-     * is reversed or backdated after maturity.
-     */
-    @ParameterizedTest(name = "accruable {0}, accrued {1}, run before the last due date: {2}, accounting closed: {3} -> {4} {5}")
-    @CsvSource({ "2.04, 1.90, false, false, ACCRUAL, 0.14", // the interest increased
-            "1.90, 2.04, false, false, ACCRUAL_ADJUSTMENT, 0.14", // the interest decreased
-            "2.04, 2.04, false, false, , ", // nothing changed
-            "2.04, 1.90, true, false, , ", // the run for the next date accrues the difference
-            "1.90, 2.04, true, false, , ", //
-            "2.04, 1.90, false, true, , ", // no posting into closed accounting
-            "1.90, 2.04, false, true, , " })
-    void addPeriodicAccruals_ShouldCorrectTheAccrual_WhenTheInterestChangedAfterTheLastDueDate(final BigDecimal accruable,
-            final BigDecimal accrued, final boolean beforeLastDueDate, final boolean accountingClosed,
-            final LoanTransactionType expectedType, final BigDecimal expectedAmount) {
-        final LocalDate lastDueDate = LocalDate.of(2026, 11, 30);
-        final LoanRepaymentScheduleInstallment installment = accruedProgressiveLoan(lastDueDate, accruable, accrued);
-        when(journalEntryPoster.isAccountingClosedFor(loan, lastDueDate)).thenReturn(accountingClosed);
-
-        accrualsProcessingService.addPeriodicAccruals(beforeLastDueDate ? lastDueDate.minusDays(1) : LocalDate.of(2026, 12, 2), loan);
-
-        final ArgumentCaptor<LoanTransaction> saved = ArgumentCaptor.forClass(LoanTransaction.class);
-        verify(loanTransactionRepository, times(expectedType == null ? 0 : 1)).save(saved.capture());
-        assertThat(saved.getAllValues()).allSatisfy(transaction -> {
-            assertThat(transaction.getTypeOf()).isEqualTo(expectedType);
-            assertThat(transaction.getTransactionDate()).isEqualTo(lastDueDate);
-            assertThat(transaction.getAmount()).isEqualByComparingTo(expectedAmount);
-            assertThat(transaction.getInterestPortion()).isEqualByComparingTo(expectedAmount);
-            verify(journalEntryPoster).postJournalEntriesForLoanTransaction(transaction, false, false);
-        });
-        verify(installment, times(expectedType == null ? 0 : 1)).updateAccrualPortion(any(), any(), any());
-    }
-
-    /**
-     * The run date is after the last installment with interest, and the reprocessing already decreased the accrued
-     * interest that is stored on this installment.
-     */
-    @ParameterizedTest(name = "charge after maturity: {0}, interest recognition on the disbursement date: {1}")
-    @CsvSource({ "true, false", "false, true" })
-    void addPeriodicAccruals_ShouldDecreaseTheAccrual_WhenTheLastInterestPeriodIsPast(final boolean chargeAfterMaturity,
-            final boolean interestRecognitionOnDisbursementDate) {
-        final LocalDate maturityDate = LocalDate.of(2026, 11, 30);
-        final LoanRepaymentScheduleInstallment installment = accruedProgressiveLoan(maturityDate, new BigDecimal("1.90"),
-                new BigDecimal("2.04"));
-        final Money interest = Money.of(new MonetaryCurrency("EUR", 2, null), new BigDecimal("1.90"));
-        when(installment.getInterestCharged(any())).thenReturn(interest);
-        when(installment.getCreditedInterest()).thenReturn(BigDecimal.ZERO);
-        when(installment.getInterestAccrued()).thenReturn(new BigDecimal("1.90"));
-        final LoanProductRelatedDetail productDetail = mock(LoanProductRelatedDetail.class);
-        when(productDetail.getCurrency()).thenReturn(new MonetaryCurrency("EUR", 2, null));
-        when(productDetail.isInterestRecognitionOnDisbursementDate()).thenReturn(interestRecognitionOnDisbursementDate);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(productDetail);
-        final LocalDate lastDueDate = chargeAfterMaturity ? maturityDate.plusDays(9) : maturityDate;
-        if (chargeAfterMaturity) {
-            final LoanRepaymentScheduleInstallment additional = mock(LoanRepaymentScheduleInstallment.class);
-            when(additional.getInstallmentNumber()).thenReturn(2);
-            when(additional.getFromDate()).thenReturn(maturityDate);
-            when(additional.getDueDate()).thenReturn(lastDueDate);
-            when(additional.isAdditional()).thenReturn(true);
-            when(loan.getAccruedTill()).thenReturn(lastDueDate);
-            when(loan.getLastLoanRepaymentScheduleInstallment()).thenReturn(additional);
-            when(loan.getRepaymentScheduleInstallments()).thenReturn(List.of(installment, additional));
-            when(loan.getRepaymentScheduleInstallments(any())).thenReturn(List.of(installment, additional));
-        }
-
-        accrualsProcessingService.addPeriodicAccruals(lastDueDate.plusDays(2), loan);
-
-        final ArgumentCaptor<LoanTransaction> saved = ArgumentCaptor.forClass(LoanTransaction.class);
-        verify(loanTransactionRepository).save(saved.capture());
-        assertThat(saved.getValue().getTypeOf()).isEqualTo(LoanTransactionType.ACCRUAL_ADJUSTMENT);
-        assertThat(saved.getValue().getTransactionDate()).isEqualTo(lastDueDate);
-        assertThat(saved.getValue().getInterestPortion()).isEqualByComparingTo("0.14");
-    }
-
-    private LoanRepaymentScheduleInstallment accruedProgressiveLoan(final LocalDate lastDueDate, final BigDecimal accruable,
-            final BigDecimal accrued) {
-        final MonetaryCurrency currency = new MonetaryCurrency("EUR", 2, null);
-        final LoanRepaymentScheduleInstallment installment = mock(LoanRepaymentScheduleInstallment.class);
-        when(installment.getInstallmentNumber()).thenReturn(1);
-        when(installment.getFromDate()).thenReturn(lastDueDate.minusMonths(1));
-        when(installment.getDueDate()).thenReturn(lastDueDate);
-        when(installment.isObligationsMet()).thenReturn(true);
-        when(installment.getLoan()).thenReturn(loan);
-        when(installment.getInterestWaived(any())).thenReturn(Money.zero(currency));
-
-        final LoanProductRelatedDetail productDetail = mock(LoanProductRelatedDetail.class);
-        when(productDetail.getCurrency()).thenReturn(currency);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(productDetail);
-        when(loan.isOpen()).thenReturn(true);
-        when(loan.isPeriodicAccrualAccountingEnabledOnLoanProduct()).thenReturn(true);
-        when(loan.isProgressiveSchedule()).thenReturn(true);
-        when(loan.isInterestBearing()).thenReturn(true);
-        when(loan.getAccruedTill()).thenReturn(lastDueDate);
-        when(loan.getOffice()).thenReturn(mock(Office.class));
-        when(loan.getLastLoanRepaymentScheduleInstallment()).thenReturn(installment);
-        when(loan.getRepaymentScheduleInstallments()).thenReturn(List.of(installment));
-        when(loan.getRepaymentScheduleInstallments(any())).thenReturn(List.of(installment));
-        when(loan.fetchRepaymentScheduleInstallment(1)).thenReturn(installment);
-
-        final LoanScheduleGenerator scheduleGenerator = mock(LoanScheduleGenerator.class);
-        final Money interest = Money.of(currency, accruable);
-        when(scheduleGenerator.getPeriodInterestTillDate(eq(installment), any())).thenReturn(interest);
-        when(loanScheduleFactory.create(any(), any())).thenReturn(scheduleGenerator);
-        when(externalIdFactory.create()).thenReturn(ExternalId.empty());
-        when(loanTransactionRepository.existsNonReversedByLoanAndTypesAndOnOrAfterDate(eq(loan), any(), any())).thenReturn(true);
-        when(loanTransactionRepository.findTotalInterestAccruedAmount(loan)).thenReturn(accrued);
-        when(loanTransactionRepository.save(any(LoanTransaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        return installment;
     }
 
     /**
@@ -771,41 +633,6 @@ public class LoanAccrualsProcessingServiceImplTest {
         assertThat(second.getFeeAccrued(currency).getAmount()).isEqualByComparingTo(expectedFeeAccrued);
     }
 
-    @Test
-    @DisplayName("COB accrues a plain down payment fee but leaves an amortized one to the deferred charge amortization")
-    void addPeriodicAccruals_ShouldSkipAmortizedDownPaymentFee() {
-        MonetaryCurrency currency = new MonetaryCurrency("USD", 2, null);
-        LocalDate disbursementDate = LocalDate.of(2024, 1, 1);
-        LoanRepaymentScheduleInstallment downPayment = new LoanRepaymentScheduleInstallment(loan, 1, disbursementDate, disbursementDate,
-                BigDecimal.valueOf(250), BigDecimal.ZERO, BigDecimal.valueOf(17), BigDecimal.ZERO, false, null, null);
-        downPayment.setDownPayment(true);
-        LoanRepaymentScheduleInstallment regular = new LoanRepaymentScheduleInstallment(loan, 2, disbursementDate,
-                LocalDate.of(2024, 1, 31), BigDecimal.valueOf(750), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, null, null);
-        givenInterestBearingRealTimeProgressiveLoan(currency, List.of(downPayment, regular));
-        when(configurationDomainService.isPlChargeAccrualRealTime()).thenReturn(false);
-        when(loan.isInterestBearing()).thenReturn(false);
-        LoanCharge amortizedFee = downPaymentFee(1L, disbursementDate, BigDecimal.TEN, currency);
-        when(amortizedFee.isAmortized()).thenReturn(true);
-        LoanCharge plainFee = downPaymentFee(2L, disbursementDate, BigDecimal.valueOf(7), currency);
-        when(loan.getLoanCharges()).thenReturn(Set.of(amortizedFee, plainFee));
-        when(loan.getLoanCharges(any())).thenReturn(List.of());
-        when(loanChargeService.fetchLoanChargesById(loan, 2L)).thenReturn(plainFee);
-
-        accrualsProcessingService.addPeriodicAccruals(LocalDate.of(2024, 1, 2), loan);
-
-        ArgumentCaptor<LoanTransaction> accrual = ArgumentCaptor.forClass(LoanTransaction.class);
-        verify(loanTransactionRepository).save(accrual.capture());
-        assertThat(accrual.getValue().getFeeChargesPortion()).isEqualByComparingTo("7");
-        assertThat(downPayment.getFeeAccrued(currency).getAmount()).isEqualByComparingTo("7");
-    }
-
-    private LoanCharge downPaymentFee(final Long id, final LocalDate dueDate, final BigDecimal amount, final MonetaryCurrency currency) {
-        LoanCharge fee = realTimeAccruedCharge(id, false, dueDate, dueDate, amount, currency);
-        when(fee.isDueAtDownPayment()).thenReturn(true);
-        when(loanTransactionRepository.findChargeAccrualAmount(fee)).thenReturn(BigDecimal.ZERO);
-        return fee;
-    }
-
     private void givenRealTimeProgressiveLoanWithAccruals(final List<LoanRepaymentScheduleInstallment> installments,
             final LoanTransaction... accruals) {
         when(configurationDomainService.isPlChargeAccrualRealTime()).thenReturn(true);
@@ -850,7 +677,7 @@ public class LoanAccrualsProcessingServiceImplTest {
         when(loan.fetchRepaymentScheduleInstallment(any())).thenAnswer(invocation -> installments.stream()
                 .filter(installment -> installment.getInstallmentNumber().equals(invocation.getArgument(0))).findFirst().orElse(null));
         when(loanTransactionRepository.findTotalInterestAccruedAmount(loan)).thenReturn(BigDecimal.ZERO);
-        when(loanTransactionRepository.findNonReversedInterestWaiversByLoan(any())).thenReturn(List.of());
+        when(loanTransactionRepository.findTotalUnrecognizedIncomeFromInterestWaiverByLoanAndDate(any(), any())).thenReturn(BigDecimal.ZERO);
         when(loanTransactionRepository.findChargeUnrecognizedWaivedAmount(any(), any())).thenReturn(BigDecimal.ZERO);
         when(loanTransactionRepository.save(any(LoanTransaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(loanTransactionRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
