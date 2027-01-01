@@ -18,30 +18,30 @@
  */
 package org.apache.fineract.infrastructure.reportmailingjob.service;
 
-import com.querydsl.core.Tuple;
-import com.querydsl.sql.SQLQueryFactory;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
-import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.reportmailingjob.data.ReportMailingJobConfigurationData;
 import org.apache.fineract.infrastructure.reportmailingjob.exception.ReportMailingJobConfigurationNotFoundException;
-import org.apache.fineract.query.QMReportMailingJobConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ReportMailingJobConfigurationReadPlatformServiceImpl implements ReportMailingJobConfigurationReadPlatformService {
 
-    private static final QMReportMailingJobConfiguration RMJC = new QMReportMailingJobConfiguration("rmjc");
-
     private final JdbcTemplate jdbcTemplate;
-    private final SQLQueryFactory queryFactory;
+
+    /**
+     * ReportMailingJobConfigurationReadPlatformServiceImpl constructor
+     **/
+    @Autowired
+    public ReportMailingJobConfigurationReadPlatformServiceImpl(final JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
 
     @Override
     public Collection<ReportMailingJobConfigurationData> retrieveAllReportMailingJobConfigurations() {
@@ -52,18 +52,17 @@ public class ReportMailingJobConfigurationReadPlatformServiceImpl implements Rep
     }
 
     @Override
-    public ReportMailingJobConfigurationData retrieveReportMailingJobConfiguration(final String name) {
-        final Tuple row = this.queryFactory.select(RMJC.id, RMJC.name, RMJC.value).from(RMJC).where(RMJC.name.eq(name)).fetchOne();
+    public ReportMailingJobConfigurationData retrieveReportMailingJobConfiguration(String name) {
+        try {
+            final ReportMailingJobConfigurationMapper mapper = new ReportMailingJobConfigurationMapper();
+            final String sql = "select " + mapper.reportMailingJobConfigurationSchema() + " where rmjc.name = ?";
 
-        if (row == null) {
-            throw new ReportMailingJobConfigurationNotFoundException(name);
+            return this.jdbcTemplate.queryForObject(sql, mapper, new Object[] { name }); // NOSONAR
         }
 
-        final Integer id = row.get(RMJC.id);
-        final String configurationName = row.get(RMJC.name);
-        final String value = row.get(RMJC.value);
-
-        return ReportMailingJobConfigurationData.newInstance(id, configurationName, value);
+        catch (final EmptyResultDataAccessException ex) {
+            throw new ReportMailingJobConfigurationNotFoundException(name, ex);
+        }
     }
 
     private static final class ReportMailingJobConfigurationMapper implements RowMapper<ReportMailingJobConfigurationData> {

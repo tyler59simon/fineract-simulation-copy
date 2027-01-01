@@ -24,12 +24,14 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +45,6 @@ import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.utils.ColumnValidator;
-import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.organisation.staff.data.StaffData;
 import org.apache.fineract.organisation.staff.service.StaffReadService;
 import org.apache.fineract.portfolio.calendar.data.CalendarData;
@@ -297,129 +298,83 @@ public class LoanReadPlatformServiceImpl implements LoanReadPlatformService, Loa
 
         final AppUser currentUser = this.context.authenticatedUser();
         final String hierarchy = currentUser.getOffice().getHierarchy();
+        final String hierarchySearchString = hierarchy + "%";
         final LoanAccountDataMapper loanMapper = new LoanAccountDataMapper(sqlGenerator, delinquencyReadPlatformService, false);
-        final String selectRows = "select " + loanMapper.loanSchema();
 
-        // The page query and the count query use the same filters and the same arguments.
-        final StringBuilder where = new StringBuilder(" where ");
-        final List<Object> args = new ArrayList<>();
-        // The count query and the query for the loan IDs join the client and the group only when a filter uses them.
-        boolean filterNeedsClientAndGroup = false;
-        if (Office.ROOT_HIERARCHY.equals(hierarchy)) {
-            // All offices are in the hierarchy of the head office. Thus each loan of a client or a group is in the
-            // scope, and the database can count the loans from an index of m_loan, without a join.
-            where.append("(l.client_id is not null or l.group_id is not null)");
-        } else {
-            // The office of the client, the office of the group or the office that the client transfers to must be in
-            // the hierarchy of the user. Each condition reads the small m_office table one time.
-            final String hierarchySearchString = hierarchy + "%";
-            where.append("(c.office_id in (select o.id from m_office o where o.hierarchy like ?)")
-                    .append(" or g.office_id in (select o.id from m_office o where o.hierarchy like ?)")
-                    .append(" or c.transfer_to_office_id in (select o.id from m_office o where o.hierarchy like ?))");
-            args.add(hierarchySearchString);
-            args.add(hierarchySearchString);
-            args.add(hierarchySearchString);
-            filterNeedsClientAndGroup = true;
-        }
+        final StringBuilder sqlBuilder = new StringBuilder(200);
+        sqlBuilder.append("select " + sqlGenerator.calcFoundRows() + " ");
+        sqlBuilder.append(loanMapper.loanSchema());
 
-        final StringBuilder orderAndLimit = new StringBuilder();
-        Integer offset = null;
-        Integer limit = null;
-        // Without an order, the database can give the rows in a different sequence for each page. Then two pages can
-        // contain the same loan. Thus the default order is the loan ID, which is the primary key.
-        String pageOrder = " order by l.id";
-        boolean selectPageIdsFirst = true;
+        // TODO - for time being this will data scope list of loans returned to
+        // only loans that have a client associated.
+        // to support scenario where loan has group_id only OR client_id will
+        // probably require a UNION query
+        // but that at present is an edge case
+        sqlBuilder.append(" join m_office o on (o.id = c.office_id or o.id = g.office_id) ");
+        sqlBuilder.append(" left join m_office transferToOffice on transferToOffice.id = c.transfer_to_office_id ");
+        sqlBuilder.append(" where ( o.hierarchy like ? or transferToOffice.hierarchy like ?)");
+
+        int arrayPos = 2;
+        List<Object> extraCriterias = new ArrayList<>();
+        extraCriterias.add(hierarchySearchString);
+        extraCriterias.add(hierarchySearchString);
+
         if (searchParameters != null) {
 
             if (StringUtils.isNotBlank(searchParameters.getStatus())) {
-                where.append(" and l.loan_status_id = ?");
-                args.add(Integer.parseInt(searchParameters.getStatus()));
+                sqlBuilder.append(" and l.loan_status_id = ?");
+                extraCriterias.add(Integer.parseInt(searchParameters.getStatus()));
+                arrayPos = arrayPos + 1;
             }
 
             if (StringUtils.isNotBlank(searchParameters.getExternalId())) {
-                where.append(" and l.external_id = ?");
-                args.add(searchParameters.getExternalId());
+                sqlBuilder.append(" and l.external_id = ?");
+                extraCriterias.add(searchParameters.getExternalId());
+                arrayPos = arrayPos + 1;
             }
-
             if (searchParameters.getOfficeId() != null) {
-                where.append(" and c.office_id = ?");
-                args.add(searchParameters.getOfficeId());
-                filterNeedsClientAndGroup = true;
+                sqlBuilder.append("and c.office_id =?");
+                extraCriterias.add(searchParameters.getOfficeId());
+                arrayPos = arrayPos + 1;
             }
 
             if (StringUtils.isNotBlank(searchParameters.getAccountNo())) {
-                where.append(" and l.account_no = ?");
-                args.add(searchParameters.getAccountNo());
+                sqlBuilder.append(" and l.account_no = ?");
+                extraCriterias.add(searchParameters.getAccountNo());
+                arrayPos = arrayPos + 1;
             }
 
             if (searchParameters.getClientId() != null) {
-                where.append(" and l.client_id = ?");
-                args.add(searchParameters.getClientId());
+                sqlBuilder.append(" and l.client_id = ?");
+                extraCriterias.add(searchParameters.getClientId());
+                arrayPos = arrayPos + 1;
             }
 
             if (searchParameters.hasOrderBy()) {
-                final String uniqueLoanOrder = uniqueLoanOrder(searchParameters.getOrderBy());
-                selectPageIdsFirst = uniqueLoanOrder != null;
-                pageOrder = selectPageIdsFirst ? uniqueLoanOrder : "";
-                orderAndLimit.append(" order by ").append(searchParameters.getOrderBy());
-                this.columnValidator.validateSqlInjection(selectRows + where + orderAndLimit, searchParameters.getOrderBy());
+                sqlBuilder.append(" order by ").append(searchParameters.getOrderBy());
+                this.columnValidator.validateSqlInjection(sqlBuilder.toString(), searchParameters.getOrderBy());
 
                 if (searchParameters.hasSortOrder()) {
-                    pageOrder += " " + searchParameters.getSortOrder();
-                    orderAndLimit.append(' ').append(searchParameters.getSortOrder());
-                    this.columnValidator.validateSqlInjection(selectRows + where + orderAndLimit, searchParameters.getSortOrder());
+                    sqlBuilder.append(' ').append(searchParameters.getSortOrder());
+                    this.columnValidator.validateSqlInjection(sqlBuilder.toString(), searchParameters.getSortOrder());
                 }
-            } else {
-                orderAndLimit.append(pageOrder);
             }
 
             if (searchParameters.hasLimit()) {
-                limit = searchParameters.getLimit();
-                offset = searchParameters.hasOffset() ? searchParameters.getOffset() : 0;
-                orderAndLimit.append(' ').append(sqlGenerator.limit(limit, offset));
+                sqlBuilder.append(" ");
+                if (searchParameters.hasOffset()) {
+                    sqlBuilder.append(sqlGenerator.limit(searchParameters.getLimit(), searchParameters.getOffset()));
+                } else {
+                    sqlBuilder.append(sqlGenerator.limit(searchParameters.getLimit()));
+                }
             }
-        } else {
-            orderAndLimit.append(pageOrder);
         }
-
-        final String filterJoins = filterNeedsClientAndGroup
-                ? " left join m_client c on c.id = l.client_id left join m_group g on g.id = l.group_id"
-                : "";
-        final String sqlFetchRows;
-        if (limit != null && selectPageIdsFirst) {
-            // A page far from the start must not join the details of all the loans before it. Thus the query first
-            // selects the IDs of the page from m_loan with only the joins that the filters use, then it joins the
-            // details of these loans only.
-            // The outer query also has the limit. Without it, PostgreSQL can estimate many rows when a table has no
-            // statistics, and then it starts JIT compilation, which can take some seconds.
-            final String pageIds = "select l.id from m_loan l" + filterJoins + where + pageOrder + " " + sqlGenerator.limit(limit, offset);
-            sqlFetchRows = "select " + loanMapper.loanSchema("(" + pageIds + ") page_ids join m_loan l on l.id = page_ids.id") + pageOrder
-                    + " " + sqlGenerator.limit(limit);
-        } else {
-            sqlFetchRows = selectRows + where + orderAndLimit;
-        }
-        final String sqlCountRows = "select count(*) from m_loan l" + filterJoins + where;
-        final Page<LoanAccountData> page = this.paginationHelper.fetchPage(this.jdbcTemplate, sqlFetchRows, sqlCountRows, args.toArray(),
-                loanMapper, offset, limit);
+        final Object[] objectArray = extraCriterias.toArray();
+        final Object[] finalObjectArray = Arrays.copyOf(objectArray, arrayPos);
+        final Page<LoanAccountData> page = this.paginationHelper.fetchPage(this.jdbcTemplate, sqlBuilder.toString(), finalObjectArray,
+                loanMapper);
         enrichCurrentDelinquencyTags(page.getPageItems());
         return page;
-    }
-
-    /**
-     * Gives the order clause on a unique m_loan column for a sort value of the loan list. The query can select the IDs
-     * of a page from m_loan only when the order uses such a column. Because the column is unique, two pages cannot
-     * contain the same loan.
-     *
-     * @param orderBy
-     *            the sort value of the request
-     * @return the order clause, or null if the sort value is not a unique m_loan column
-     */
-    private static String uniqueLoanOrder(final String orderBy) {
-        return switch (orderBy.trim().toLowerCase(Locale.ROOT)) {
-            case "id", "l.id" -> " order by l.id";
-            case "accountno", "l.account_no" -> " order by l.account_no";
-            default -> null;
-        };
     }
 
     private void enrichCurrentDelinquencyTags(final List<LoanAccountData> loans) {
@@ -598,14 +553,13 @@ public class LoanReadPlatformServiceImpl implements LoanReadPlatformService, Loa
             return list;
         }
 
-        // Every overdue-installment charge of the product is applied, matching the SQL behind
-        // retrieveAllLoansWithOverdueInstallments, which emits one row per (installment, overdue charge).
-        final List<Charge> penaltyCharges = loan.getLoanProduct().getCharges().stream()
-                .filter((e) -> ChargeTimeType.OVERDUE_INSTALLMENT.getValue().equals(e.getChargeTimeType()) && e.isLoanCharge()).toList();
+        Optional<Charge> optPenaltyCharge = loan.getLoanProduct().getCharges().stream()
+                .filter((e) -> ChargeTimeType.OVERDUE_INSTALLMENT.getValue().equals(e.getChargeTimeType()) && e.isLoanCharge()).findFirst();
 
-        if (penaltyCharges.isEmpty()) {
+        if (optPenaltyCharge.isEmpty()) {
             return list;
         }
+        final Charge penaltyCharge = optPenaltyCharge.get();
 
         final Long penaltyWaitPeriod = configurationDomainService.retrievePenaltyWaitPeriod();
         final boolean backdatePenalties = configurationDomainService.isBackdatePenaltiesEnabled();
@@ -623,15 +577,11 @@ public class LoanReadPlatformServiceImpl implements LoanReadPlatformService, Loa
                     continue;
                 }
 
-                final String dueDate = DateUtils.DEFAULT_DATE_FORMATTER.format(installment.getDueDate());
-                final BigDecimal principalOutstanding = installment.getPrincipalOutstanding(loan.getCurrency()).getAmount();
-                final BigDecimal interestOutstanding = installment.getInterestOutstanding(loan.getCurrency()).getAmount();
-
-                for (final Charge penaltyCharge : penaltyCharges) {
-                    list.add(new OverdueLoanScheduleData(loan.getId(), penaltyCharge.getId(), dueDate, penaltyCharge.getAmount(),
-                            DateUtils.DEFAULT_DATE_FORMAT, Locale.ENGLISH.toLanguageTag(), principalOutstanding, interestOutstanding,
-                            installment.getInstallmentNumber()));
-                }
+                list.add(new OverdueLoanScheduleData(loan.getId(), penaltyCharge.getId(),
+                        DateUtils.DEFAULT_DATE_FORMATTER.format(installment.getDueDate()), penaltyCharge.getAmount(),
+                        DateUtils.DEFAULT_DATE_FORMAT, Locale.ENGLISH.toLanguageTag(),
+                        installment.getPrincipalOutstanding(loan.getCurrency()).getAmount(),
+                        installment.getInterestOutstanding(loan.getCurrency()).getAmount(), installment.getInstallmentNumber()));
             }
         }
         return list;
