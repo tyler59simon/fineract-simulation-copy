@@ -18,13 +18,17 @@
  */
 package org.apache.fineract.investor.service;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.util.Optional;
+import java.util.List;
 import java.util.stream.Stream;
+import org.apache.fineract.infrastructure.core.service.Page;
+import org.apache.fineract.investor.data.ExternalTransferLoanProductAttributesData;
 import org.apache.fineract.investor.data.attribute.ExcludedTransactionTypesExternalAssetOwnerLoanProductAttribute;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType;
 import org.junit.jupiter.api.Test;
@@ -39,25 +43,26 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 public class ExcludedTransactionTypesServiceImplTest {
 
-    private static final Long LOAN_ID = 3L;
     private static final Long LOAN_PRODUCT_ID = 7L;
 
     @Mock
-    private ExternalAssetOwnerLoanAttributesReadService externalAssetOwnerLoanAttributesReadService;
+    private ExternalAssetOwnerLoanProductAttributesReadService externalAssetOwnerLoanProductAttributesReadService;
 
     @InjectMocks
     private ExcludedTransactionTypesServiceImpl underTest;
 
     @ParameterizedTest
     @MethodSource("shortCircuitedArguments")
-    public void testUnresolvableInputIsNotExcludedWithoutReadingTheAttribute(String testName, LoanTransactionType transactionType) {
-        assertFalse(underTest.isExcluded(LOAN_ID, LOAN_PRODUCT_ID, transactionType), testName);
-        verifyNoInteractions(externalAssetOwnerLoanAttributesReadService);
+    public void testUnresolvableInputIsNotExcludedWithoutReadingTheAttribute(String testName, Long loanProductId,
+            LoanTransactionType transactionType) {
+        assertFalse(underTest.isExcluded(loanProductId, transactionType), testName);
+        verifyNoInteractions(externalAssetOwnerLoanProductAttributesReadService);
     }
 
     private static Stream<Arguments> shortCircuitedArguments() {
-        return Stream.of(Arguments.of("null transaction type", null),
-                Arguments.of("invalid transaction type", LoanTransactionType.INVALID));
+        return Stream.of(Arguments.of("null loan product id", null, LoanTransactionType.BUY_DOWN_FEE),
+                Arguments.of("null transaction type", LOAN_PRODUCT_ID, null),
+                Arguments.of("invalid transaction type", LOAN_PRODUCT_ID, LoanTransactionType.INVALID));
     }
 
     @ParameterizedTest
@@ -66,7 +71,7 @@ public class ExcludedTransactionTypesServiceImplTest {
             boolean expected) {
         stubAttributeValue(attributeValue);
 
-        assertEquals(expected, underTest.isExcluded(LOAN_ID, LOAN_PRODUCT_ID, transactionType), testName);
+        assertTrue(expected == underTest.isExcluded(LOAN_PRODUCT_ID, transactionType), testName);
     }
 
     private static Stream<Arguments> attributeValues() {
@@ -85,13 +90,17 @@ public class ExcludedTransactionTypesServiceImplTest {
 
     @Test
     public void testMissingAttributeIsNotExcluded() {
-        stubAttributeValue(null);
+        when(externalAssetOwnerLoanProductAttributesReadService.retrieveAllLoanProductAttributesByLoanProductId(eq(LOAN_PRODUCT_ID),
+                any())).thenReturn(new Page<>(List.of(), 0));
 
-        assertFalse(underTest.isExcluded(LOAN_ID, LOAN_PRODUCT_ID, LoanTransactionType.BUY_DOWN_FEE));
+        assertFalse(underTest.isExcluded(LOAN_PRODUCT_ID, LoanTransactionType.BUY_DOWN_FEE));
     }
 
     private void stubAttributeValue(final String attributeValue) {
-        when(externalAssetOwnerLoanAttributesReadService.resolveAttributeValue(LOAN_ID, LOAN_PRODUCT_ID,
-                ExcludedTransactionTypesExternalAssetOwnerLoanProductAttribute.ATTRIBUTE_KEY)).thenReturn(Optional.ofNullable(attributeValue));
+        ExternalTransferLoanProductAttributesData data = new ExternalTransferLoanProductAttributesData();
+        data.setAttributeKey(ExcludedTransactionTypesExternalAssetOwnerLoanProductAttribute.ATTRIBUTE_KEY);
+        data.setAttributeValue(attributeValue);
+        when(externalAssetOwnerLoanProductAttributesReadService.retrieveAllLoanProductAttributesByLoanProductId(eq(LOAN_PRODUCT_ID),
+                eq(ExcludedTransactionTypesExternalAssetOwnerLoanProductAttribute.ATTRIBUTE_KEY))).thenReturn(new Page<>(List.of(data), 1));
     }
 }

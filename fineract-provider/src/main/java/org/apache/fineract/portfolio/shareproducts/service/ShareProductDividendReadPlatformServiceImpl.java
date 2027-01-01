@@ -100,7 +100,7 @@ public class ShareProductDividendReadPlatformServiceImpl implements ShareProduct
             sql = sb.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.sql;
         }
 

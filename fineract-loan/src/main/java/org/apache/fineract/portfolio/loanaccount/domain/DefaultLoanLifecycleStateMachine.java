@@ -129,22 +129,22 @@ public class DefaultLoanLifecycleStateMachine implements LoanLifecycleStateMachi
         LoanStatus newState = null;
 
         switch (loanEvent) {
-            case LOAN_REJECTED -> {
+            case LOAN_REJECTED:
                 if (from.hasStateOf(LoanStatus.SUBMITTED_AND_PENDING_APPROVAL)) {
                     newState = rejectedTransition();
                 }
-            }
-            case LOAN_APPROVED -> {
+            break;
+            case LOAN_APPROVED:
                 if (from.hasStateOf(LoanStatus.SUBMITTED_AND_PENDING_APPROVAL)) {
                     newState = approvedTransition();
                 }
-            }
-            case LOAN_WITHDRAWN -> {
+            break;
+            case LOAN_WITHDRAWN:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.SUBMITTED_AND_PENDING_APPROVAL)) {
                     newState = withdrawnByClientTransition();
                 }
-            }
-            case LOAN_DISBURSED -> {
+            break;
+            case LOAN_DISBURSED:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.APPROVED, LoanStatus.CLOSED_OBLIGATIONS_MET)) {
                     newState = activeTransition();
                 } else if (from.isOverpaid() && loan.getTotalOverpaidAsMoney().isZero()) {
@@ -154,43 +154,44 @@ public class DefaultLoanLifecycleStateMachine implements LoanLifecycleStateMachi
                         newState = activeTransition();
                     }
                 }
-            }
-            case LOAN_APPROVAL_UNDO -> {
+            break;
+            case LOAN_APPROVAL_UNDO:
                 if (from.hasStateOf(LoanStatus.APPROVED)) {
                     newState = submittedTransition();
                 }
-            }
-            case LOAN_DISBURSAL_UNDO -> {
+            break;
+            case LOAN_DISBURSAL_UNDO:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.ACTIVE)) {
                     newState = approvedTransition();
                 }
-            }
-            case LOAN_CHARGE_PAYMENT, LOAN_REPAYMENT_OR_WAIVER, LOAN_CHARGEBACK -> {
+            break;
+            case LOAN_CHARGE_PAYMENT:
+            case LOAN_REPAYMENT_OR_WAIVER, LOAN_CHARGEBACK:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.CLOSED_OBLIGATIONS_MET, LoanStatus.OVERPAID)) {
                     newState = activeTransition();
                 }
-            }
-            case REPAID_IN_FULL -> {
+            break;
+            case REPAID_IN_FULL:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.ACTIVE, LoanStatus.OVERPAID)) {
                     newState = closeObligationsMetTransition();
                 }
-            }
-            case WRITE_OFF_OUTSTANDING -> {
+            break;
+            case WRITE_OFF_OUTSTANDING:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.ACTIVE)) {
                     newState = closedWrittenOffTransition();
                 }
-            }
-            case LOAN_RESCHEDULE -> {
+            break;
+            case LOAN_RESCHEDULE:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.ACTIVE)) {
                     newState = closedRescheduleOutstandingAmountTransition();
                 }
-            }
-            case LOAN_OVERPAYMENT -> {
+            break;
+            case LOAN_OVERPAYMENT:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.CLOSED_OBLIGATIONS_MET, LoanStatus.ACTIVE)) {
                     newState = overpaidTransition();
                 }
-            }
-            case LOAN_ADJUST_TRANSACTION -> {
+            break;
+            case LOAN_ADJUST_TRANSACTION:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.CLOSED_OBLIGATIONS_MET, LoanStatus.CLOSED_WRITTEN_OFF,
                         LoanStatus.CLOSED_RESCHEDULE_OUTSTANDING_AMOUNT)) {
                     boolean isOverpaid = loan.getTotalOverpaid() != null && loan.getTotalOverpaid().compareTo(BigDecimal.ZERO) > 0;
@@ -200,19 +201,21 @@ public class DefaultLoanLifecycleStateMachine implements LoanLifecycleStateMachi
                         newState = activeTransition();
                     }
                 }
-            }
-            case LOAN_INITIATE_TRANSFER -> newState = transferInProgress();
-            case LOAN_REJECT_TRANSFER -> {
+            break;
+            case LOAN_INITIATE_TRANSFER:
+                newState = transferInProgress();
+            break;
+            case LOAN_REJECT_TRANSFER:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.TRANSFER_IN_PROGRESS)) {
                     newState = transferOnHold();
                 }
-            }
-            case LOAN_WITHDRAW_TRANSFER -> {
+            break;
+            case LOAN_WITHDRAW_TRANSFER:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.TRANSFER_IN_PROGRESS)) {
                     newState = activeTransition();
                 }
-            }
-            case LOAN_COMPLETE_TRANSFER -> {
+            break;
+            case LOAN_COMPLETE_TRANSFER:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.TRANSFER_IN_PROGRESS)) {
                     boolean isOverpaid = loan.getTotalOverpaid() != null && loan.getTotalOverpaid().compareTo(BigDecimal.ZERO) > 0;
                     if (isOverpaid) {
@@ -223,29 +226,29 @@ public class DefaultLoanLifecycleStateMachine implements LoanLifecycleStateMachi
                         newState = activeTransition();
                     }
                 }
-            }
-            case WRITE_OFF_OUTSTANDING_UNDO -> {
+            break;
+            case WRITE_OFF_OUTSTANDING_UNDO:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.CLOSED_WRITTEN_OFF)) {
                     newState = activeTransition();
                 }
-            }
-            case LOAN_CREDIT_BALANCE_REFUND -> {
+            break;
+            case LOAN_CREDIT_BALANCE_REFUND:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.OVERPAID)) {
                     newState = closeObligationsMetTransition();
                 }
-            }
-            case LOAN_CHARGE_ADDED -> {
+            break;
+            case LOAN_CHARGE_ADDED:
                 if (anyOfAllowedWhenComingFrom(from, LoanStatus.CLOSED_OBLIGATIONS_MET)) {
                     newState = activeTransition();
                 }
-            }
-            case LOAN_CHARGE_ADJUSTMENT -> {
+            break;
+            case LOAN_CHARGE_ADJUSTMENT:
                 if (from.hasStateOf(LoanStatus.CLOSED_OBLIGATIONS_MET)) {
                     newState = overpaidTransition();
                 }
-            }
-            default -> {
-            }
+            break;
+            default:
+            break;
         }
         return newState;
     }
@@ -392,11 +395,11 @@ public class DefaultLoanLifecycleStateMachine implements LoanLifecycleStateMachi
 
     private record LoanStatusTransition(LoanStatus targetStatus, LoanEvent event, boolean transitionNeeded) {
 
-        private static LoanStatusTransition to(final LoanStatus targetStatus, final LoanEvent event) {
+        public static LoanStatusTransition to(final LoanStatus targetStatus, final LoanEvent event) {
             return new LoanStatusTransition(targetStatus, event, true);
         }
 
-        private static LoanStatusTransition noTransition(final LoanStatus currentStatus) {
+        public static LoanStatusTransition noTransition(final LoanStatus currentStatus) {
             return new LoanStatusTransition(currentStatus, null, false);
         }
 
