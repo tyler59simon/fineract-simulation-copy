@@ -31,7 +31,6 @@ import java.util.Map;
 import org.apache.fineract.accounting.provisioning.exception.ProvisioningEntryAlreadyCreatedException;
 import org.apache.fineract.accounting.provisioning.service.ProvisioningEntriesWritePlatformService;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
-import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.organisation.provisioning.data.ProvisioningCriteriaData;
 import org.apache.fineract.organisation.provisioning.service.ProvisioningCriteriaReadPlatformService;
@@ -60,8 +59,6 @@ class GenerateLoanlossProvisioningTaskletTest {
     private ProvisioningCriteriaReadPlatformService provisioningCriteriaReadPlatformService;
     @Mock
     private ProvisioningEntriesWritePlatformService provisioningEntriesWritePlatformService;
-    @Mock
-    private ConfigurationDomainService configurationDomainService;
 
     @InjectMocks
     private GenerateLoanlossProvisioningTasklet underTest;
@@ -75,26 +72,12 @@ class GenerateLoanlossProvisioningTaskletTest {
     @Test
     public void testExecuteShouldCreateProvisioningEntry() throws Exception {
         // given
-        given(configurationDomainService.isLoanLossProvisioningJobAutoPostEnabled()).willReturn(true);
         List<ProvisioningCriteriaData> provisioningCriterias = List.of(new ProvisioningCriteriaData());
         given(provisioningCriteriaReadPlatformService.retrieveAllProvisioningCriterias()).willReturn(provisioningCriterias);
         // when
         RepeatStatus result = underTest.execute(stepContribution, chunkContext);
         // then
         verify(provisioningEntriesWritePlatformService).createProvisioningEntry(BUSINESS_DATE, true);
-        assertThat(result).isEqualTo(FINISHED);
-    }
-
-    @Test
-    public void testExecuteShouldCreateProvisioningEntryWithoutJournalEntriesWhenAutoPostIsDisabled() throws Exception {
-        // given
-        given(configurationDomainService.isLoanLossProvisioningJobAutoPostEnabled()).willReturn(false);
-        List<ProvisioningCriteriaData> provisioningCriterias = List.of(new ProvisioningCriteriaData());
-        given(provisioningCriteriaReadPlatformService.retrieveAllProvisioningCriterias()).willReturn(provisioningCriterias);
-        // when
-        RepeatStatus result = underTest.execute(stepContribution, chunkContext);
-        // then
-        verify(provisioningEntriesWritePlatformService).createProvisioningEntry(BUSINESS_DATE, false);
         assertThat(result).isEqualTo(FINISHED);
     }
 
@@ -124,7 +107,6 @@ class GenerateLoanlossProvisioningTaskletTest {
     @Test
     public void testExecuteShouldNotFailWhenProvisioningEntryIsAlreadyCreated() throws Exception {
         // given
-        given(configurationDomainService.isLoanLossProvisioningJobAutoPostEnabled()).willReturn(true);
         List<ProvisioningCriteriaData> provisioningCriterias = List.of(new ProvisioningCriteriaData());
         given(provisioningCriteriaReadPlatformService.retrieveAllProvisioningCriterias()).willReturn(provisioningCriterias);
         given(provisioningEntriesWritePlatformService.createProvisioningEntry(BUSINESS_DATE, true))
@@ -139,7 +121,6 @@ class GenerateLoanlossProvisioningTaskletTest {
     @Test
     public void testExecuteShouldNotFailWhenExceptionIsThrownInProvisioningEntryCreation() throws Exception {
         // given
-        given(configurationDomainService.isLoanLossProvisioningJobAutoPostEnabled()).willReturn(true);
         List<ProvisioningCriteriaData> provisioningCriterias = List.of(new ProvisioningCriteriaData());
         given(provisioningCriteriaReadPlatformService.retrieveAllProvisioningCriterias()).willReturn(provisioningCriterias);
         given(provisioningEntriesWritePlatformService.createProvisioningEntry(BUSINESS_DATE, true)).willThrow(new RuntimeException("Test"));

@@ -54,8 +54,6 @@ public class FineractProperties {
 
     private FineractModeProperties mode;
 
-    private FineractLiquibaseProperties liquibase;
-
     private FineractCorrelationProperties correlation;
 
     private FineractIpTrackingProperties ipTracking;
@@ -98,8 +96,6 @@ public class FineractProperties {
     private FineractCache cache;
 
     private RetryProperties retry;
-
-    private FineractCommandProperties command;
 
     private FineractDefaultValues defaults;
 
@@ -165,17 +161,6 @@ public class FineractProperties {
         public boolean isReadOnlyMode() {
             return readEnabled && !writeEnabled && !batchWorkerEnabled && !batchManagerEnabled;
         }
-    }
-
-    @Getter
-    @Setter
-    public static class FineractLiquibaseProperties {
-
-        /**
-         * The Liquibase changesets that Liquibase records as MARK_RAN and does not run. The format of each changeset is
-         * {@code <file path>::<changeset id>::<author>}.
-         */
-        private List<String> skipChangesets = new ArrayList<>();
     }
 
     @Getter
@@ -805,28 +790,6 @@ public class FineractProperties {
 
         private Duration ttl;
         private Integer maximumEntries;
-    }
-
-    /**
-     * The part of {@code fineract.command.*} that the legacy command processing reads. The rest of that tree is bound
-     * by the properties classes of the command modules.
-     */
-    @Getter
-    @Setter
-    public static class FineractCommandProperties {
-
-        private FineractCommandIdempotencyProperties idempotency;
-    }
-
-    @Getter
-    @Setter
-    public static class FineractCommandIdempotencyProperties {
-
-        /**
-         * {@code fineract.command.idempotency.claim-timeout}: how long a command may stay under processing before a
-         * repeat of its idempotency key is refused. Zero or empty switches the timeout off.
-         */
-        private Duration claimTimeout;
     }
 
     @Setter
