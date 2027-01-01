@@ -85,9 +85,7 @@ public class ProvisioningCriteriaWritePlatformServiceJpaRepositoryImpl implement
 
     @Override
     public CommandProcessingResult deleteProvisioningCriteria(Long criteriaId) {
-        if (!this.provisioningCriteriaRepository.existsById(criteriaId)) {
-            throw new ProvisioningCriteriaNotFoundException(criteriaId);
-        }
+        this.provisioningCriteriaRepository.findById(criteriaId).orElseThrow(() -> new ProvisioningCriteriaNotFoundException(criteriaId));
         if (this.provisioningEntriesReadPlatformService.retrieveProvisioningEntryDataByCriteriaId(criteriaId) != null) {
             throw new ProvisioningCriteriaCannotBeDeletedException(criteriaId);
         }
@@ -174,6 +172,6 @@ public class ProvisioningCriteriaWritePlatformServiceJpaRepositoryImpl implement
         }
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.provisioning.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

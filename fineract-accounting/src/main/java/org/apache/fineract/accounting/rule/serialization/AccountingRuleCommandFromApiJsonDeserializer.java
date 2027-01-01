@@ -97,9 +97,11 @@ public class AccountingRuleCommandFromApiJsonDeserializer {
         if (creditTags == null && accountToCreditId == null) {
             final String creditTag = AccountingRuleJsonInputParams.CREDIT_ACCOUNT_TAGS.getValue();
             final String creditAccount = AccountingRuleJsonInputParams.ACCOUNT_TO_CREDIT.getValue();
-            final String validationErrorCode = "validation.msg." + creditAccount + ".or." + creditTag + ".required";
-            final String defaultUserMessage = "The parameter " + creditAccount + " or" + creditTag + " required";
-            final ApiParameterError error = ApiParameterError.parameterError(validationErrorCode, defaultUserMessage,
+            final StringBuilder validationErrorCode = new StringBuilder("validation.msg.").append(creditAccount).append(".or.")
+                    .append(creditTag).append(".required");
+            final StringBuilder defaultUserMessage = new StringBuilder("The parameter ").append(creditAccount).append(" or")
+                    .append(creditTag).append(" required");
+            final ApiParameterError error = ApiParameterError.parameterError(validationErrorCode.toString(), defaultUserMessage.toString(),
                     creditAccount + "," + creditTag, new Object[] { creditAccount, creditTag });
             dataValidationErrors.add(error);
         }
@@ -107,9 +109,11 @@ public class AccountingRuleCommandFromApiJsonDeserializer {
         if (debitTags == null && accountToDebitId == null) {
             final String debitTag = AccountingRuleJsonInputParams.DEBIT_ACCOUNT_TAGS.getValue();
             final String debitAccount = AccountingRuleJsonInputParams.ACCOUNT_TO_DEBIT.getValue();
-            final String validationErrorCode = "validation.msg." + debitAccount + ".or." + debitTag + ".required";
-            final String defaultUserMessage = "The parameter " + debitAccount + " or" + debitTag + " required";
-            final ApiParameterError error = ApiParameterError.parameterError(validationErrorCode, defaultUserMessage,
+            final StringBuilder validationErrorCode = new StringBuilder("validation.msg.").append(debitAccount).append(".or.")
+                    .append(debitTag).append(".required");
+            final StringBuilder defaultUserMessage = new StringBuilder("The parameter ").append(debitAccount).append(" or").append(debitTag)
+                    .append(" required");
+            final ApiParameterError error = ApiParameterError.parameterError(validationErrorCode.toString(), defaultUserMessage.toString(),
                     debitAccount + "," + debitTag, new Object[] { debitAccount, debitTag });
             dataValidationErrors.add(error);
         }

@@ -43,15 +43,10 @@ import static org.apache.fineract.infrastructure.dataqueries.api.DataTableApiCon
 import static org.apache.fineract.infrastructure.dataqueries.api.DataTableApiConstant.CREATEDAT_FIELD_NAME;
 import static org.apache.fineract.infrastructure.dataqueries.api.DataTableApiConstant.TABLE_FIELD_ID;
 import static org.apache.fineract.infrastructure.dataqueries.api.DataTableApiConstant.UPDATEDAT_FIELD_NAME;
-import static org.apache.fineract.query.QXRegisteredTable.xRegisteredTable;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.querydsl.core.types.Expression;
-import com.querydsl.core.types.dsl.Expressions;
-import com.querydsl.core.types.dsl.Wildcard;
-import com.querydsl.sql.SQLQueryFactory;
 import jakarta.persistence.PersistenceException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -88,7 +83,6 @@ import org.apache.fineract.infrastructure.dataqueries.data.ResultsetColumnHeader
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.utils.TableColumnReader;
 import org.apache.fineract.portfolio.search.service.SearchUtil;
-import org.apache.fineract.query.QXTableColumnCodeMappings;
 import org.jspecify.annotations.NonNull;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -129,7 +123,6 @@ public class DatatableSchemaServiceImpl implements DatatableSchemaService {
     private final DatatableUtil datatableUtil;
     private final GlobalConfigurationRepositoryWrapper globalConfigurationRepository;
     private final TableColumnReader tableColumnReader;
-    private final SQLQueryFactory queryFactory;
 
     @Transactional
     @Override
@@ -523,14 +516,18 @@ public class DatatableSchemaServiceImpl implements DatatableSchemaService {
             datatableUtil.validateDatatableName(datatableName);
             assertDataTableEmpty(datatableName);
             deregisterDatatable(datatableName);
-            final String sql = "DROP TABLE " + sqlGenerator.escape(datatableName);
-            this.jdbcTemplate.execute(sql);
+            String[] sqlArray;
             if (this.configurationDomainService.isConstraintApproachEnabledForDatatables()) {
-                final QXTableColumnCodeMappings xTableColumnCodeMappings = new QXTableColumnCodeMappings("xTableColumnCodeMappings");
-                final String columnAliasPattern = datatableName.toLowerCase(Locale.ROOT).replaceAll("\\s", "_") + "_%";
-                queryFactory.delete(xTableColumnCodeMappings).where(xTableColumnCodeMappings.columnAliasName.like(columnAliasPattern))
-                        .execute();
+                final String deleteColumnCodeSql = "delete from x_table_column_code_mappings where column_alias_name like'"
+                        + datatableName.toLowerCase(Locale.ROOT).replaceAll("\\s", "_") + "_%'";
+                sqlArray = new String[2];
+                sqlArray[1] = deleteColumnCodeSql;
+            } else {
+                sqlArray = new String[1];
             }
+            final String sql = "DROP TABLE " + sqlGenerator.escape(datatableName);
+            sqlArray[0] = sql;
+            this.jdbcTemplate.batchUpdate(sqlArray);
             tableColumnReader.evict(datatableName);
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
             final Throwable realCause = e.getCause();
@@ -549,17 +546,23 @@ public class DatatableSchemaServiceImpl implements DatatableSchemaService {
         datatableUtil.validateDatatableName(dataTableName);
         validateDataTableExists(dataTableName);
 
+        Map<String, Object> paramMap = new HashMap<>(3);
+        final String registerDatatableSql = "insert into x_registered_table "
+                + "(registered_table_name, application_table_name, entity_subtype, category) "
+                + "values (:dataTableName, :applicationTableName, :entitySubType, :category)";
+        paramMap.put("dataTableName", dataTableName);
+        paramMap.put("applicationTableName", entityName);
+        paramMap.put("entitySubType", entitySubType);
+        paramMap.put("category", category);
+
         try {
-            this.queryFactory.insert(xRegisteredTable).set(xRegisteredTable.registeredTableName, dataTableName)
-                    .set(xRegisteredTable.applicationTableName, entityName).set(xRegisteredTable.entitySubtype, entitySubType)
-                    .set(xRegisteredTable.category, category).execute();
+            this.namedParameterJdbcTemplate.update(registerDatatableSql, paramMap);
             this.registerPermissions(dataTableName, true);
 
             // add the registered table to the config if it is a ppi
             if (category.equals(DataTableApiConstant.CATEGORY_PPI)) {
-                this.namedParameterJdbcTemplate.update(
-                        "insert into c_configuration (name, value, enabled ) values( :dataTableName, '0', false)",
-                        Map.of("dataTableName", dataTableName));
+                this.namedParameterJdbcTemplate
+                        .update("insert into c_configuration (name, value, enabled ) values( :dataTableName, '0', false)", paramMap);
                 // Same reason as in deregisterDatatable: the row is inserted with plain JDBC, so without this eviction
                 // a snapshot cached before the registration keeps reporting the new configuration as not found.
                 this.globalConfigurationRepository.removeFromCache();
@@ -840,19 +843,18 @@ public class DatatableSchemaServiceImpl implements DatatableSchemaService {
 
     private void registerColumnCodeMapping(final Map<String, Long> codeMappings) {
         if (codeMappings != null && !codeMappings.isEmpty()) {
-            final QXTableColumnCodeMappings mapping = new QXTableColumnCodeMappings("mapping");
+            final String sql = "INSERT INTO x_table_column_code_mappings (column_alias_name, code_id) VALUES (?, ?)";
             for (final Map.Entry<String, Long> mapEntry : codeMappings.entrySet()) {
-                final Integer codeId = mapEntry.getValue() == null ? null : Math.toIntExact(mapEntry.getValue());
-                this.queryFactory.insert(mapping).set(mapping.columnAliasName, mapEntry.getKey()).set(mapping.codeId, codeId).execute();
+                this.jdbcTemplate.update(sql, mapEntry.getKey(), mapEntry.getValue());
             }
         }
     }
 
     private void deleteColumnCodeMapping(final List<String> columnNames) {
         if (columnNames != null && !columnNames.isEmpty()) {
-            final QXTableColumnCodeMappings xTableColumnCodeMappings = new QXTableColumnCodeMappings("xTableColumnCodeMappings");
+            final String sql = "DELETE FROM x_table_column_code_mappings WHERE column_alias_name = ?";
             for (final String columnName : columnNames) {
-                queryFactory.delete(xTableColumnCodeMappings).where(xTableColumnCodeMappings.columnAliasName.eq(columnName)).execute();
+                this.jdbcTemplate.update(sql, columnName);
             }
         }
     }
@@ -1072,15 +1074,15 @@ public class DatatableSchemaServiceImpl implements DatatableSchemaService {
     }
 
     private int getDatatableRowCount(final String datatableName) {
-        final Expression<Object> table = Expressions.template(Object.class, sqlGenerator.escape(datatableName));
-        final Long count = queryFactory.select(Wildcard.count).from(table).fetchOne();
-        return count == null ? 0 : Math.toIntExact(count);
+        final String sql = "select count(*) from " + sqlGenerator.escape(datatableName);
+        Integer count = this.jdbcTemplate.queryForObject(sql, Integer.class); // NOSONAR
+        return count == null ? 0 : count;
     }
 
     private boolean hasNonNullValues(final String datatableName, final String columnName) {
-        final Expression<Object> dynTable = Expressions.template(Object.class, sqlGenerator.escape(datatableName));
-        final Long count = queryFactory.select(Wildcard.count).from(dynTable)
-                .where(Expressions.template(Object.class, sqlGenerator.escape(columnName)).isNotNull()).fetchOne();
+        final String sql = "select count(*) from " + sqlGenerator.escape(datatableName) + " where " + sqlGenerator.escape(columnName)
+                + " IS NOT NULL";
+        Integer count = this.jdbcTemplate.queryForObject(sql, Integer.class); // NOSONAR
         return count != null && count > 0;
     }
 
