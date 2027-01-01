@@ -1412,10 +1412,10 @@ public final class LoanApplicationTerms {
         Money interestBroughtForwardDueToGrace = cumulatingInterestPaymentDueToGrace.copy();
 
         Money interestForInstallment = calculateTotalInterestPerInstallmentWithoutGrace(calculator, mc);
-        if (isInterestFreeGracePeriod(periodNumber)) {
-            interestForInstallment = interestForInstallment.zero();
-        } else if (isInterestPaymentGraceApplicableForThisPeriod(periodNumber)) {
+        if (isInterestPaymentGraceApplicableForThisPeriod(periodNumber)) {
             interestBroughtForwardDueToGrace = interestBroughtForwardDueToGrace.plus(interestForInstallment);
+            interestForInstallment = interestForInstallment.zero();
+        } else if (isInterestFreeGracePeriod(periodNumber)) {
             interestForInstallment = interestForInstallment.zero();
         } else if (isFirstPeriodAfterInterestPaymentGracePeriod(periodNumber)) {
             interestForInstallment = cumulatingInterestPaymentDueToGrace.plus(interestForInstallment);
@@ -1548,7 +1548,7 @@ public final class LoanApplicationTerms {
                     break;
                 }
                 // ACTUAL days in year: 366 in a leap year. The EMI (isForPMT) stays on its nominal 365 day year.
-                if (!isForPMT && daysInYearType.isActual() && isChargedForActualDays(daysInMonthType) && !isAnnualRateFromDailyRate()) {
+                if (!isForPMT && daysInYearType.isActual() && isChargedForActualDays(daysInMonthType)) {
                     periodicInterestRate = leapYearAwareDailyInterestRate(mc, periodStartDate, periodEndDate);
                 }
             }

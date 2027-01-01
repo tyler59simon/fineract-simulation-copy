@@ -19,6 +19,7 @@
 package org.apache.fineract.integrationtests;
 
 import org.apache.fineract.client.models.GetLoanProductsProductIdResponse;
+import org.apache.fineract.client.models.GetLoansLoanIdResponse;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.client.models.PostLoansRequest;
 import org.apache.fineract.client.models.PutLoanProductsProductIdRequest;
@@ -61,23 +62,40 @@ public class FixedLengthLoanProductIntegrationTest extends FeignLoanTestBase {
     }
 
     @Test
-    public void testLoanApplicationFixedLengthIsInheritedFromProductOrOverridden() {
+    public void testLoanApplicationWithFixedLengthInheritedFromLoanProduct() {
         runAt("01 January 2023", () -> {
             Long clientId = createClient();
 
             Long loanProductId = createLoanProduct(fixedLengthLoanProduct(4));
             Assertions.assertNotNull(loanProductId);
 
-            PostLoansRequest inheritedRequest = applyLoanRequest(clientId, loanProductId, "01 January 2023", 1000.0, 4)
+            PostLoansRequest applicationRequest = applyLoanRequest(clientId, loanProductId, "01 January 2023", 1000.0, 4);
+            applicationRequest = applicationRequest
                     .transactionProcessingStrategyCode(LoanProductTestBuilder.ADVANCED_PAYMENT_ALLOCATION_STRATEGY);
-            Long inheritedLoanId = applyForLoan(inheritedRequest);
-            Assertions.assertEquals(4, getLoanDetails(inheritedLoanId).getFixedLength());
 
-            PostLoansRequest overriddenRequest = applyLoanRequest(clientId, loanProductId, "01 January 2023", 1000.0, 4).fixedLength(5)
-                    .repaymentEvery(1).repaymentFrequencyType(2).loanTermFrequencyType(2).loanTermFrequency(4)
-                    .transactionProcessingStrategyCode(LoanProductTestBuilder.ADVANCED_PAYMENT_ALLOCATION_STRATEGY);
-            Long overriddenLoanId = applyForLoan(overriddenRequest);
-            Assertions.assertEquals(5, getLoanDetails(overriddenLoanId).getFixedLength());
+            Long loanId = applyForLoan(applicationRequest);
+
+            GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId);
+            Assertions.assertEquals(4, loanDetails.getFixedLength());
+        });
+    }
+
+    @Test
+    public void testLoanApplicationWithFixedLengthOverriddenByLoanApplication() {
+        runAt("01 January 2023", () -> {
+            Long clientId = createClient();
+
+            Long loanProductId = createLoanProduct(fixedLengthLoanProduct(4));
+            Assertions.assertNotNull(loanProductId);
+
+            PostLoansRequest applicationRequest = applyLoanRequest(clientId, loanProductId, "01 January 2023", 1000.0, 4);
+            applicationRequest = applicationRequest.fixedLength(5).repaymentEvery(1).repaymentFrequencyType(2).loanTermFrequencyType(2)
+                    .loanTermFrequency(4).transactionProcessingStrategyCode(LoanProductTestBuilder.ADVANCED_PAYMENT_ALLOCATION_STRATEGY);
+
+            Long loanId = applyForLoan(applicationRequest);
+
+            GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId);
+            Assertions.assertEquals(5, loanDetails.getFixedLength());
         });
     }
 

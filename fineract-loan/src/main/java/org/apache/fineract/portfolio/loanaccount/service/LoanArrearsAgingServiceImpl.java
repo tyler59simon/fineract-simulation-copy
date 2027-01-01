@@ -18,21 +18,16 @@
  */
 package org.apache.fineract.portfolio.loanaccount.service;
 
-import static org.apache.fineract.query.QMLoanArrearsAging.mLoanArrearsAging;
-
 import com.google.common.base.Splitter;
 import com.querydsl.core.Tuple;
-import com.querydsl.core.types.Ops;
-import com.querydsl.core.types.Predicate;
 import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.sql.SQLExpressions;
 import com.querydsl.sql.SQLQueryFactory;
-import com.querydsl.sql.dml.SQLInsertClause;
-import com.querydsl.sql.types.Null;
 import jakarta.annotation.PostConstruct;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -47,7 +42,6 @@ import org.apache.fineract.infrastructure.event.business.domain.loan.LoanAdjustT
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanApplyOverdueChargeBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanBalanceChangedBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanDisbursalBusinessEvent;
-import org.apache.fineract.infrastructure.event.business.domain.loan.LoanUndoDisbursalBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.charge.LoanAddChargeBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.charge.LoanWaiveChargeBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.reaging.LoanReAgeBusinessEvent;
@@ -73,11 +67,12 @@ import org.apache.fineract.portfolio.loanaccount.loanschedule.data.LoanScheduleP
 import org.apache.fineract.query.QMLoan;
 import org.apache.fineract.query.QMLoanRepaymentScheduleHistory;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @RequiredArgsConstructor
 public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
+
+    protected final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     protected final JdbcTemplate jdbcTemplate;
     protected final BusinessEventNotifierService businessEventNotifierService;
@@ -104,7 +99,6 @@ public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
         businessEventNotifierService.addPostBusinessEventListener(LoanApplyOverdueChargeBusinessEvent.class,
                 new ApplyOverdueChargeEventListener());
         businessEventNotifierService.addPostBusinessEventListener(LoanDisbursalBusinessEvent.class, new DisbursementEventListener());
-        businessEventNotifierService.addPostBusinessEventListener(LoanUndoDisbursalBusinessEvent.class, new UndoDisbursalEventListener());
         businessEventNotifierService.addPostBusinessEventListener(LoanForeClosurePostBusinessEvent.class,
                 new LoanForeClosureEventListener());
         businessEventNotifierService.addPostBusinessEventListener(LoanBalanceChangedBusinessEvent.class,
@@ -123,15 +117,17 @@ public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
     public void updateLoanArrearsAgeingDetailsWithOriginalSchedule(final Loan loan) {
         int count = this.jdbcTemplate.queryForObject("select count(mla.loan_id) from m_loan_arrears_aging mla where mla.loan_id =?",
                 Integer.class, loan.getId());
-        final Map<Long, List<LoanSchedulePeriodData>> scheduleDate = getOriginalSchedule(List.of(loan.getId()));
+        List<String> updateStatement = new ArrayList<>();
+        Map<Long, List<LoanSchedulePeriodData>> scheduleDate = getOriginalSchedule(List.of(loan.getId()));
         if (!scheduleDate.isEmpty()) {
-            final List<Map<String, Object>> transactions = getLoanSummary(loan.getId(), loan.getSummary());
+            List<Map<String, Object>> transactions = getLoanSummary(loan.getId(), loan.getSummary());
             updateScheduleWithPaidDetail(scheduleDate, transactions);
-            final LoanArrearsData arrears = calculateOriginalScheduleArrears(scheduleDate.get(loan.getId()));
-            if (arrears.isOverdue()) {
-                saveArrears(loan.getId(), arrears, count == 0);
+            createInsertStatements(updateStatement, scheduleDate, count == 0);
+            if (updateStatement.size() == 1) {
+                this.jdbcTemplate.update(updateStatement.get(0));
             } else {
-                queryFactory.delete(mLoanArrearsAging).where(mLoanArrearsAging.loanId.eq(loan.getId())).execute();
+                String deletestatement = "DELETE FROM m_loan_arrears_aging WHERE  loan_id=?";
+                this.jdbcTemplate.update(deletestatement, loan.getId()); // NOSONAR
             }
         }
     }
@@ -144,24 +140,18 @@ public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
     }
 
     @Override
-    @Transactional
     public void updateLoanArrearsAgeingDetails(final Loan loan) {
         if (loan != null) {
             int count = this.jdbcTemplate.queryForObject("select count(mla.loan_id) from m_loan_arrears_aging mla where mla.loan_id =?",
                     Integer.class, loan.getId());
-            final LoanArrearsData arrears = calculateArrearsForLoan(loan);
-            if (arrears.isOverdue()) {
-                saveArrears(loan.getId(), arrears, count == 0);
+            String updateStatement = constructUpdateStatement(loan, count == 0);
+            if (updateStatement == null) {
+                String deletestatement = "DELETE FROM m_loan_arrears_aging WHERE  loan_id=?";
+                this.jdbcTemplate.update(deletestatement, loan.getId()); // NOSONAR
             } else {
-                deleteArrearsByLoanId(loan.getId());
+                this.jdbcTemplate.update(updateStatement);
             }
         }
-    }
-
-    private void deleteArrearsByLoanId(final Long loanId) {
-        final Predicate filter = loanId == null ? Expressions.predicate(Ops.EQ, mLoanArrearsAging.loanId, Null.CONSTANT)
-                : mLoanArrearsAging.loanId.eq(loanId);
-        queryFactory.delete(mLoanArrearsAging).where(filter).execute();
     }
 
     @Override
@@ -201,19 +191,25 @@ public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
         return result;
     }
 
-    private void saveArrears(final Long loanId, final LoanArrearsData arrears, final boolean insert) {
-        if (insert) {
-            bind(queryFactory.insert(mLoanArrearsAging), loanId, arrears).execute();
-        } else {
-            queryFactory.update(mLoanArrearsAging).set(mLoanArrearsAging.principalOverdueDerived, arrears.getPrincipalOverdue())
-                    .set(mLoanArrearsAging.interestOverdueDerived, arrears.getInterestOverdue())
-                    .set(mLoanArrearsAging.feeChargesOverdueDerived, arrears.getFeeOverdue())
-                    .set(mLoanArrearsAging.penaltyChargesOverdueDerived, arrears.getPenaltyOverdue())
-                    .set(mLoanArrearsAging.totalOverdueDerived, arrears.getTotalOverdue())
-                    .set(mLoanArrearsAging.overdueSinceDateDerived,
-                            Expressions.dateTemplate(Date.class, "{0}", Expressions.constant(arrears.getOverDueSince())))
-                    .where(mLoanArrearsAging.loanId.eq(loanId)).execute();
+    private String constructUpdateStatement(final Loan loan, boolean isInsertStatement) {
+        String updateSql = null;
+        LoanArrearsData arrearsData = calculateArrearsForLoan(loan);
+        BigDecimal principalOverdue = arrearsData.getPrincipalOverdue();
+        BigDecimal interestOverdue = arrearsData.getInterestOverdue();
+        BigDecimal feeOverdue = arrearsData.getFeeOverdue();
+        BigDecimal penaltyOverdue = arrearsData.getPenaltyOverdue();
+        LocalDate overDueSince = arrearsData.getOverDueSince();
+
+        if (arrearsData.isOverdue()) {
+            if (isInsertStatement) {
+                updateSql = constructInsertStatement(loan.getId(), principalOverdue, interestOverdue, feeOverdue, penaltyOverdue,
+                        overDueSince);
+            } else {
+                updateSql = constructUpdateStatement(loan.getId(), principalOverdue, interestOverdue, feeOverdue, penaltyOverdue,
+                        overDueSince);
+            }
         }
+        return updateSql;
     }
 
     private List<Map<String, Object>> getLoanSummary(final Long loanId, final LoanSummary loanSummary) {
@@ -235,65 +231,77 @@ public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
     }
 
     @Override
-    public int insertOriginalScheduleArrears(final Map<Long, List<LoanSchedulePeriodData>> schedules) {
-        if (schedules.isEmpty()) {
-            return 0;
-        }
-        final SQLInsertClause insert = queryFactory.insert(mLoanArrearsAging);
-        for (final Map.Entry<Long, List<LoanSchedulePeriodData>> entry : schedules.entrySet()) {
-            final LoanArrearsData arrears = calculateOriginalScheduleArrears(entry.getValue());
-            if (arrears.isOverdue()) {
-                bind(insert, entry.getKey(), arrears).addBatch();
-            }
-        }
-        final int count = insert.getBatchCount();
-        if (count > 0) {
-            insert.execute();
-        }
-        return count;
-    }
+    public void createInsertStatements(List<String> insertStatement, Map<Long, List<LoanSchedulePeriodData>> scheduleDate,
+            boolean isInsertStatement) {
+        for (Map.Entry<Long, List<LoanSchedulePeriodData>> entry : scheduleDate.entrySet()) {
+            final Long loanId = entry.getKey();
+            BigDecimal principalOverdue = BigDecimal.ZERO;
+            BigDecimal interestOverdue = BigDecimal.ZERO;
+            BigDecimal feeOverdue = BigDecimal.ZERO;
+            BigDecimal penaltyOverdue = BigDecimal.ZERO;
+            LocalDate overDueSince = DateUtils.getBusinessLocalDate();
 
-    private LoanArrearsData calculateOriginalScheduleArrears(final List<LoanSchedulePeriodData> periods) {
-        BigDecimal principalOverdue = BigDecimal.ZERO;
-        BigDecimal interestOverdue = BigDecimal.ZERO;
-        BigDecimal feeOverdue = BigDecimal.ZERO;
-        BigDecimal penaltyOverdue = BigDecimal.ZERO;
-        LocalDate overDueSince = DateUtils.getBusinessLocalDate();
-
-        // TODO: this needs to be refactored to use the calculateArrearsForLoan method.
-        for (final LoanSchedulePeriodData loanSchedulePeriodData : periods) {
-            if (!loanSchedulePeriodData.getComplete()) {
-                principalOverdue = principalOverdue
-                        .add(loanSchedulePeriodData.getPrincipalDue().subtract(loanSchedulePeriodData.getPrincipalPaid()));
-                interestOverdue = interestOverdue
-                        .add(loanSchedulePeriodData.getInterestDue().subtract(loanSchedulePeriodData.getInterestPaid()));
-                feeOverdue = feeOverdue.add(loanSchedulePeriodData.getFeeChargesDue().subtract(loanSchedulePeriodData.getFeeChargesPaid()));
-                penaltyOverdue = penaltyOverdue
-                        .add(loanSchedulePeriodData.getPenaltyChargesDue().subtract(loanSchedulePeriodData.getPenaltyChargesPaid()));
-                if (DateUtils.isAfter(overDueSince, loanSchedulePeriodData.getDueDate())
-                        && MathUtil.isGreaterThan(loanSchedulePeriodData.getPrincipalDue(), loanSchedulePeriodData.getPrincipalPaid())) {
-                    overDueSince = loanSchedulePeriodData.getDueDate();
+            // TODO: this needs to be refactored to use the calculateArrearsForLoan method.
+            for (LoanSchedulePeriodData loanSchedulePeriodData : entry.getValue()) {
+                if (!loanSchedulePeriodData.getComplete()) {
+                    principalOverdue = principalOverdue
+                            .add(loanSchedulePeriodData.getPrincipalDue().subtract(loanSchedulePeriodData.getPrincipalPaid()));
+                    interestOverdue = interestOverdue
+                            .add(loanSchedulePeriodData.getInterestDue().subtract(loanSchedulePeriodData.getInterestPaid()));
+                    feeOverdue = feeOverdue
+                            .add(loanSchedulePeriodData.getFeeChargesDue().subtract(loanSchedulePeriodData.getFeeChargesPaid()));
+                    penaltyOverdue = penaltyOverdue
+                            .add(loanSchedulePeriodData.getPenaltyChargesDue().subtract(loanSchedulePeriodData.getPenaltyChargesPaid()));
+                    if (DateUtils.isAfter(overDueSince, loanSchedulePeriodData.getDueDate()) && MathUtil
+                            .isGreaterThan(loanSchedulePeriodData.getPrincipalDue(), loanSchedulePeriodData.getPrincipalPaid())) {
+                        overDueSince = loanSchedulePeriodData.getDueDate();
+                    }
                 }
             }
+            if (principalOverdue.compareTo(BigDecimal.ZERO) > 0) {
+                String sqlStatement = null;
+                if (isInsertStatement) {
+                    sqlStatement = constructInsertStatement(loanId, principalOverdue, interestOverdue, feeOverdue, penaltyOverdue,
+                            overDueSince);
+                } else {
+                    sqlStatement = constructUpdateStatement(loanId, principalOverdue, interestOverdue, feeOverdue, penaltyOverdue,
+                            overDueSince);
+                }
+                insertStatement.add(sqlStatement);
+            }
+
         }
-        final LoanArrearsData arrears = new LoanArrearsData();
-        arrears.setPrincipalOverdue(principalOverdue);
-        arrears.setInterestOverdue(interestOverdue);
-        arrears.setFeeOverdue(feeOverdue);
-        arrears.setPenaltyOverdue(penaltyOverdue);
-        arrears.setTotalOverdue(principalOverdue.add(interestOverdue).add(feeOverdue).add(penaltyOverdue));
-        arrears.setOverDueSince(overDueSince);
-        arrears.setOverdue(principalOverdue.signum() > 0);
-        return arrears;
     }
 
-    private static SQLInsertClause bind(final SQLInsertClause insert, final Long loanId, final LoanArrearsData arrears) {
-        return insert.set(mLoanArrearsAging.loanId, loanId).set(mLoanArrearsAging.principalOverdueDerived, arrears.getPrincipalOverdue())
-                .set(mLoanArrearsAging.interestOverdueDerived, arrears.getInterestOverdue())
-                .set(mLoanArrearsAging.feeChargesOverdueDerived, arrears.getFeeOverdue())
-                .set(mLoanArrearsAging.penaltyChargesOverdueDerived, arrears.getPenaltyOverdue())
-                .set(mLoanArrearsAging.totalOverdueDerived, arrears.getTotalOverdue()).set(mLoanArrearsAging.overdueSinceDateDerived,
-                        Expressions.dateTemplate(Date.class, "{0}", Expressions.constant(arrears.getOverDueSince())));
+    private String constructInsertStatement(final Long loanId, BigDecimal principalOverdue, BigDecimal interestOverdue,
+            BigDecimal feeOverdue, BigDecimal penaltyOverdue, LocalDate overDueSince) {
+        final StringBuilder insertStatementBuilder = new StringBuilder(900);
+        insertStatementBuilder.append("INSERT INTO m_loan_arrears_aging(loan_id,principal_overdue_derived,interest_overdue_derived,")
+                .append("fee_charges_overdue_derived,penalty_charges_overdue_derived,total_overdue_derived,overdue_since_date_derived) VALUES(");
+        insertStatementBuilder.append(loanId).append(",");
+        insertStatementBuilder.append(principalOverdue).append(",");
+        insertStatementBuilder.append(interestOverdue).append(",");
+        insertStatementBuilder.append(feeOverdue).append(",");
+        insertStatementBuilder.append(penaltyOverdue).append(",");
+        BigDecimal totalOverDue = principalOverdue.add(interestOverdue).add(feeOverdue).add(penaltyOverdue);
+        insertStatementBuilder.append(totalOverDue).append(",'");
+        insertStatementBuilder.append(this.formatter.format(overDueSince)).append("')");
+        return insertStatementBuilder.toString();
+    }
+
+    private String constructUpdateStatement(final Long loanId, BigDecimal principalOverdue, BigDecimal interestOverdue,
+            BigDecimal feeOverdue, BigDecimal penaltyOverdue, LocalDate overDueSince) {
+        final StringBuilder insertStatementBuilder = new StringBuilder(900);
+        insertStatementBuilder.append("UPDATE m_loan_arrears_aging SET principal_overdue_derived=");
+        insertStatementBuilder.append(principalOverdue).append(", interest_overdue_derived=");
+        insertStatementBuilder.append(interestOverdue).append(", fee_charges_overdue_derived=");
+        insertStatementBuilder.append(feeOverdue).append(", penalty_charges_overdue_derived=");
+        insertStatementBuilder.append(penaltyOverdue).append(", total_overdue_derived=");
+        BigDecimal totalOverDue = principalOverdue.add(interestOverdue).add(feeOverdue).add(penaltyOverdue);
+        insertStatementBuilder.append(totalOverDue).append(",overdue_since_date_derived= '");
+        insertStatementBuilder.append(this.formatter.format(overDueSince)).append("' ");
+        insertStatementBuilder.append("WHERE  loan_id=").append(loanId);
+        return insertStatementBuilder.toString();
     }
 
     @Override
@@ -519,14 +527,6 @@ public class LoanArrearsAgingServiceImpl implements LoanArrearsAgingService {
         public void onBusinessEvent(LoanDisbursalBusinessEvent event) {
             Loan loan = event.get();
             updateLoanArrearsAgeingDetails(loan);
-        }
-    }
-
-    private final class UndoDisbursalEventListener implements BusinessEventListener<LoanUndoDisbursalBusinessEvent> {
-
-        @Override
-        public void onBusinessEvent(LoanUndoDisbursalBusinessEvent event) {
-            jdbcTemplate.update("DELETE FROM m_loan_arrears_aging WHERE loan_id=?", event.get().getId());
         }
     }
 
