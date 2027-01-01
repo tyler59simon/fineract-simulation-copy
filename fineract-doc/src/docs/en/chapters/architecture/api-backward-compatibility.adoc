@@ -6,15 +6,12 @@ Apache Fineract enforces API backward compatibility using https://github.com/doc
 
 The check runs automatically on every pull request via the `verify-api-backward-compatibility.yml` GitHub Actions workflow.
 
-`/v1/internal` is reserved for endpoints enabled by `FineractProfiles.TEST` and excluded from backward compatibility checks because its test clients evolve with the server.
-OpenAPI generation, client generation and tests remain enabled.
-
 == How It Works
 
 The workflow follows these steps:
 
-. **Get the PR spec and clients** — Downloads the workspace of the `build-core` job, which built the merge commit of the PR.
-. **Generate the baseline** — Checks out the target branch (the first parent of the merge commit) and generates its OpenAPI specification and Java clients.
+. **Generate baseline spec** — Checks out the base branch (e.g. `develop`) and runs `./gradlew :fineract-provider:resolve` to generate the current OpenAPI specification.
+. **Generate PR spec** — Checks out the PR branch and generates its OpenAPI specification.
 . **Sanitize specs** — Patches known issues in the generated specs (e.g. missing `schema` entries in `requestBody` content) to prevent false positives.
 . **Compare** — Runs `checkBreakingChanges` via the swagger-brake Gradle plugin to compare old vs new specs.
 . **Report** — If breaking changes are found:

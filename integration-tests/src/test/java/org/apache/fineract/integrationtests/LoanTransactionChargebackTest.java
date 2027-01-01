@@ -49,7 +49,6 @@ import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestAccounts;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
@@ -57,19 +56,16 @@ import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.Da
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.DaysInYearType;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.TransactionExt;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.loans.LoanProductTestBuilder;
+import org.apache.fineract.integrationtests.common.products.DelinquencyBucketsHelper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleType;
 import org.apache.fineract.portfolio.loanproduct.domain.PaymentAllocationType;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -80,17 +76,11 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
     private final String amountVal = "1000";
     private LocalDate todaysDate;
     private String operationDate;
-    private Long clientId;
-
-    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
-
-    @BeforeAll
-    public void createChargebackClient() {
-        clientId = createClient("01 January 2012");
-    }
+    private static Long clientId;
 
     @BeforeEach
     public void setup() {
+        clientId = createClient("01 January 2012");
         this.todaysDate = Utils.getLocalDateOfTenant();
         this.operationDate = Utils.dateFormatter.format(this.todaysDate);
     }
@@ -117,18 +107,10 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
 
         reviewLoanTransactionRelations(loanId, transactionId, 0, Double.valueOf("0.00"));
 
-        // A chargeback with amount zero is rejected
-        applyChargebackTransactionWithExpectedStatus(loanId, transactionId, "0.00", 0, 400);
-
         final Long chargebackTransactionId = applyChargebackTransaction(loanId, transactionId, "1000.00", 0);
 
         reviewLoanTransactionRelations(loanId, transactionId, 1, Double.valueOf("0.00"));
         reviewLoanTransactionRelations(loanId, chargebackTransactionId, 0, Double.valueOf("1000.00"));
-
-        // Try to adjust a Loan Transaction charge back
-        CallFailedRuntimeException adjustException = adjustLoanTransactionExpectingError(loanId, chargebackTransactionId, operationDate,
-                10.0);
-        assertEquals(403, adjustException.getStatus());
 
         getLoansLoanIdResponse = getLoanDetails(loanId);
         assertNotNull(getLoansLoanIdResponse);
@@ -152,6 +134,48 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
         CallFailedRuntimeException reverseRepaymentException = assertThrows(CallFailedRuntimeException.class,
                 () -> reverseLoanTransaction(loanId, transactionId, operationDate));
         assertEquals(403, reverseRepaymentException.getStatus());
+    }
+
+    @ParameterizedTest
+    @MethodSource("loanProductFactory")
+    public void applyAndAdjustLoanTransactionChargeback(String strategyCode, boolean advancedAllocation) {
+        // Client and Loan account creation
+        final Long loanId = createAccounts(15, 1, false, strategyCode, advancedAllocation);
+
+        Float amount = Float.valueOf(amountVal);
+        PostLoansLoanIdTransactionsResponse loanTransactionResponse = makeLoanRepayment(loanId, "Repayment", operationDate,
+                amount.doubleValue());
+        assertNotNull(loanTransactionResponse);
+        final Long transactionId = loanTransactionResponse.getResourceId();
+
+        final Long chargebackTransactionId = applyChargebackTransaction(loanId, transactionId, "1000.00", 0);
+
+        // Then
+        CallFailedRuntimeException adjustException = adjustLoanTransactionExpectingError(loanId, chargebackTransactionId, operationDate,
+                10.0);
+        assertEquals(403, adjustException.getStatus());
+    }
+
+    @ParameterizedTest
+    @MethodSource("loanProductFactory")
+    public void applyLoanTransactionChargebackWithAmountZero(String strategyCode, boolean advancedAllocation) {
+        // Client and Loan account creation
+        final Long loanId = createAccounts(15, 1, false, strategyCode, advancedAllocation);
+
+        GetLoansLoanIdResponse getLoansLoanIdResponse = getLoanDetails(loanId);
+        assertNotNull(getLoansLoanIdResponse);
+
+        Float amount = Float.valueOf(amountVal);
+        PostLoansLoanIdTransactionsResponse loanIdTransactionsResponse = makeLoanRepayment(loanId, "Repayment", operationDate,
+                amount.doubleValue());
+        assertNotNull(loanIdTransactionsResponse);
+        final Long transactionId = loanIdTransactionsResponse.getResourceId();
+
+        getLoansLoanIdResponse = getLoanDetails(loanId);
+        assertNotNull(getLoansLoanIdResponse);
+        validateLoanStatus(getLoansLoanIdResponse, "loanStatusType.closed.obligations.met");
+
+        applyChargebackTransactionWithExpectedStatus(loanId, transactionId, "0.00", 0, 400);
     }
 
     @ParameterizedTest
@@ -204,7 +228,7 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
             }
 
             evaluateLoanSummaryAdjustments(getLoansLoanIdResponse, Double.valueOf(baseAmount));
-            FeignDelinquencyHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
+            DelinquencyBucketsHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
         } finally {
             final LocalDate todaysDate = Utils.getLocalDateOfTenant();
             BusinessDateHelper.updateBusinessDate(BusinessDateType.BUSINESS_DATE, todaysDate);
@@ -337,7 +361,7 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
 
             // Get loan details expecting to have a delinquency classification
             getLoansLoanIdResponse = getLoanDetails(loanId);
-            FeignDelinquencyHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 4, Double.valueOf("800.00"));
+            DelinquencyBucketsHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 4, Double.valueOf("800.00"));
         } finally {
             updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
                     new PutGlobalConfigurationsRequest().enabled(false));
@@ -505,7 +529,7 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
 
             evaluateLoanSummaryAdjustments(getLoansLoanIdResponse, expectedAmount);
 
-            FeignDelinquencyHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
+            DelinquencyBucketsHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
 
             // Second round, array size equal to 1
             reviewLoanTransactionRelations(loanId, transactionId, 1, Double.valueOf("0.00"));
@@ -517,7 +541,7 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
             validateLoanPrincipalOustandingBalance(getLoansLoanIdResponse, expectedAmount);
 
             evaluateLoanSummaryAdjustments(getLoansLoanIdResponse, expectedAmount);
-            FeignDelinquencyHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
+            DelinquencyBucketsHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
 
             // Third round, array size equal to 2
             reviewLoanTransactionRelations(loanId, transactionId, 2, Double.valueOf("0.00"));
@@ -530,7 +554,7 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
 
             evaluateLoanSummaryAdjustments(getLoansLoanIdResponse, expectedAmount);
 
-            FeignDelinquencyHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
+            DelinquencyBucketsHelper.evaluateLoanCollectionData(getLoansLoanIdResponse, 0, Double.valueOf("0.00"));
         } finally {
             updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
                     new PutGlobalConfigurationsRequest().enabled(false));
@@ -560,7 +584,6 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
         }
 
         @Nested
-        @TestInstance(Lifecycle.PER_CLASS)
         public class WithoutChargebackAllocation {
 
             final Long loanProductWithoutChargebackAllocation = createLoanProduct(create4IProgressive().isInterestRecalculationEnabled(true)
@@ -795,7 +818,6 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
         }
 
         @Nested
-        @TestInstance(Lifecycle.PER_CLASS)
         public class WithChargebackAllocationPrincipalInterestFeesPenalties {
 
             final Long loanProductWithChargebackAllocationPrincipalInterestFeesPenalties = createLoanProduct(create4IProgressive()
@@ -1018,7 +1040,6 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
         }
 
         @Nested
-        @TestInstance(Lifecycle.PER_CLASS)
         public class WithChargebackAllocationInterestFeesPenaltiesPrincipal {
 
             final Long loanProductWithChargebackAllocationInterestFeesPenaltiesPrincipal = createLoanProduct(create4IProgressive()
@@ -1303,7 +1324,7 @@ public class LoanTransactionChargebackTest extends FeignLoanTestBase {
 
     private Long createAccounts(final Integer daysToSubtract, final Integer numberOfRepayments, final boolean withJournalEntries,
             String strategyCode, boolean advancedAllocation) {
-        final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+        final Long delinquencyBucketId = DelinquencyBucketsHelper.createDefaultBucket();
         final Long loanProductId = createChargebackLoanProduct(strategyCode, advancedAllocation, delinquencyBucketId, withJournalEntries);
         final LocalDate transactionDate = this.todaysDate.minusDays(daysToSubtract + (30L * (numberOfRepayments - 1)));
         String operationDate = Utils.dateFormatter.format(transactionDate);

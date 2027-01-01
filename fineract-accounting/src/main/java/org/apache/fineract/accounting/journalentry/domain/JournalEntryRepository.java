@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.accounting.journalentry.domain;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -30,9 +29,6 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntry, Long
 
     @Query("select journalEntry from JournalEntry journalEntry where journalEntry.transactionId= :transactionId and journalEntry.reversed=false and journalEntry.manualEntry=true")
     List<JournalEntry> findUnReversedManualJournalEntriesByTransactionId(@Param("transactionId") String transactionId);
-
-    @Query("select journalEntry from JournalEntry journalEntry where journalEntry.transactionId= :transactionId and journalEntry.reversed=false and journalEntry.manualEntry=false order by journalEntry.id asc")
-    List<JournalEntry> findUnReversedSystemJournalEntriesByTransactionId(@Param("transactionId") String transactionId);
 
     @Query("select DISTINCT j.transactionId from JournalEntry j where j.transactionId not in (select DISTINCT je.transactionId from JournalEntry je where je.glAccount.id = :contraId)")
     List<String> findNonContraTransactionIds(@Param("contraId") Long contraId);
@@ -72,18 +68,5 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntry, Long
                 GROUP BY je.office.id, je.glAccount.id, je.transactionDate, je.createdDate
             """)
     List<Object[]> findTrialBalanceLinesForDate(@Param("transactionDate") LocalDate transactionDate);
-
-    // what the account's accruals debited to the receivable, less what its overdraft interest postings credited to the
-    // receivable or straight to income
-    @Query("""
-            SELECT COALESCE(SUM(CASE WHEN je.type = 1 THEN -1 * je.amount ELSE je.amount END), 0)
-            FROM JournalEntry je, SavingsAccountTransaction transaction
-            WHERE je.savingsTransactionId = transaction.id AND transaction.savingsAccount.id = :savingsId
-            AND ((je.glAccount.id = :receivableId AND transaction.typeOf IN (:accrualType, :overdraftInterestType))
-                OR (je.glAccount.id = :incomeId AND transaction.typeOf = :overdraftInterestType))
-            """)
-    BigDecimal findUnpostedAccruedOverdraftInterest(@Param("savingsId") Long savingsId, @Param("receivableId") Long receivableId,
-            @Param("incomeId") Long incomeId, @Param("accrualType") Integer accrualType,
-            @Param("overdraftInterestType") Integer overdraftInterestType);
 
 }

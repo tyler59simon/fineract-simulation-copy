@@ -109,6 +109,11 @@ public class JournalEntryCommandFromApiJsonDeserializer extends AbstractFromApiJ
                 externalAssetOwner);
     }
 
+    /**
+     * @param topLevelJsonElement
+     * @param locale
+     * @param paramName
+     */
     private SingleDebitOrCreditEntryCommand[] populateCreditsOrDebitsArray(final JsonObject topLevelJsonElement, final Locale locale,
             final String paramName) {
         final JsonArray array = topLevelJsonElement.get(paramName).getAsJsonArray();
