@@ -53,7 +53,6 @@ import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.core.exception.UnrecognizedQueryParamException;
 import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
 import org.apache.fineract.infrastructure.core.service.PagedRequest;
-import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.infrastructure.security.service.PlatformUserRightsContext;
 import org.apache.fineract.investor.api.search.ExternalAssetOwnersSearchApiDelegate;
 import org.apache.fineract.investor.config.InvestorModuleIsEnabledCondition;
@@ -186,8 +185,7 @@ public class ExternalAssetOwnersApiResource {
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit) {
         platformUserRightsContext.isAuthenticated();
-        return externalAssetOwnersReadService.retrieveTransferData(loanId, loanExternalId, transferExternalId, offset,
-                SearchParameters.pageLimit(limit));
+        return externalAssetOwnersReadService.retrieveTransferData(loanId, loanExternalId, transferExternalId, offset, limit);
     }
 
     @GET
@@ -213,7 +211,7 @@ public class ExternalAssetOwnersApiResource {
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit) {
         platformUserRightsContext.isAuthenticated();
-        return externalAssetOwnersReadService.retrieveJournalEntriesOfTransfer(transferId, offset, SearchParameters.pageLimit(limit));
+        return externalAssetOwnersReadService.retrieveJournalEntriesOfTransfer(transferId, offset, limit);
     }
 
     @GET
@@ -226,7 +224,7 @@ public class ExternalAssetOwnersApiResource {
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit) {
         platformUserRightsContext.isAuthenticated();
-        return externalAssetOwnersReadService.retrieveJournalEntriesOfOwner(ownerExternalId, offset, SearchParameters.pageLimit(limit));
+        return externalAssetOwnersReadService.retrieveJournalEntriesOfOwner(ownerExternalId, offset, limit);
     }
 
     @GET

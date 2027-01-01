@@ -57,7 +57,6 @@ public abstract class TestContextKey {
     public static final String ERROR_RESPONSE = "errorResponse";
     public static final String LOAN_REAGING_RESPONSE = "loanReAgingResponse";
     public static final String LOAN_SCHEDULE_DUE_DATES = "loanScheduleDueDates";
-    public static final String LOAN_RECALCULATION_SNAPSHOT = "loanRecalculationSnapshot";
     public static final String LOAN_REAGING_UNDO_RESPONSE = "loanReAgingUndoResponse";
     public static final String LOAN_REAGING_PREVIEW_RESPONSE = "loanReAgingPreviewResponse";
     public static final String LOAN_REAMORTIZATION_RESPONSE = "loanReAmortizationResponse";
@@ -271,16 +270,9 @@ public abstract class TestContextKey {
     public static final String USD_SAVINGS_ACCOUNT_DEPOSIT_RESPONSE = "usdSavingsAccountDepositResponse";
     public static final String EUR_SAVINGS_ACCOUNT_WITHDRAW_RESPONSE = "eurSavingsAccountWithdrawResponse";
     public static final String USD_SAVINGS_ACCOUNT_WITHDRAW_RESPONSE = "usdSavingsAccountWithdrawResponse";
-    public static final String FIXED_DEPOSIT_PRODUCT_CREATE_RESPONSE = "fixedDepositProductCreateResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_CREATE_RESPONSE = "fixedDepositAccountCreateResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_APPROVE_RESPONSE = "fixedDepositAccountApproveResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_ACTIVATE_RESPONSE = "fixedDepositAccountActivateResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_TRANSACTION_ID = "fixedDepositAccountTransactionId";
     public static final String LOAN_FRAUD_MODIFY_RESPONSE = "loanFraudModifyResponse";
     public static final String DEFAULT_SAVINGS_PRODUCT_CREATE_RESPONSE_EUR = "defaultSavingsProductCreateResponseEur";
     public static final String DEFAULT_SAVINGS_PRODUCT_CREATE_RESPONSE_USD = "defaultSavingsProductCreateResponseUsd";
-    public static final String SHARE_PRODUCT_ID = "shareProductId";
-    public static final String SHARE_DIVIDEND_ID = "shareDividendId";
     public static final String TRANSACTION_IDEMPOTENCY_KEY = "transactionIdempotencyKey";
     public static final String LOAN_CHARGE_OFF_RESPONSE = "loanChargeOffResponse";
     public static final String LOAN_CHARGE_OFF_UNDO_RESPONSE = "loanChargeOffUndoResponse";
@@ -371,7 +363,6 @@ public abstract class TestContextKey {
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_END_DUE_DATE_ROLL_INT_RECALC = "loanProductCreateResponseLP2MonthlyEndDueDateRollIntRecalc";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_36030_END_DUE_DATE_CLAMP = "loanProductCreateResponseLP2Monthly36030EndDueDateClamp";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_36030_END_DUE_DATE_ROLL = "loanProductCreateResponseLP2Monthly36030EndDueDateRoll";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP1_INTEREST_DECLINING_BALANCE_DAILY_360_30_MULTIDISB = "loanProductCreateResponseLP1InterestDecliningBalanceDaily36030MultiDisbursement";
     public static final String DEFAULT_WORKING_CAPITAL_LOAN_PRODUCT_CREATE_RESPONSE_WCLP = "workingCapitalLoanProductCreateResponseWCLP";
     public static final String DEFAULT_WORKING_CAPITAL_LOAN_PRODUCT_CREATE_RESPONSE_WCLP_DISCOUNT = "workingCapitalLoanProductCreateResponseWCLPDiscount";
     public static final String DEFAULT_WORKING_CAPITAL_LOAN_PRODUCT_CREATE_RESPONSE_WCLP_DISALLOW_OVERRIDES = "workingCapitalLoanProductCreateResponseWCLPDisallowOverrides";

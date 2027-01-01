@@ -38,7 +38,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
-import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -48,6 +47,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -57,18 +57,16 @@ import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
 import org.apache.fineract.infrastructure.bulkimport.service.BulkImportWorkbookPopulatorService;
 import org.apache.fineract.infrastructure.bulkimport.service.BulkImportWorkbookService;
 import org.apache.fineract.infrastructure.core.annotation.AlternativeOperationId;
-import org.apache.fineract.infrastructure.core.annotation.PartialResponseParameters;
 import org.apache.fineract.infrastructure.core.api.ApiParameterHelper;
 import org.apache.fineract.infrastructure.core.api.ApiRequestParameterHelper;
 import org.apache.fineract.infrastructure.core.api.JsonQuery;
 import org.apache.fineract.infrastructure.core.data.PaginationParameters;
 import org.apache.fineract.infrastructure.core.data.UploadRequest;
-import org.apache.fineract.infrastructure.core.jersey.PartialResponseFilter;
-import org.apache.fineract.infrastructure.core.jersey.serializer.legacy.JsonLocalDateArrayFormat;
 import org.apache.fineract.infrastructure.core.serialization.ApiRequestJsonSerializationSettings;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer;
 import org.apache.fineract.infrastructure.core.service.CommandParameterUtil;
+import org.apache.fineract.infrastructure.core.service.Page;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.infrastructure.dataqueries.data.DatatableData;
 import org.apache.fineract.infrastructure.dataqueries.data.EntityTables;
@@ -141,14 +139,6 @@ import org.springframework.util.CollectionUtils;
         + "\n"
         + "Different styles of group lending - Joint-Liability Group, Grameen Model (Center-Group), Self-Help Groups, Village/Communal Banks)")
 @RequiredArgsConstructor
-@PartialResponseParameters({ GroupingTypesApiConstants.idParamName, GroupingTypesApiConstants.nameParamName,
-        GroupingTypesApiConstants.externalIdParamName, GroupingTypesApiConstants.officeIdParamName,
-        GroupingTypesApiConstants.officeNameParamName, "parentId", "parentName", GroupingTypesApiConstants.staffIdParamName,
-        GroupingTypesApiConstants.staffNameParamName, GroupingTypesApiConstants.hierarchyParamName,
-        GroupingTypesApiConstants.officeOptionsParamName, GroupingTypesApiConstants.statusParamName,
-        GroupingTypesApiConstants.activeParamName, GroupingTypesApiConstants.activationDateParamName,
-        GroupingTypesApiConstants.staffOptionsParamName, GroupingTypesApiConstants.clientOptionsParamName,
-        GroupingTypesApiConstants.timeLine, GroupingTypesApiConstants.datatables })
 public class GroupsApiResource {
 
     private final PlatformSecurityContext context;
@@ -156,6 +146,10 @@ public class GroupsApiResource {
     private final CenterReadPlatformService centerReadPlatformService;
     private final ClientReadPlatformService clientReadPlatformService;
     private final ToApiJsonSerializer<Object> toApiJsonSerializer;
+    private final ToApiJsonSerializer<GroupGeneralData> groupGeneralApiJsonSerializer;
+    private final ToApiJsonSerializer<AccountSummaryCollectionData> groupSummaryToApiJsonSerializer;
+    private final ToApiJsonSerializer<GLIMContainer> glimContainerToApiJsonSerializer;
+    private final ToApiJsonSerializer<GSIMContainer> gsimContainerToApiJsonSerializer;
     private final ApiRequestParameterHelper apiRequestParameterHelper;
     private final CollectionSheetReadPlatformService collectionSheetReadPlatformService;
     private final FromJsonHelper fromJsonHelper;
@@ -173,7 +167,6 @@ public class GroupsApiResource {
     private final GroupingTypesRequestParser requestParser;
 
     @GET
-    @JsonLocalDateArrayFormat
     @Path("template")
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Retrieve Group Template", operationId = "retrieveTemplateGroup", description = "This is a convenience resource. It can be useful when building maintenance user interface screens for client applications. The template data returned consists of any or all of:\n\n"
@@ -182,17 +175,20 @@ public class GroupsApiResource {
             + "groups/template?centerId=1&staffInSelectedOfficeOnly=true")
     @AlternativeOperationId("retrieveTemplate_7")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = GroupsApiResourceSwagger.GetGroupsTemplateResponse.class)))
-    public GroupGeneralData retrieveTemplate(@QueryParam("officeId") @Parameter(description = "officeId") final Long officeId,
+    public String retrieveTemplate(@Context final UriInfo uriInfo,
+            @QueryParam("officeId") @Parameter(description = "officeId") final Long officeId,
             @QueryParam("center") @Parameter(description = "center") final boolean isCenterGroup,
             @QueryParam("centerId") @Parameter(description = "centerId") final Long centerId,
             @QueryParam("command") @Parameter(description = "command") final String commandParam,
-            @DefaultValue("false") @QueryParam("staffInSelectedOfficeOnly") @Parameter(description = "staffInSelectedOfficeOnly") final boolean staffInSelectedOfficeOnly,
-            @Context final ContainerRequestContext requestContext) {
+            @DefaultValue("false") @QueryParam("staffInSelectedOfficeOnly") @Parameter(description = "staffInSelectedOfficeOnly") final boolean staffInSelectedOfficeOnly) {
 
         context.authenticatedUser().validateHasReadPermission(GroupingTypesApiConstants.GROUP_RESOURCE_NAME);
 
         if (CommandParameterUtil.is(commandParam, "close")) {
-            return groupReadPlatformService.retrieveGroupWithClosureReasons();
+            final GroupGeneralData groupClosureTemplate = groupReadPlatformService.retrieveGroupWithClosureReasons();
+            final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+            return groupGeneralApiJsonSerializer.serialize(settings, groupClosureTemplate,
+                    GroupingTypesApiConstants.GROUP_RESPONSE_DATA_PARAMETERS);
         }
 
         final List<DatatableData> datatableTemplates = entityDatatableChecksReadService.retrieveTemplates(StatusEnum.CREATE.getValue(),
@@ -200,25 +196,28 @@ public class GroupsApiResource {
         if (centerId != null) {
             final GroupGeneralData centerGroupTemplate = centerReadPlatformService.retrieveCenterGroupTemplate(centerId);
             centerGroupTemplate.setDatatables(datatableTemplates);
-            PartialResponseFilter.setSupportedParameters(requestContext, GroupingTypesApiConstants.CENTER_GROUP_RESPONSE_DATA_PARAMETERS);
-            return centerGroupTemplate;
+            final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+            return groupGeneralApiJsonSerializer.serialize(settings, centerGroupTemplate,
+                    GroupingTypesApiConstants.CENTER_GROUP_RESPONSE_DATA_PARAMETERS);
         }
 
         final GroupGeneralData groupTemplate = groupReadPlatformService.retrieveTemplate(officeId, isCenterGroup,
                 staffInSelectedOfficeOnly);
         groupTemplate.setDatatables(datatableTemplates);
-        return groupTemplate;
+
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return groupGeneralApiJsonSerializer.serialize(settings, groupTemplate, GroupingTypesApiConstants.GROUP_RESPONSE_DATA_PARAMETERS);
     }
 
     @GET
-    @JsonLocalDateArrayFormat
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "List Groups", operationId = "retrieveAllGroups", description = "The default implementation of listing Groups returns 200 entries with support for pagination and sorting. Using the parameter limit with description -1 returns all entries.\n\n"
-            + "Example Requests:\n\n" + "\n\n" + "groups\n\n" + "\n\n" + "groups?fields=name,officeName,activationDate\n\n" + "\n\n"
+            + "Example Requests:\n\n" + "\n\n" + "groups\n\n" + "\n\n" + "groups?fields=name,officeName,joinedDate\n\n" + "\n\n"
             + "groups?offset=10&limit=50\n\n" + "\n\n" + "groups?orderBy=name&sortOrder=DESC")
     @AlternativeOperationId("retrieveAll_24")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = GroupsApiResourceSwagger.GetGroupsResponse.class)))
-    public Object retrieveAll(@QueryParam("officeId") @Parameter(description = "officeId") final Long officeId,
+    public String retrieveAll(@Context final UriInfo uriInfo,
+            @QueryParam("officeId") @Parameter(description = "officeId") final Long officeId,
             @QueryParam("staffId") @Parameter(description = "staffId") final Long staffId,
             @QueryParam("externalId") @Parameter(description = "externalId") final String externalId,
             @QueryParam("name") @Parameter(description = "name") final String name,
@@ -235,32 +234,30 @@ public class GroupsApiResource {
         sqlValidator.validate(sortOrder);
         sqlValidator.validate(externalId);
         sqlValidator.validate(hierarchy);
-        // The default and the maximum page size apply only to a paged request. A request that is not paged does not
-        // give
-        // the total, thus it keeps its limit. If it has no limit, it gives all the rows.
-        final Integer pageLimit = Boolean.TRUE.equals(paged) ? Integer.valueOf(SearchParameters.pageLimit(limit)) : limit;
-        final PaginationParameters parameters = PaginationParameters.builder().paged(Boolean.TRUE.equals(paged)).limit(pageLimit)
-                .offset(offset).orderBy(orderBy).sortOrder(sortOrder).build();
+        final PaginationParameters parameters = PaginationParameters.builder().paged(Boolean.TRUE.equals(paged)).limit(limit).offset(offset)
+                .orderBy(orderBy).sortOrder(sortOrder).build();
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
 
-        final SearchParameters searchParameters = SearchParameters.builder().limit(pageLimit).officeId(officeId).externalId(externalId)
+        final SearchParameters searchParameters = SearchParameters.builder().limit(limit).officeId(officeId).externalId(externalId)
                 .name(name).hierarchy(hierarchy).offset(offset).orderBy(orderBy).sortOrder(sortOrder).staffId(staffId)
                 .orphansOnly(orphansOnly).build();
         if (parameters.isPaged()) {
-            return groupReadPlatformService.retrievePagedAll(searchParameters, parameters);
+            final Page<GroupGeneralData> groups = groupReadPlatformService.retrievePagedAll(searchParameters, parameters);
+            return toApiJsonSerializer.serialize(settings, groups, GroupingTypesApiConstants.GROUP_RESPONSE_DATA_PARAMETERS);
         }
-        return groupReadPlatformService.retrieveAll(searchParameters, parameters);
+
+        final Collection<GroupGeneralData> groups = groupReadPlatformService.retrieveAll(searchParameters, parameters);
+        return toApiJsonSerializer.serialize(settings, groups, GroupingTypesApiConstants.GROUP_RESPONSE_DATA_PARAMETERS);
     }
 
     @GET
-    @JsonLocalDateArrayFormat
     @Path("{groupId}")
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Retrieve a Group", operationId = "retrieveOneGroup", description = "Retrieve group information.\n\n"
             + "Example Requests:\n\n" + "\n\n" + "groups/1\n\n" + "\n\n" + "groups/1?associations=clientMembers")
     @AlternativeOperationId("retrieveOne_15")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = GroupsApiResourceSwagger.GetGroupsGroupIdResponse.class)))
-    public GroupGeneralData retrieveOne(@Context final UriInfo uriInfo,
-            @PathParam("groupId") @Parameter(description = "groupId") final Long groupId,
+    public String retrieveOne(@Context final UriInfo uriInfo, @PathParam("groupId") @Parameter(description = "groupId") final Long groupId,
             @DefaultValue("false") @QueryParam("staffInSelectedOfficeOnly") @Parameter(description = "staffInSelectedOfficeOnly") final boolean staffInSelectedOfficeOnly,
             @QueryParam("roleId") @Parameter(description = "roleId") final Long roleId) {
 
@@ -268,6 +265,7 @@ public class GroupsApiResource {
         final Set<String> associationParameters = ApiParameterHelper.extractAssociationsForResponseIfProvided(uriInfo.getQueryParameters());
 
         GroupGeneralData group = groupReadPlatformService.retrieveOne(groupId);
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
 
         // associations
         Collection<ClientData> membersOfGroup = null;
@@ -351,7 +349,7 @@ public class GroupsApiResource {
             group = GroupGeneralData.withTemplate(templateGroup, group);
         }
 
-        return group;
+        return groupGeneralApiJsonSerializer.serialize(settings, group, GroupingTypesApiConstants.GROUP_RESPONSE_DATA_PARAMETERS);
     }
 
     @POST
@@ -536,21 +534,25 @@ public class GroupsApiResource {
     }
 
     @GET
-    @JsonLocalDateArrayFormat
     @Path("{groupId}/accounts")
-    @PartialResponseParameters({ "loanAccounts", "groupLoanIndividualMonitoringAccounts", "savingsAccounts", "memberLoanAccounts",
-            "memberSavingsAccounts" })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Retrieve Group accounts overview", operationId = "retrieveAccountsGroup", description = "Retrieves details of all Loan and Savings accounts associated with this group.\n\n"
-            + "\n\n" + "Example Requests:\n\n" + "\n\n" + "groups/1/accounts\n\n" + "\n\n"
-            + "groups/1/accounts?fields=loanAccounts,savingsAccounts,memberLoanAccounts,memberSavingsAccounts")
+            + "\n\n" + "Example Requests:\n\n" + "\n\n" + "groups/1/accounts\n\n" + "\n\n" + "\n\n"
+            + "groups/1/accounts?fields=loanAccounts,savingsAccounts,memberLoanAccounts,\n\n" + "memberSavingsAccounts")
     @AlternativeOperationId("retrieveAccounts")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = GroupsApiResourceSwagger.GetGroupsGroupIdAccountsResponse.class)))
-    public AccountSummaryCollectionData retrieveAccounts(@PathParam("groupId") @Parameter(description = "groupId") final Long groupId) {
+    public String retrieveAccounts(@PathParam("groupId") @Parameter(description = "groupId") final Long groupId,
+            @Context final UriInfo uriInfo) {
 
         context.authenticatedUser().validateHasReadPermission("GROUP");
 
-        return accountDetailsReadPlatformService.retrieveGroupAccountDetails(groupId);
+        final AccountSummaryCollectionData groupAccount = accountDetailsReadPlatformService.retrieveGroupAccountDetails(groupId);
+
+        final Set<String> GROUP_ACCOUNTS_DATA_PARAMETERS = new HashSet<>(Arrays.asList("loanAccounts",
+                "groupLoanIndividualMonitoringAccounts", "savingsAccounts", "memberLoanAccounts", "memberSavingsAccounts"));
+
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return groupSummaryToApiJsonSerializer.serialize(settings, groupAccount, GROUP_ACCOUNTS_DATA_PARAMETERS);
     }
 
     @GET
@@ -570,24 +572,21 @@ public class GroupsApiResource {
     @AlternativeOperationId("postGroupTemplate")
     @RequestBody(description = "Upload group template", content = {
             @Content(mediaType = MediaType.MULTIPART_FORM_DATA, schema = @Schema(implementation = UploadRequest.class)) })
-    @ApiResponse(responseCode = "default", description = "default response", content = @Content(mediaType = "*/*", schema = @Schema(type = "string")))
-    public Long postGroupTemplate(@FormDataParam("file") InputStream uploadedInputStream,
+    public String postGroupTemplate(@FormDataParam("file") InputStream uploadedInputStream,
             @FormDataParam("file") FormDataContentDisposition fileDetail, @FormDataParam("locale") final String locale,
             @FormDataParam("dateFormat") final String dateFormat) {
-        return bulkImportWorkbookService.importWorkbook(GlobalEntityType.GROUPS.toString(), uploadedInputStream, fileDetail, locale,
-                dateFormat);
+        final Long importDocumentId = bulkImportWorkbookService.importWorkbook(GlobalEntityType.GROUPS.toString(), uploadedInputStream,
+                fileDetail, locale, dateFormat);
+        return toApiJsonSerializer.serialize(importDocumentId);
     }
 
     @GET
-    @JsonLocalDateArrayFormat
     @Path("{groupId}/glimaccounts")
-    @PartialResponseParameters({ "groupId", "accountNumber", "childGLIMAccounts", "memberLoanAccounts", "parentPrincipalAmount" })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Retrieve GLIM Accounts for Group", operationId = "retrieveGlimAccountsGroup")
     @AlternativeOperationId("retrieveglimAccounts")
-    @ApiResponse(responseCode = "default", description = "default response", content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(type = "string")))
-    public List<GLIMContainer> retrieveglimAccounts(@PathParam("groupId") final Long groupId,
-            @QueryParam("parentLoanAccountNo") final String parentLoanAccountNo) {
+    public String retrieveglimAccounts(@PathParam("groupId") final Long groupId,
+            @QueryParam("parentLoanAccountNo") final String parentLoanAccountNo, @Context final UriInfo uriInfo) {
         context.authenticatedUser().validateHasReadPermission("GROUP");
         List<GLIMContainer> glimContainer = Collections.emptyList();
         if (parentLoanAccountNo == null) {
@@ -597,20 +596,23 @@ public class GroupsApiResource {
                     parentLoanAccountNo);
         }
 
-        return glimContainer;
+        final Set<String> GLIM_ACCOUNTS_DATA_PARAMETERS = new HashSet<>(
+                Arrays.asList("groupId", "accountNumber", "childGLIMAccounts", "memberLoanAccounts", "parentPrincipalAmount"));
+
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return glimContainerToApiJsonSerializer.serialize(settings, glimContainer, GLIM_ACCOUNTS_DATA_PARAMETERS);
 
     }
 
     @GET
-    @JsonLocalDateArrayFormat
     @Path("{groupId}/gsimaccounts")
-    @PartialResponseParameters({ "gsimId", "groupId", "accountNumber", "childGSIMAccounts", "parentBalance", "savingsStatus" })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Retrieve GSIM Accounts for Group", operationId = "retrieveGsimAccountsGroup")
     @AlternativeOperationId("retrieveGsimAccounts")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = GroupsApiResourceSwagger.GetGroupsGroupIdGsimAccountsResponse.class))))
-    public List<GSIMContainer> retrieveGsimAccounts(@PathParam("groupId") final Long groupId,
-            @QueryParam("parentGSIMAccountNo") final String parentGSIMAccountNo, @QueryParam("parentGSIMId") final Long parentGSIMId) {
+    public String retrieveGsimAccounts(@PathParam("groupId") final Long groupId,
+            @QueryParam("parentGSIMAccountNo") final String parentGSIMAccountNo, @QueryParam("parentGSIMId") final Long parentGSIMId,
+            @Context final UriInfo uriInfo) {
         List<GSIMContainer> gsimContainer;
         context.authenticatedUser().validateHasReadPermission("GROUP");
 
@@ -623,7 +625,11 @@ public class GroupsApiResource {
 
         }
 
-        return gsimContainer;
+        final Set<String> GSIM_ACCOUNTS_DATA_PARAMETERS = new HashSet<>(
+                Arrays.asList("gsimId", "groupId", "accountNumber", "childGSIMAccounts", "parentBalance", "savingsStatus"));
+
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return gsimContainerToApiJsonSerializer.serialize(settings, gsimContainer, GSIM_ACCOUNTS_DATA_PARAMETERS);
 
     }
 
