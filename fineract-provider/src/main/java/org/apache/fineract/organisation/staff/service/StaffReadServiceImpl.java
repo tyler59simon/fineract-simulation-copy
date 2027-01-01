@@ -49,7 +49,7 @@ public class StaffReadServiceImpl implements StaffReadService {
 
     private static final class StaffMapper implements RowMapper<StaffData> {
 
-        private String schema() {
+        public String schema() {
             return " s.id as id,s.office_id as officeId, o.name as officeName, s.firstname as firstname, s.lastname as lastname,"
                     + " s.display_name as displayName, s.is_loan_officer as isLoanOfficer, s.external_id as externalId, s.mobile_no as mobileNo,"
                     + " s.is_active as isActive, s.joining_date as joiningDate from m_staff s " + " join m_office o on o.id = s.office_id";
@@ -78,7 +78,7 @@ public class StaffReadServiceImpl implements StaffReadService {
 
     private static final class StaffInOfficeHierarchyMapper implements RowMapper<StaffData> {
 
-        private String schema(final boolean loanOfficersOnly) {
+        public String schema(final boolean loanOfficersOnly) {
 
             final StringBuilder sqlBuilder = new StringBuilder(200);
 
@@ -134,7 +134,7 @@ public class StaffReadServiceImpl implements StaffReadService {
             this.schemaSql = sqlBuilder.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.schemaSql;
         }
 
