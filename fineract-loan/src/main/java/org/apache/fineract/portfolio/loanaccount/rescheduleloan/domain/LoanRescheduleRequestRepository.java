@@ -29,6 +29,4 @@ public interface LoanRescheduleRequestRepository
 
     @Query("select lrr.loan.id from LoanRescheduleRequest lrr where lrr.id = :rescheduleRequestId")
     Optional<Long> getLoanIdByRescheduleRequestId(@Param("rescheduleRequestId") Long rescheduleRequestId);
-
-    boolean existsByLoanId(Long loanId);
 }

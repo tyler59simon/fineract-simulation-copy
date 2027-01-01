@@ -54,8 +54,6 @@ public class FineractProperties {
 
     private FineractModeProperties mode;
 
-    private FineractLiquibaseProperties liquibase;
-
     private FineractCorrelationProperties correlation;
 
     private FineractIpTrackingProperties ipTracking;
@@ -79,7 +77,6 @@ public class FineractProperties {
 
     private FineractDatabaseProperties database;
     private FineractQueryProperties query;
-    private FineractHooksProperties hooks;
     private FineractApiProperties api;
     private FineractSecurityProperties security;
 
@@ -98,8 +95,6 @@ public class FineractProperties {
     private FineractCache cache;
 
     private RetryProperties retry;
-
-    private FineractCommandProperties command;
 
     private FineractDefaultValues defaults;
 
@@ -169,17 +164,6 @@ public class FineractProperties {
 
     @Getter
     @Setter
-    public static class FineractLiquibaseProperties {
-
-        /**
-         * The Liquibase changesets that Liquibase records as MARK_RAN and does not run. The format of each changeset is
-         * {@code <file path>::<changeset id>::<author>}.
-         */
-        private List<String> skipChangesets = new ArrayList<>();
-    }
-
-    @Getter
-    @Setter
     public static class FineractCorrelationProperties {
 
         private boolean enabled;
@@ -212,9 +196,7 @@ public class FineractProperties {
         // steps register no task executor at all - because concurrent item processing takes COB business step writes
         // out of the chunk transaction (see FINERACT-2621). Exposing a pool size would offer an override for a
         // correctness invariant, so the knob does not exist. Scale via partition-size and worker instances.
-        // No retry limit either: Spring Batch 6 retries an item inside the chunk transaction it failed in, which a COB
-        // failure has already marked rollback-only, so a retry cannot succeed and one that seems to loses the chunk.
-        // See StepRetryPolicyFactory#noRetryPolicy.
+        private Integer retryLimit;
         private Integer pollInterval;
         /**
          * Maximum number of skipped items tolerated per step execution (per partition). Independent of chunk size on
@@ -504,13 +486,6 @@ public class FineractProperties {
 
     @Getter
     @Setter
-    public static class FineractHooksProperties {
-
-        private boolean allowPrivateAddresses;
-    }
-
-    @Getter
-    @Setter
     public static class FineractApiProperties {
 
         private FineractBodyItemSizeLimitProperties bodyItemSizeLimit;
@@ -621,8 +596,6 @@ public class FineractProperties {
             private boolean autoCreateUser = false;
             // Comma-separated role names assigned to auto-created users.
             private String defaultRoles = "";
-            // Audience a token must name in its aud claim. Empty: the audience is not checked.
-            private String audience = "";
             // Controls the RP-Initiated Logout URL format.
             // Values: keycloak | azure_ad | okta | auth0 | generic (default)
             private OidcFederationType provider = OidcFederationType.GENERIC;
@@ -645,15 +618,6 @@ public class FineractProperties {
                 private String jwksUri;
                 // Optional: per-issuer override for the username claim.
                 private String usernameClaim;
-                // Optional: per-issuer override for the audience.
-                private String audience;
-                // Optional: claim holding the names of the user's Fineract roles: a list, or a comma-separated
-                // string; a dotted name reaches into nested claims (realm_access.roles). When set, a token of this
-                // issuer that carries the claim decides the user's roles whenever it is resolved to a user: at every
-                // browser login, and on every request with a Bearer token. Absent: roles are managed in Fineract.
-                private String rolesClaim;
-                // Optional: the only roles a token of this issuer may grant or remove. Empty: every role.
-                private List<String> managedRoles = new ArrayList<>();
             }
         }
 
@@ -805,28 +769,6 @@ public class FineractProperties {
 
         private Duration ttl;
         private Integer maximumEntries;
-    }
-
-    /**
-     * The part of {@code fineract.command.*} that the legacy command processing reads. The rest of that tree is bound
-     * by the properties classes of the command modules.
-     */
-    @Getter
-    @Setter
-    public static class FineractCommandProperties {
-
-        private FineractCommandIdempotencyProperties idempotency;
-    }
-
-    @Getter
-    @Setter
-    public static class FineractCommandIdempotencyProperties {
-
-        /**
-         * {@code fineract.command.idempotency.claim-timeout}: how long a command may stay under processing before a
-         * repeat of its idempotency key is refused. Zero or empty switches the timeout off.
-         */
-        private Duration claimTimeout;
     }
 
     @Setter

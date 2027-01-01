@@ -131,11 +131,4 @@ public class LoanAmortizationAllocationServiceImpl implements LoanAmortizationAl
         loanAmortizationAllocationMappingRepository.save(updatedMapping);
     }
 
-    @Override
-    public List<LoanAmortizationAllocationMapping> fetchLoanTransactionAllocationByAmortizationLoanTransactionId(
-            final Long amortizationLoanTransactionId, final Long loanId) {
-        return loanAmortizationAllocationMappingRepository
-                .fetchLoanTransactionAllocationByAmortizationLoanTransactionId(amortizationLoanTransactionId, loanId);
-    }
-
 }

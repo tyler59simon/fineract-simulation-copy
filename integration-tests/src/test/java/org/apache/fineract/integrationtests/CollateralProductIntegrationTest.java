@@ -38,6 +38,13 @@ public class CollateralProductIntegrationTest extends FeignIntegrationTest {
     }
 
     @Test
+    public void createCollateralProductTest() {
+        LOG.info("-------------------------Creating Collateral Product---------------------------");
+        final Long collateralId = collateralHelper.createCollateralProduct().getResourceId();
+        Assertions.assertNotNull(collateralId);
+    }
+
+    @Test
     public void updateCollateralProductTest() {
         LOG.info("-------------------------Updating Collateral Product---------------------------");
         final Long collateralId = collateralHelper.createCollateralProduct().getResourceId();
