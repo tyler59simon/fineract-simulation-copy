@@ -1,0 +1,70 @@
+# Runs the unit tests of each task candidate on the code before and after the real change.
+name: Check candidates
+
+on:
+  workflow_dispatch:
+    inputs:
+      matrix:
+        description: JSON list of {pr, before, after, compile, tests}
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Candidate ${{ matrix.task.pr }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix:
+        task: ${{ fromJSON(inputs.matrix) }}
+    env:
+      TZ: Asia/Kolkata
+      ORG_GRADLE_PROJECT_testDatabaseEngine: postgresql
+      SKIP: -x :fineract-client:buildJavaSdk -x :fineract-client-feign:buildJavaSdk
+      PR: ${{ matrix.task.pr }}
+      COMPILE: ${{ matrix.task.compile }}
+      TESTS: ${{ matrix.task.tests }}
+      BEFORE: ${{ matrix.task.before }}
+      AFTER: ${{ matrix.task.after }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.task.before }}
+          persist-credentials: false
+          fetch-depth: 0 # Fineract reads its version from the tag 1.16.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Test before and after the change
+        run: |
+          mkdir -p ~/.gradle
+          { sed -n '/^org.gradle.jvmargs=/p' gradle.properties | sed 's/-Xmx[^ ]*/-Xmx4g/'; echo 'org.gradle.workers.max=2'; } >> ~/.gradle/gradle.properties
+          cat > "$RUNNER_TEMP/result.py" <<'E'
+          import glob, json, sys
+          import xml.etree.ElementTree as ET
+          passed, failed = [], []
+          for path in glob.glob('**/build/test-results/test/*.xml', recursive=True):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  name = case.get('classname').rsplit('.', 1)[-1] + '.' + case.get('name')
+                  if case.find('failure') is not None or case.find('error') is not None:
+                      failed.append(name)
+                  elif case.find('skipped') is None:
+                      passed.append(name)
+          print('RESULT ' + json.dumps({'pr': int(sys.argv[1]), 'side': sys.argv[2], 'compiled': sys.argv[3] == '0', 'passed': sorted(passed), 'failed': sorted(failed)}))
+          E
+          for side in before after; do
+            if [ "$side" = before ]; then ref="$BEFORE"; else ref="$AFTER"; fi
+            git reset -q --hard && git checkout -q "$ref"
+            rm -rf ./*/build/test-results
+            compiled=0; ./gradlew --console=plain $COMPILE $SKIP || compiled=1
+            if [ "$compiled" = 0 ]; then ./gradlew --console=plain --continue $TESTS $SKIP || true; fi
+            python3 "$RUNNER_TEMP/result.py" "$PR" "$side" "$compiled"
+          done
