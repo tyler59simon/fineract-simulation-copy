@@ -84,7 +84,8 @@ public class InterestRateChartReadServiceImpl implements InterestRateChartReadSe
                 WHEN NOT irc.is_primary_grouping_by_amount then ircd.amount_range_to \
                 END""";
 
-        return queryChartsWithSlabs(sql, productId);
+        return jdbcTemplate.query(con -> con.prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE),
+                ps -> ps.setLong(1, productId), chartExtractor);
 
     }
 
@@ -108,17 +109,12 @@ public class InterestRateChartReadServiceImpl implements InterestRateChartReadSe
     @Override
     public InterestRateChartData retrieveOneWithSlabs(Long chartId) {
         final String sql = "select " + chartExtractor.schema() + " where irc.id = ? order by ircd.id asc";
-        Collection<InterestRateChartData> chartDatas = queryChartsWithSlabs(sql, chartId);
+        Collection<InterestRateChartData> chartDatas = jdbcTemplate.query(sql, chartExtractor, new Object[] { chartId }); // NOSONAR
         if (chartDatas == null || chartDatas.isEmpty()) {
             throw new InterestRateChartNotFoundException(chartId);
         }
 
         return chartDatas.iterator().next();
-    }
-
-    private Collection<InterestRateChartData> queryChartsWithSlabs(String sql, long id) {
-        return jdbcTemplate.query(con -> con.prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE),
-                ps -> ps.setLong(1, id), chartExtractor);
     }
 
     @Override
