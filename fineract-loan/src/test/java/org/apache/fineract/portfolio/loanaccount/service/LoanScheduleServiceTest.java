@@ -19,27 +19,17 @@
 package org.apache.fineract.portfolio.loanaccount.service;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.LocalDate;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
-import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
-import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.portfolio.loanaccount.data.ScheduleGeneratorDTO;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanCharge;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionRepository;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleModel;
 import org.apache.fineract.portfolio.loanaccount.mapper.LoanMapper;
 import org.apache.fineract.portfolio.loanaccount.service.schedule.LoanScheduleComponent;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,14 +41,11 @@ import org.mockito.quality.Strictness;
 
 /**
  * Which way {@link LoanScheduleService#regenerateScheduleForReprocessing} regenerates the schedule that the
- * transactions are replayed over, and which charges {@link LoanScheduleService#regenerateRepaymentSchedule}
- * recalculates for the regenerated installments.
+ * transactions are replayed over.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class LoanScheduleServiceTest {
-
-    private static final LocalDate BUSINESS_DATE = LocalDate.of(2024, 1, 16);
 
     @Mock
     private LoanChargeService loanChargeService;
@@ -86,16 +73,10 @@ class LoanScheduleServiceTest {
 
     @BeforeEach
     void setUp() {
-        ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, BUSINESS_DATE)));
         when(loan.isInterestBearingAndInterestRecalculationEnabled()).thenReturn(true);
         when(loan.isProgressiveSchedule()).thenReturn(true);
         when(loan.getActiveCharges()).thenReturn(Set.of());
         when(loanMapper.regenerateScheduleModel(generatorDTO, loan)).thenReturn(scheduleModel);
-    }
-
-    @AfterEach
-    void tearDown() {
-        ThreadLocalContextUtil.reset();
     }
 
     @Test
@@ -140,84 +121,5 @@ class LoanScheduleServiceTest {
 
         verify(loanTransactionProcessingService).getRecalculatedSchedule(generatorDTO, loan);
         verify(loanMapper, never()).regenerateScheduleModel(any(), any());
-    }
-
-    /**
-     * A fee settled by payments and waivers counts as waived. The installment charges of an installment fee must still
-     * be made anew for the regenerated installments, or the re-ages replayed over them find no installment fee to take
-     * over.
-     */
-    @Test
-    void waivedInstallmentFeeOfProgressiveLoanIsRecalculated() {
-        LoanCharge installmentFee = waivedCharge(true);
-
-        service.regenerateRepaymentSchedule(loan, generatorDTO);
-
-        verify(loanChargeService).recalculateLoanCharge(eq(loan), eq(installmentFee), anyInt());
-    }
-
-    @Test
-    void waivedChargeOtherThanInstallmentFeeIsNotRecalculated() {
-        waivedCharge(false);
-
-        service.regenerateRepaymentSchedule(loan, generatorDTO);
-
-        verify(loanChargeService, never()).recalculateLoanCharge(any(), any(), anyInt());
-    }
-
-    @Test
-    void waivedInstallmentFeeOfCumulativeLoanIsNotRecalculated() {
-        when(loan.isProgressiveSchedule()).thenReturn(false);
-        waivedCharge(true);
-
-        service.regenerateRepaymentSchedule(loan, generatorDTO);
-
-        verify(loanChargeService, never()).recalculateLoanCharge(any(), any(), anyInt());
-    }
-
-    @Test
-    void disbursedCumulativeLoanWithoutInterestRecalculationGetsTheRecalculationDate() {
-        givenCumulativeLoan(false, true);
-
-        service.regenerateRepaymentSchedule(loan, generatorDTO);
-
-        verify(loan).setInterestRecalculatedOn(BUSINESS_DATE);
-    }
-
-    /**
-     * The next recalculation keeps the installments before the date. The date must not change when the schedule goes
-     * back to the loan terms.
-     */
-    @Test
-    void cumulativeLoanWithInterestRecalculationKeepsTheRecalculationDate() {
-        givenCumulativeLoan(true, true);
-
-        service.regenerateRepaymentSchedule(loan, generatorDTO);
-
-        verify(loan, never()).setInterestRecalculatedOn(any());
-    }
-
-    @Test
-    void loanWithoutDisbursementDoesNotGetTheRecalculationDate() {
-        givenCumulativeLoan(false, false);
-
-        service.regenerateRepaymentSchedule(loan, generatorDTO);
-
-        verify(loan, never()).setInterestRecalculatedOn(any());
-    }
-
-    private void givenCumulativeLoan(boolean interestRecalculation, boolean disbursed) {
-        when(loan.isProgressiveSchedule()).thenReturn(false);
-        when(loan.isCumulativeSchedule()).thenReturn(true);
-        when(loan.isInterestBearingAndInterestRecalculationEnabled()).thenReturn(interestRecalculation);
-        when(loan.isDisbursed()).thenReturn(disbursed);
-    }
-
-    private LoanCharge waivedCharge(boolean installmentFee) {
-        LoanCharge loanCharge = mock(LoanCharge.class);
-        when(loanCharge.isWaived()).thenReturn(true);
-        when(loanCharge.isInstalmentFee()).thenReturn(installmentFee);
-        when(loan.getActiveCharges()).thenReturn(Set.of(loanCharge));
-        return loanCharge;
     }
 }

@@ -126,7 +126,7 @@ public class FeignLoanHelper {
     public PostLoanProductsResponse createSimpleLoanProduct() {
         PostLoanProductsRequest request = new PostLoanProductsRequest()//
                 .name("Simple Loan Product " + System.currentTimeMillis())//
-                .shortName(Utils.uniqueRandomStringGenerator("", 8))//
+                .shortName(Utils.uniqueRandomStringGenerator("", 4))//
                 .currencyCode("USD")//
                 .digitsAfterDecimal(2)//
                 .inMultiplesOf(1)//
@@ -772,10 +772,6 @@ public class FeignLoanHelper {
      */
     public GetPostDatedChecks getPostDatedCheck(Long loanId, Integer installmentId) {
         return ok(() -> fineractClient.repaymentWithPostDatedChecks().getPostDatedCheck(installmentId, loanId));
-    }
-
-    public List<GetPostDatedChecks> getPostDatedChecks(Long loanId) {
-        return ok(() -> fineractClient.repaymentWithPostDatedChecks().getPostDatedChecks(loanId));
     }
 
 }
