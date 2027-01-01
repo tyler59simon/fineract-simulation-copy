@@ -63,22 +63,6 @@ import org.junit.jupiter.api.Test;
 
 public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
 
-    private Long clientId;
-    private Long capitalizedIncomeProductId;
-    private Long capitalizedIncomeTemplateProductId;
-
-    @BeforeAll
-    public void createClientAndLoanProducts() {
-        clientId = createClient();
-        capitalizedIncomeProductId = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
-                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
-                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
-                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
-                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
-                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
-        capitalizedIncomeTemplateProductId = createLoanProduct(create4IProgressiveWithCapitalizedIncome());
-    }
-
     @BeforeAll
     public void setup() {
         new FeignBusinessStepHelper(FineractFeignClientHelper.getFineractFeignClient()).updateSteps("LOAN_CLOSE_OF_BUSINESS",
@@ -92,7 +76,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
     public void testLoanCapitalizedIncomeAmortization() {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -162,6 +153,8 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
     public void testLoanDisbursementWithCapitalizedIncome() {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
 
+        final Long clientId = createClient();
+
         final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
                 .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
                 .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
@@ -189,7 +182,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         final GetCodesResponse code = codeHelper.retrieveCodeByName(LoanTransactionApiConstants.CAPITALIZED_INCOME_CLASSIFICATION_CODE);
         final PostCodeValueDataResponse classificationCode = codeHelper.createCodeValue(code.getId(),
@@ -251,7 +251,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("3 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -284,7 +291,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> capitalizedIncomeIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeAdjustmentTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -402,7 +416,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
     public void testCapitalizedIncomeTransactionsNotInFuture() {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -426,7 +447,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -466,7 +494,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -554,7 +589,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 April 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -606,7 +648,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -643,7 +692,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -760,7 +816,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -821,7 +884,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -887,7 +957,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -942,8 +1019,9 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
     @Test
     public void testOverpaymentAmountWhenCapitalizedIncomeTransactionsAreReversed() {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
+        final Long clientId = createClient();
         runAt("01 March 2023", () -> {
-            final Long loanProductsResponse = capitalizedIncomeTemplateProductId;
+            final Long loanProductsResponse = createLoanProduct(create4IProgressiveWithCapitalizedIncome());
             Long loanId = applyForLoan(
                     applyLP2ProgressiveLoanRequest(clientId, loanProductsResponse, "01 March 2023", 10000.00, 12.00, 4, null));
             loanIdRef.set(loanId);
@@ -976,8 +1054,9 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
     @Test
     public void testOverpaymentAmountCorrectlyCalculatedWhenBackdatedRepaymentIsMade() {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
+        final Long clientId = createClient();
         runAt("01 March 2023", () -> {
-            final Long loanProductsResponse = capitalizedIncomeTemplateProductId;
+            final Long loanProductsResponse = createLoanProduct(create4IProgressiveWithCapitalizedIncome());
             Long loanId = applyForLoan(
                     applyLP2ProgressiveLoanRequest(clientId, loanProductsResponse, "01 March 2023", 10000.00, 12.00, 4, null));
             loanIdRef.set(loanId);
@@ -1016,7 +1095,14 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Long> loanIdRef = new AtomicReference<>();
         final AtomicReference<Long> capitalizedIncomeTransactionIdRef = new AtomicReference<>();
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("1 January 2024", () -> {
             Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "1 January 2024", 500.0, 7.0, 3, null);
@@ -1113,7 +1199,13 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
                 FineractFeignClientHelper.getFineractFeignClient());
         externalAssetOwnerHelper.setProperFinancialActivity(transferAccount);
 
-        final Long loanProductsResponse = capitalizedIncomeProductId;
+        final Long clientId = createClient();
+        final Long loanProductsResponse = createLoanProduct(create4IProgressive().enableIncomeCapitalization(true)
+                .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)
+                .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)
+                .deferredIncomeLiabilityAccountId(getAccounts().getDeferredIncomeLiabilityAccount().getAccountID().longValue())
+                .incomeFromCapitalizationAccountId(getAccounts().getFeeIncomeAccount().getAccountID().longValue())
+                .capitalizedIncomeType(PostLoanProductsRequest.CapitalizedIncomeTypeEnum.FEE));
 
         runAt("01 July 2026", () -> {
             final Long loanId = applyAndApproveProgressiveLoan(clientId, loanProductsResponse, "01 July 2026", 1000.0, 10.0, 6, null);
@@ -1185,6 +1277,7 @@ public class LoanCapitalizedIncomeTest extends FeignLoanTestBase {
         final AtomicReference<Account> classificationIncomeAccountRef = new AtomicReference<>();
         runAt("10 September 2024", () -> {
             deleteAllExternalEvents();
+            final Long clientId = createClient();
 
             final Account classificationIncomeAccount = accountHelper
                     .createIncomeAccount(Utils.uniqueRandomStringGenerator("capitalizedincome_class_income_", 6));

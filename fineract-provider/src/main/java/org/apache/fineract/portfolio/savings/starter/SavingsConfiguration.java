@@ -237,8 +237,8 @@ public class SavingsConfiguration {
     @Bean
     @ConditionalOnMissingBean(DepositAccountWriteHelper.class)
     public DepositAccountWriteHelper depositAccountWriteHelper(SavingsAccountTransactionRepository savingsAccountTransactionRepository,
-            JournalEntryWritePlatformService journalEntryWritePlatformService, NoteRepository noteRepository) {
-        return new DepositAccountWriteHelper(savingsAccountTransactionRepository, journalEntryWritePlatformService, noteRepository);
+            JournalEntryWritePlatformService journalEntryWritePlatformService) {
+        return new DepositAccountWriteHelper(savingsAccountTransactionRepository, journalEntryWritePlatformService);
     }
 
     @Bean

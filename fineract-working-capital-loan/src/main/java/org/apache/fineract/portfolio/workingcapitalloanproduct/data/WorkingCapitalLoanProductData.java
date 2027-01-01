@@ -99,8 +99,6 @@ public class WorkingCapitalLoanProductData implements Serializable {
     private StringEnumOptionData delinquencyStartType;
     private Integer breachGraceDays;
     private StringEnumOptionData breachStartType;
-    private Boolean chargebackRaisesDelinquencyMinimumPayment;
-    private Boolean chargebackRaisesBreachMinimumPayment;
 
     // Configurable attributes (allowAttributeOverrides)
     private WorkingCapitalLoanProductConfigurableAttributesData allowAttributeOverrides;
