@@ -18,6 +18,8 @@
  */
 package org.apache.fineract.infrastructure.jobs.api;
 
+import static org.apache.fineract.infrastructure.jobs.api.SchedulerJobApiConstants.JOB_DETAIL_RESPONSE_DATA_PARAMETERS;
+import static org.apache.fineract.infrastructure.jobs.api.SchedulerJobApiConstants.JOB_HISTORY_RESPONSE_DATA_PARAMETERS;
 import static org.apache.fineract.infrastructure.jobs.api.SchedulerJobApiConstants.SCHEDULER_RESOURCE_NAME;
 import static org.apache.fineract.infrastructure.jobs.api.SchedulerJobApiConstants.SHORT_NAME_PARAM;
 
@@ -53,12 +55,14 @@ import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.core.annotation.AlternativeOperationId;
-import org.apache.fineract.infrastructure.core.annotation.PartialResponseParameters;
+import org.apache.fineract.infrastructure.core.api.ApiRequestParameterHelper;
 import org.apache.fineract.infrastructure.core.api.IdTypeResolver;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.data.ApiGlobalErrorResponse;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.exception.UnrecognizedQueryParamException;
+import org.apache.fineract.infrastructure.core.serialization.ApiRequestJsonSerializationSettings;
+import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer;
 import org.apache.fineract.infrastructure.core.service.Page;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.infrastructure.jobs.command.JobExecuteCommand;
@@ -77,16 +81,15 @@ import org.springframework.stereotype.Component;
 @Path("/v1/jobs")
 @Produces({ MediaType.APPLICATION_JSON })
 @Component
-@PartialResponseParameters({ SchedulerJobApiConstants.jobIdentifierParamName, SchedulerJobApiConstants.displayNameParamName,
-        SchedulerJobApiConstants.nextRunTimeParamName, SchedulerJobApiConstants.initializingErrorParamName,
-        SchedulerJobApiConstants.cronExpressionParamName, SchedulerJobApiConstants.jobActiveStatusParamName,
-        SchedulerJobApiConstants.currentlyRunningParamName, SchedulerJobApiConstants.lastRunHistoryObjParamName })
 @RequiredArgsConstructor
 @Tag(name = "SCHEDULER JOB", description = "Batch jobs (also known as cron jobs on Unix-based systems) are a series of back-end jobs executed on a computer at a particular time defined in job's cron expression.\n\n At any point, you can view the list of batch jobs scheduled to run along with other details specific to each job. Manually you can execute the jobs at any point of time.\n\n The scheduler status can be either \"Active\" or \"Standby\". If the scheduler status is Active, it indicates that all batch jobs are running/ will run as per the specified schedule.If the scheduler status is Standby, it will ensure all scheduled batch runs are suspended.")
 public class SchedulerJobApiResource {
 
     private final SchedulerJobRunnerReadService schedulerJobRunnerReadService;
     private final JobRegisterService jobRegisterService;
+    private final ApiRequestParameterHelper apiRequestParameterHelper;
+    private final ToApiJsonSerializer<JobDetailData> toApiJsonSerializer;
+    private final ToApiJsonSerializer<JobDetailHistoryData> jobHistoryToApiJsonSerializer;
     private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
     private final PlatformSecurityContext context;
     private final FineractProperties fineractProperties;
@@ -97,9 +100,11 @@ public class SchedulerJobApiResource {
             + "\n" + "Example Requests:\n" + "\n" + "jobs")
     @AlternativeOperationId("retrieveAll_8")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = SchedulerJobApiResourceSwagger.GetJobsResponse.class))))
-    public List<JobDetailData> retrieveAll(@Context final UriInfo uriInfo) {
+    public String retrieveAll(@Context final UriInfo uriInfo) {
         this.context.authenticatedUser().validateHasReadPermission(SCHEDULER_RESOURCE_NAME);
-        return this.schedulerJobRunnerReadService.findAllJobDetails();
+        final List<JobDetailData> jobDetailDatas = this.schedulerJobRunnerReadService.findAllJobDetails();
+        final ApiRequestJsonSerializationSettings settings = this.apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return this.toApiJsonSerializer.serialize(settings, jobDetailDatas, JOB_DETAIL_RESPONSE_DATA_PARAMETERS);
     }
 
     @GET
@@ -108,9 +113,9 @@ public class SchedulerJobApiResource {
             + "Example Requests:\n" + "\n" + "jobs/5")
     @AlternativeOperationId("retrieveOne_5")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = SchedulerJobApiResourceSwagger.GetJobsResponse.class)))
-    public JobDetailData retrieveOne(@PathParam(SchedulerJobApiConstants.JOB_ID) @Parameter(description = "jobId") final Long jobId,
+    public String retrieveOne(@PathParam(SchedulerJobApiConstants.JOB_ID) @Parameter(description = "jobId") final Long jobId,
             @Context final UriInfo uriInfo) {
-        return retrieveOne(IdTypeResolver.resolveDefault(), Objects.toString(jobId, null));
+        return retrieveOne(IdTypeResolver.resolveDefault(), Objects.toString(jobId, null), uriInfo);
     }
 
     @GET
@@ -118,45 +123,37 @@ public class SchedulerJobApiResource {
     @Operation(summary = "Retrieve a Job", description = "Returns the details of a Job bu shortName.\n" + "\n" + "Example Requests:\n"
             + "\n" + "jobs/short-name/SA_PINT")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = SchedulerJobApiResourceSwagger.GetJobsResponse.class)))
-    public JobDetailData retrieveByShortName(
+    public String retrieveByShortName(
             @PathParam("shortName") @Parameter(required = true, description = SchedulerJobApiConstants.SHORT_NAME_PARAM) final String shortName,
             @Context final UriInfo uriInfo) {
-        return retrieveOne(IdTypeResolver.resolve(SHORT_NAME_PARAM), shortName);
+        return retrieveOne(IdTypeResolver.resolve(SHORT_NAME_PARAM), shortName, uriInfo);
     }
 
     @GET
     @Path("{" + SchedulerJobApiConstants.JOB_ID + "}/" + SchedulerJobApiConstants.JOB_RUN_HISTORY)
     @Operation(summary = "Retrieve Job Run History", description = "Example Requests:\n" + "\n" + "jobs/5/runhistory?offset=0&limit=200")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = SchedulerJobApiResourceSwagger.GetJobsJobIDJobRunHistoryResponse.class)))
-    @PartialResponseParameters({ SchedulerJobApiConstants.idParamName, SchedulerJobApiConstants.versionParamName,
-            SchedulerJobApiConstants.jobRunStartTimeParamName, SchedulerJobApiConstants.jobRunEndTimeParamName,
-            SchedulerJobApiConstants.statusParamName, SchedulerJobApiConstants.jobRunErrorMessageParamName,
-            SchedulerJobApiConstants.triggerTypeParamName, SchedulerJobApiConstants.jobRunErrorLogParamName })
-    public Page<JobDetailHistoryData> retrieveHistory(@Context final UriInfo uriInfo,
+    public String retrieveHistory(@Context final UriInfo uriInfo,
             @PathParam(SchedulerJobApiConstants.JOB_ID) @Parameter(description = "jobId") final Long jobId,
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit,
             @QueryParam("orderBy") @Parameter(description = "orderBy") final String orderBy,
             @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder) {
-        return retrieveHistory(IdTypeResolver.resolveDefault(), Objects.toString(jobId, null), offset, limit, orderBy, sortOrder);
+        return retrieveHistory(IdTypeResolver.resolveDefault(), Objects.toString(jobId, null), offset, limit, orderBy, sortOrder, uriInfo);
     }
 
     @GET
     @Path(SHORT_NAME_PARAM + "/{shortName}/" + SchedulerJobApiConstants.JOB_RUN_HISTORY)
     @Operation(summary = "Retrieve Job Run History", description = "Example Requests:\n" + "\n"
-            + "jobs/short-name/SA_PINT/runhistory?offset=0&limit=100")
+            + "jobs/short-name/SA_PINT/runhistory?offset=0&limit=200")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = SchedulerJobApiResourceSwagger.GetJobsJobIDJobRunHistoryResponse.class)))
-    @PartialResponseParameters({ SchedulerJobApiConstants.idParamName, SchedulerJobApiConstants.versionParamName,
-            SchedulerJobApiConstants.jobRunStartTimeParamName, SchedulerJobApiConstants.jobRunEndTimeParamName,
-            SchedulerJobApiConstants.statusParamName, SchedulerJobApiConstants.jobRunErrorMessageParamName,
-            SchedulerJobApiConstants.triggerTypeParamName, SchedulerJobApiConstants.jobRunErrorLogParamName })
-    public Page<JobDetailHistoryData> retrieveHistoryByShortName(@Context final UriInfo uriInfo,
+    public String retrieveHistoryByShortName(@Context final UriInfo uriInfo,
             @PathParam("shortName") @Parameter(required = true, description = SchedulerJobApiConstants.SHORT_NAME_PARAM) final String shortName,
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit,
             @QueryParam("orderBy") @Parameter(description = "orderBy") final String orderBy,
             @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder) {
-        return retrieveHistory(IdTypeResolver.resolve(SHORT_NAME_PARAM), shortName, offset, limit, orderBy, sortOrder);
+        return retrieveHistory(IdTypeResolver.resolve(SHORT_NAME_PARAM), shortName, offset, limit, orderBy, sortOrder, uriInfo);
     }
 
     @POST
@@ -164,7 +161,6 @@ public class SchedulerJobApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Run a Job", description = "Manually Execute Specific Job.")
     @ApiResponse(responseCode = "202", description = "Accepted", content = @Content(schema = @Schema(implementation = JobExecuteResponse.class)))
-    @ApiResponse(responseCode = "403", description = "Job is already running, job is assigned to another node, or insufficient permissions")
     public Response executeJob(@PathParam(SchedulerJobApiConstants.JOB_ID) @Parameter(description = "jobId") final Long jobId,
             @QueryParam(SchedulerJobApiConstants.COMMAND) @Parameter(description = "command") final String commandParam,
             JobExecuteRequest request) {
@@ -176,7 +172,6 @@ public class SchedulerJobApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Run a Job", description = "Manually Execute Specific Job (by short name).")
     @ApiResponse(responseCode = "202", description = "Accepted", content = @Content(schema = @Schema(implementation = JobExecuteResponse.class)))
-    @ApiResponse(responseCode = "403", description = "Job is already running, job is assigned to another node, or insufficient permissions")
     public Response executeJobByShortName(
             @PathParam("shortName") @Parameter(required = true, description = SchedulerJobApiConstants.SHORT_NAME_PARAM) final String shortName,
             @QueryParam(SchedulerJobApiConstants.COMMAND) @Parameter(description = "command") final String commandParam,
@@ -230,17 +225,22 @@ public class SchedulerJobApiResource {
         return StringUtils.isNotBlank(commandParam) && commandParam.trim().equalsIgnoreCase(commandValue);
     }
 
-    private JobDetailData retrieveOne(@NotNull IdTypeResolver.IdType idType, String identifier) {
+    private String retrieveOne(@NotNull IdTypeResolver.IdType idType, String identifier, UriInfo uriInfo) {
         context.authenticatedUser().validateHasReadPermission(SCHEDULER_RESOURCE_NAME);
-        return schedulerJobRunnerReadService.retrieveOne(idType, identifier);
+        final JobDetailData jobDetailData = schedulerJobRunnerReadService.retrieveOne(idType, identifier);
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return toApiJsonSerializer.serialize(settings, jobDetailData, JOB_DETAIL_RESPONSE_DATA_PARAMETERS);
     }
 
-    private Page<JobDetailHistoryData> retrieveHistory(@NotNull IdTypeResolver.IdType idType, String identifier, Integer offset,
-            Integer limit, String orderBy, String sortOrder) {
+    private String retrieveHistory(@NotNull IdTypeResolver.IdType idType, String identifier, Integer offset, Integer limit, String orderBy,
+            String sortOrder, UriInfo uriInfo) {
         context.authenticatedUser().validateHasReadPermission(SCHEDULER_RESOURCE_NAME);
-        final SearchParameters searchParameters = SearchParameters.builder().limit(SearchParameters.pageLimit(limit)).offset(offset)
-                .orderBy(orderBy).sortOrder(sortOrder).build();
-        return schedulerJobRunnerReadService.retrieveJobHistory(idType, identifier, searchParameters);
+        final SearchParameters searchParameters = SearchParameters.builder().limit(limit).offset(offset).orderBy(orderBy)
+                .sortOrder(sortOrder).build();
+        final Page<JobDetailHistoryData> jobHistoryData = schedulerJobRunnerReadService.retrieveJobHistory(idType, identifier,
+                searchParameters);
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return jobHistoryToApiJsonSerializer.serialize(settings, jobHistoryData, JOB_HISTORY_RESPONSE_DATA_PARAMETERS);
     }
 
     private CommandProcessingResult updateJobDetail(@NotNull IdTypeResolver.IdType idType, String identifier, String jsonRequestBody) {

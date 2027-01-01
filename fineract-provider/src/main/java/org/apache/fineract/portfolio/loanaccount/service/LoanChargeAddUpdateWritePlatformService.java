@@ -95,7 +95,7 @@ public class LoanChargeAddUpdateWritePlatformService {
         this.loanChargeApiJsonValidator.validateAddLoanCharge(command.json());
 
         Loan loan = this.loanAssembler.assembleFromInUserScope(loanId);
-        this.loanUtilService.checkClientOrGroupActive(loan);
+        this.loanChargeWriteHelper.checkClientOrGroupActive(loan);
         if (loan.isChargedOff()) {
             throw new GeneralPlatformDomainRuleException("error.msg.loan.is.charged.off",
                     "Adding charge to Loan: " + loanId + " is not allowed. Loan Account is Charged-off", loanId);
@@ -229,7 +229,7 @@ public class LoanChargeAddUpdateWritePlatformService {
         this.loanChargeApiJsonValidator.validateUpdateOfLoanCharge(command.json());
 
         final Loan loan = this.loanAssembler.assembleFromInUserScope(loanId);
-        this.loanUtilService.checkClientOrGroupActive(loan);
+        this.loanChargeWriteHelper.checkClientOrGroupActive(loan);
         final LoanCharge loanCharge = this.loanChargeWriteHelper.retrieveLoanChargeBy(loanId, loanChargeId);
 
         // Charges may be edited only when the loan associated with them are
@@ -278,7 +278,7 @@ public class LoanChargeAddUpdateWritePlatformService {
     public CommandProcessingResult deleteLoanCharge(final Long loanId, final Long loanChargeId, final JsonCommand command) {
 
         final Loan loan = this.loanAssembler.assembleFromInUserScope(loanId);
-        this.loanUtilService.checkClientOrGroupActive(loan);
+        this.loanChargeWriteHelper.checkClientOrGroupActive(loan);
         final LoanCharge loanCharge = this.loanChargeWriteHelper.retrieveLoanChargeBy(loanId, loanChargeId);
 
         // Charges may be deleted only when the loan associated with them are
@@ -321,7 +321,6 @@ public class LoanChargeAddUpdateWritePlatformService {
     }
 
     private void validateAddLoanCharge(final Loan loan, final Charge chargeDefinition, final LoanCharge loanCharge) {
-        loanChargeValidator.validateChargeAmortizationAllowed(loan, chargeDefinition);
         if (chargeDefinition.isOverdueInstallment()) {
             final String defaultUserMessage = "Installment charge cannot be added to the loan.";
             throw new LoanChargeCannotBeAddedException("loanCharge", "overdue.charge", defaultUserMessage, null,
