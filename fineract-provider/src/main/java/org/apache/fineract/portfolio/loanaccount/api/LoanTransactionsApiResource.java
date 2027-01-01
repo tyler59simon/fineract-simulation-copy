@@ -89,7 +89,7 @@ import org.springframework.stereotype.Component;
 @Component
 @AllArgsConstructor
 @Tag(name = "Loan Transactions", description = "Capabilities include loan repayment's, interest waivers and the ability to 'adjust' an existing transaction. An 'adjustment' of a transaction is really a 'reversal' of existing transaction followed by creation of a new transaction with the provided details.")
-public class LoanTransactionsApiResource implements LoanTransactionsApi {
+public class LoanTransactionsApiResource {
 
     public static final String CHARGE_OFF_COMMAND_VALUE = "charge-off";
     public static final String UNDO_CHARGE_OFF_COMMAND_VALUE = "undo-charge-off";
@@ -100,7 +100,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     public static final String UNDO_REAMORTIZE = "undoReAmortize";
     public static final String CAPITALIZED_INCOME = "capitalizedIncome";
     public static final String INTEREST_REFUND_COMMAND_VALUE = "interest-refund";
-    public static final String FEE_REFUND_COMMAND_VALUE = "fee-refund";
     private final Set<String> responseDataParameters = new HashSet<>(Arrays.asList("id", "type", "date", "currency", "amount", "externalId",
             LoanApiConstants.REVERSAL_EXTERNAL_ID_PARAMNAME, LoanApiConstants.REVERSED_ON_DATE_PARAMNAME, "classification",
             "numberOfFutureInstallments", "numberOfPastInstallments", "nextInstallmentDueDate", "calculatedStartDate"));
@@ -132,7 +131,7 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
             + "loans/1/transactions/template?command=foreclosure" + "\n" + "loans/1/transactions/template?command=interestPaymentWaiver"
             + "\n" + "loans/1/transactions/template?command=creditBalanceRefund (returned 'amount' field will have the overpaid value)"
             + "\n" + "loans/1/transactions/template?command=charge-off" + "\n" + "loans/1/transactions/template?command=downPayment" + "\n"
-            + "loans/1/transactions/template?command=interest-refund" + "\n" + "loans/1/transactions/template?command=fee-refund")
+            + "loans/1/transactions/template?command=interest-refund")
     @AlternativeOperationId("retrieveTransactionTemplate")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.GetLoansLoanIdTransactionsTemplateResponse.class))) })
@@ -163,7 +162,7 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
             + "loans/1/transactions/template?command=foreclosure" + "\n" + "loans/1/transactions/template?command=interestPaymentWaiver"
             + "\n" + "loans/1/transactions/template?command=creditBalanceRefund (returned 'amount' field will have the overpaid value)"
             + "\n" + "loans/1/transactions/template?command=charge-off" + "\n" + "loans/1/transactions/template?command=downPayment" + "\n"
-            + "loans/1/transactions/template?command=interest-refund" + "\n" + "loans/1/transactions/template?command=fee-refund")
+            + "loans/1/transactions/template?command=interest-refund")
     @AlternativeOperationId("retrieveTransactionTemplate_1")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.GetLoansLoanIdTransactionsTemplateResponse.class))) })
@@ -189,7 +188,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @AlternativeOperationId("retrieveTransaction")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.GetLoansLoanIdTransactionsTransactionIdResponse.class))) })
-    @Override
     public String retrieveTransaction(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @PathParam("transactionId") @Parameter(description = "transactionId", required = true) final Long transactionId,
             @QueryParam("fields") @Parameter(in = ParameterIn.QUERY, name = "fields", description = "Optional Loan Transaction attribute list to be in the response", required = false, example = "id,date,amount") final String fields,
@@ -241,7 +239,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @AlternativeOperationId("retrieveTransactionByLoanExternalIdAndTransactionExternalId")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.GetLoansLoanIdTransactionsTransactionIdResponse.class))) })
-    @Override
     public String retrieveTransactionByLoanExternalIdAndTransactionExternalId(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @PathParam("externalTransactionId") @Parameter(description = "externalTransactionId", required = true) final String externalTransactionId,
@@ -307,7 +304,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsResponse.class))) })
-    @Override
     public String executeLoanTransaction(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @QueryParam("command") @Parameter(description = "command") final String commandParam,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
@@ -344,7 +340,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsResponse.class))) })
-    @Override
     public String executeLoanTransaction(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @QueryParam("command") @Parameter(description = "command") final String commandParam,
@@ -362,7 +357,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsTransactionIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsResponse.class))) })
-    @Override
     public String adjustLoanTransaction(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @PathParam("transactionId") @Parameter(description = "transactionId", required = true) final Long transactionId,
             @Parameter(hidden = true) final String apiRequestBodyAsJson,
@@ -381,7 +375,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsTransactionIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsResponse.class))) })
-    @Override
     public String adjustLoanTransaction(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @PathParam("transactionId") @Parameter(description = "transactionId", required = true) final Long transactionId,
@@ -401,7 +394,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsTransactionIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsResponse.class))) })
-    @Override
     public String adjustLoanTransaction(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @PathParam("externalTransactionId") @Parameter(description = "externalTransactionId", required = true) final String transactionExternalId,
             @Parameter(hidden = true) final String apiRequestBodyAsJson,
@@ -420,7 +412,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsTransactionIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoanTransactionsApiResourceSwagger.PostLoansLoanIdTransactionsResponse.class))) })
-    @Override
     public String adjustLoanTransaction(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @PathParam("externalTransactionId") @Parameter(description = "externalTransactionId", required = true) final String transactionExternalId,
@@ -562,7 +553,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
             case interestPaymentWaiver -> LoanTransactionType.INTEREST_PAYMENT_WAIVER;
             case accrualActivity -> LoanTransactionType.ACCRUAL_ACTIVITY;
             case interestRefund -> LoanTransactionType.INTEREST_REFUND;
-            case feeRefund -> LoanTransactionType.FEE_REFUND;
             case accrualAdjustment -> LoanTransactionType.ACCRUAL_ADJUSTMENT;
             case capitalizedIncome -> LoanTransactionType.CAPITALIZED_INCOME;
             case capitalizedIncomeAmortization -> LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION;
@@ -572,9 +562,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
             case capitalizedIncomeAmortizationAdjustment -> LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION_ADJUSTMENT;
             case buyDownFeeAmortization -> LoanTransactionType.BUY_DOWN_FEE_AMORTIZATION;
             case buyDownFeeAmortizationAdjustment -> LoanTransactionType.BUY_DOWN_FEE_AMORTIZATION_ADJUSTMENT;
-            case deferredCharge -> LoanTransactionType.DEFERRED_CHARGE;
-            case deferredChargeAmortization -> LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION;
-            case deferredChargeAmortizationAdjustment -> LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION_ADJUSTMENT;
             default ->
                 throw new InvalidLoanTransactionTypeException("transaction", transactionTypeParam.name(), "Unknown transaction type");
         };
@@ -739,8 +726,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
                     LoanTransactionType.BUY_DOWN_FEE_ADJUSTMENT, transactionId);
         } else if (CommandParameterUtil.is(commandParam, INTEREST_REFUND_COMMAND_VALUE)) {
             transactionData = this.loanReadPlatformService.retrieveManualInterestRefundTemplate(resolvedLoanId, transactionId);
-        } else if (CommandParameterUtil.is(commandParam, FEE_REFUND_COMMAND_VALUE)) {
-            transactionData = this.loanReadPlatformService.retrieveManualFeeRefundTemplate(resolvedLoanId, transactionId);
         } else if (CommandParameterUtil.is(commandParam, LoanApiConstants.REAGE_COMMAND)) {
             transactionData = this.loanReadPlatformService.retrieveLoanReAgeTemplate(resolvedLoanId);
         } else if (CommandParameterUtil.is(commandParam, LoanApiConstants.REAMORTIZATION_COMMAND)) {
@@ -774,8 +759,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
             commandRequest = builder.buyDownFeeAdjustment(resolvedLoanId, resolvedTransactionId).build();
         } else if (CommandParameterUtil.is(commandParam, INTEREST_REFUND_COMMAND_VALUE)) {
             commandRequest = builder.manualInterestRefund(resolvedLoanId, resolvedTransactionId).build();
-        } else if (CommandParameterUtil.is(commandParam, FEE_REFUND_COMMAND_VALUE)) {
-            commandRequest = builder.manualFeeRefund(resolvedLoanId, resolvedTransactionId).build();
         } else { // Default to adjust the Loan Transaction
             commandRequest = builder.adjustTransaction(resolvedLoanId, resolvedTransactionId).build();
         }
@@ -832,7 +815,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Preview Re-Age Schedule", operationId = "previewReAgeLoanSchedule", description = "Generates a preview of the re-aged loan schedule based on the provided parameters without creating any transactions or modifying the loan.")
     @AlternativeOperationId("previewReAgeSchedule")
-    @Override
     public LoanScheduleData previewReAgeSchedule(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @Valid @BeanParam final ReAgePreviewRequest reAgePreviewRequest) {
         this.context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
@@ -844,7 +826,6 @@ public class LoanTransactionsApiResource implements LoanTransactionsApi {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Preview Re-Age Schedule", operationId = "previewReAgeLoanScheduleByLoanExternalId", description = "Generates a preview of the re-aged loan schedule based on the provided parameters without creating any transactions or modifying the loan.")
     @AlternativeOperationId("previewReAgeSchedule_1")
-    @Override
     public LoanScheduleData previewReAgeSchedule(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @Valid @BeanParam final ReAgePreviewRequest reAgePreviewRequest) {

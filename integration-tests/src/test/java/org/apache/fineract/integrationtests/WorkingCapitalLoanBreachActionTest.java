@@ -114,6 +114,25 @@ public class WorkingCapitalLoanBreachActionTest {
 
     @Test
     public void testPauseCreatesBreachActionWithNoEffectiveEndDate() {
+        BusinessDateHelper.runAt("01 July 2026", () -> {
+            final Long loanId = createActiveLoan(LocalDate.of(2026, Month.JULY, 1));
+
+            breachActionHelper.pause(loanId, "2026-07-01", "2026-07-10");
+
+            final List<WorkingCapitalLoanBreachActionData> actions = breachActionHelper.retrieveBreachActions(loanId);
+            assertEquals(1, actions.size());
+
+            final WorkingCapitalLoanBreachActionData pause = actions.getFirst();
+            assertNotNull(pause.getAction());
+            assertEquals(WorkingCapitalLoanBreachActionData.ActionEnum.PAUSE, pause.getAction());
+            assertEquals(LocalDate.of(2026, Month.JULY, 1), pause.getStartDate());
+            assertEquals(LocalDate.of(2026, Month.JULY, 10), pause.getEndDate());
+            assertNull(pause.getEffectiveEndDate(), "effectiveEndDate must be null when the pause has not been resumed");
+        });
+    }
+
+    @Test
+    public void testPausePublishesExternalBusinessEvent() {
         externalEventHelper.enableBusinessEvent(WC_BREACH_PAUSE_EVENT);
         try {
             BusinessDateHelper.runAt("01 July 2026", () -> {
@@ -128,16 +147,6 @@ public class WorkingCapitalLoanBreachActionTest {
                 assertNotNull(event, "Expected breach pause external event for loan");
                 assertEquals(WC_BREACH_PAUSE_EVENT, event.getType());
                 assertEquals(loanId, event.getAggregateRootId());
-
-                final List<WorkingCapitalLoanBreachActionData> actions = breachActionHelper.retrieveBreachActions(loanId);
-                assertEquals(1, actions.size());
-
-                final WorkingCapitalLoanBreachActionData pause = actions.getFirst();
-                assertNotNull(pause.getAction());
-                assertEquals(WorkingCapitalLoanBreachActionData.ActionEnum.PAUSE, pause.getAction());
-                assertEquals(LocalDate.of(2026, Month.JULY, 1), pause.getStartDate());
-                assertEquals(LocalDate.of(2026, Month.JULY, 10), pause.getEndDate());
-                assertNull(pause.getEffectiveEndDate(), "effectiveEndDate must be null when the pause has not been resumed");
             });
         } finally {
             externalEventHelper.disableBusinessEvent(WC_BREACH_PAUSE_EVENT);
@@ -171,6 +180,19 @@ public class WorkingCapitalLoanBreachActionTest {
             assertEquals(LocalDate.of(2026, Month.JULY, 5), pause.getEffectiveEndDate());
 
             assertEquals(LocalDate.of(2026, Month.JULY, 10), pause.getEndDate());
+        });
+    }
+
+    @Test
+    public void testPauseWithoutResumeHasNullEffectiveEndDate() {
+        BusinessDateHelper.runAt("01 July 2026", () -> {
+            final Long loanId = createActiveLoan(LocalDate.of(2026, Month.JULY, 1));
+
+            breachActionHelper.pause(loanId, "2026-07-01", "2026-07-15");
+
+            final List<WorkingCapitalLoanBreachActionData> actions = breachActionHelper.retrieveBreachActions(loanId);
+            assertEquals(1, actions.size());
+            assertNull(actions.getFirst().getEffectiveEndDate());
         });
     }
 
@@ -247,7 +269,7 @@ public class WorkingCapitalLoanBreachActionTest {
 
     private Long createProductWithBreach() {
         final String uniqueName = "WCL Breach Test " + Utils.uniqueRandomStringGenerator("", 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         final Long breachId = breachHelper
                 .create(new WorkingCapitalBreachRequest().name(Utils.randomStringGenerator("Breach", 12)).breachFrequency(60)
                         .breachFrequencyType("DAYS").breachAmountCalculationType("PERCENTAGE").breachAmount(BigDecimal.valueOf(10)));

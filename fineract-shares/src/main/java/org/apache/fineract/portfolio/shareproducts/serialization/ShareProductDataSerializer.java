@@ -42,6 +42,7 @@ import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.exception.InvalidJsonException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.exception.InvalidCurrencyException;
 import org.apache.fineract.portfolio.charge.domain.Charge;
@@ -80,11 +81,14 @@ public class ShareProductDataSerializer {
             ShareProductApiConstants.dividendPeriodEndDateParamName, ShareProductApiConstants.dividendAmountParamName));
     private final FromJsonHelper fromApiJsonHelper;
     private final ChargeRepositoryWrapper chargeRepository;
+    private final PlatformSecurityContext platformSecurityContext;
 
     @Autowired
-    public ShareProductDataSerializer(final FromJsonHelper fromApiJsonHelper, final ChargeRepositoryWrapper chargeRepository) {
+    public ShareProductDataSerializer(final FromJsonHelper fromApiJsonHelper, final ChargeRepositoryWrapper chargeRepository,
+            final PlatformSecurityContext platformSecurityContext) {
         this.fromApiJsonHelper = fromApiJsonHelper;
         this.chargeRepository = chargeRepository;
+        this.platformSecurityContext = platformSecurityContext;
     }
 
     public ShareProduct validateAndCreate(JsonCommand jsonCommand) {
@@ -105,7 +109,7 @@ public class ShareProductDataSerializer {
                 .notExceedingLengthOf(200);
         final String shortName = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.shortname_paramname, element);
         baseDataValidator.reset().parameter(ShareProductApiConstants.shortname_paramname).value(shortName).notBlank()
-                .notExceedingLengthOf(8);
+                .notExceedingLengthOf(4);
 
         final String description = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.description_paramname, element);
         baseDataValidator.reset().parameter(ShareProductApiConstants.description_paramname).value(description).notBlank()
@@ -194,7 +198,9 @@ public class ShareProductDataSerializer {
     }
 
     private PeriodFrequencyType extractPeriodType(String paramName, final JsonElement element) {
-        return PeriodFrequencyType.fromInt(this.fromApiJsonHelper.extractIntegerWithLocaleNamed(paramName, element));
+        PeriodFrequencyType frequencyType = PeriodFrequencyType.INVALID;
+        frequencyType = PeriodFrequencyType.fromInt(this.fromApiJsonHelper.extractIntegerWithLocaleNamed(paramName, element));
+        return frequencyType;
     }
 
     private Set<ShareProductMarketPriceData> asembleShareMarketPriceForUpdate(final JsonElement element) {
@@ -280,8 +286,7 @@ public class ShareProductDataSerializer {
 
         if (this.fromApiJsonHelper.parameterExists(ShareProductApiConstants.shortname_paramname, element)) {
             final String shortName = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.shortname_paramname, element);
-            baseDataValidator.reset().parameter(ShareProductApiConstants.shortname_paramname).value(shortName).notBlank()
-                    .notExceedingLengthOf(8);
+            baseDataValidator.reset().parameter(ShareProductApiConstants.shortname_paramname).value(shortName).notBlank();
             if (product.setShortName(shortName)) {
                 actualChanges.put(ShareProductApiConstants.shortname_paramname, shortName);
             }
@@ -315,6 +320,8 @@ public class ShareProductDataSerializer {
             if (product.setTotalIssuedShares(sharesIssued)) {
                 actualChanges.put(ShareProductApiConstants.totalsharesissued_paramname, sharesIssued);
             }
+        } else {
+            product.setTotalIssuedShares(sharesIssued);
         }
 
         if (sharesIssued != null && product.getSubscribedShares() != null && sharesIssued < product.getSubscribedShares()) {
@@ -390,11 +397,10 @@ public class ShareProductDataSerializer {
         }
 
         if (this.fromApiJsonHelper.parameterExists(ShareProductApiConstants.charges_paramname, element)) {
-            // The product's currency, which already reflects a currency change in this request
-            Set<Charge> charges = assembleListOfProductCharges(element, product.getCurrency().getCode());
+            final String currencyCode = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.currency_paramname, element);
+            Set<Charge> charges = assembleListOfProductCharges(element, currencyCode);
             if (product.setCharges(charges)) {
-                // The charge ids, not the entities, which the command result can't serialize
-                actualChanges.put(ShareProductApiConstants.charges_paramname, charges.stream().map(Charge::getId).toList());
+                actualChanges.put(ShareProductApiConstants.charges_paramname, charges);
             }
         }
 

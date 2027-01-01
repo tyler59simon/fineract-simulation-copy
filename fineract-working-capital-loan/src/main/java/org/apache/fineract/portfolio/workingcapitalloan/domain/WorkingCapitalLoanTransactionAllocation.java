@@ -56,9 +56,8 @@ public class WorkingCapitalLoanTransactionAllocation extends AbstractAuditableWi
 
     /**
      * The part of the transaction that moved the overpayment balance: for a repayment the amount paid beyond the
-     * outstanding, for a credit balance refund or a chargeback the amount taken back out of the overpayment. Disjoint
-     * from {@code principalPortion}, so the portions always sum to the transaction amount for money-moving
-     * transactions.
+     * outstanding, for a credit balance refund the amount taken back out of the overpayment. Disjoint from
+     * {@code principalPortion}, so the portions always sum to the transaction amount for money-moving transactions.
      */
     @Column(name = "overpayment_portion", scale = 6, precision = 19)
     @Setter

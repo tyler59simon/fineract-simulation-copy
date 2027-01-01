@@ -27,12 +27,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
-import org.apache.fineract.client.models.ChargeCreateResponse;
+import org.apache.fineract.client.models.DelinquencyBucketResponse;
 import org.apache.fineract.client.models.GetLoanProductsProductIdResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdRepaymentPeriod;
 import org.apache.fineract.client.models.GetLoansLoanIdResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdSummary;
 import org.apache.fineract.client.models.GetLoansLoanIdTransactions;
+import org.apache.fineract.client.models.PostChargesResponse;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesResponse;
 import org.apache.fineract.client.models.PostLoansLoanIdRequest;
@@ -73,13 +74,62 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
     }
 
     @Test
+    public void loanRepaymentScheduleWithSimpleDisbursementAndDownPayment() {
+        runSeptember2022DownPaymentTest(() -> {
+
+            String loanExternalIdStr = UUID.randomUUID().toString();
+
+            final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
+
+            Boolean enableDownPayment = true;
+            BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
+            Boolean enableAutoRepaymentForDownPayment = false;
+
+            final Integer clientId = createClient().intValue();
+
+            Integer loanProductId = createLoanProductWithDownPaymentConfiguration(delinquencyBucketId, enableDownPayment, "25",
+                    enableAutoRepaymentForDownPayment, false);
+
+            final GetLoanProductsProductIdResponse getLoanProductsProductResponse = retrieveLoanProduct(loanProductId.longValue());
+            assertNotNull(getLoanProductsProductResponse);
+            assertEquals(enableDownPayment, getLoanProductsProductResponse.getEnableDownPayment());
+            assertEquals(0, getLoanProductsProductResponse.getDisbursedAmountPercentageForDownPayment()
+                    .compareTo(disbursedAmountPercentageForDownPayment));
+            assertEquals(enableAutoRepaymentForDownPayment, getLoanProductsProductResponse.getEnableAutoRepaymentForDownPayment());
+
+            final Integer loanId = createApproveAndDisburseLoanAccount(clientId, loanProductId.longValue(), loanExternalIdStr, "1", "0");
+
+            GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId.longValue());
+
+            assertNotNull(loanDetails);
+            assertEquals(enableDownPayment, loanDetails.getEnableDownPayment());
+            assertEquals(0, loanDetails.getDisbursedAmountPercentageForDownPayment().compareTo(disbursedAmountPercentageForDownPayment));
+            assertEquals(enableAutoRepaymentForDownPayment, loanDetails.getEnableAutoRepaymentForDownPayment());
+
+            List<GetLoansLoanIdRepaymentPeriod> periods = loanDetails.getRepaymentSchedule().getPeriods();
+            Double expectedDownPaymentAmount = 250.00;
+            LocalDate expectedDownPaymentDueDate = LocalDate.of(2022, 9, 3);
+            Double expectedRepaymentAmount = 750.00;
+            LocalDate expectedRepaymentDueDate = LocalDate.of(2022, 10, 3);
+
+            assertTrue(periods.stream() //
+                    .anyMatch(period -> expectedDownPaymentAmount.equals(Utils.getDoubleValue(period.getTotalDueForPeriod())) //
+                            && expectedDownPaymentDueDate.equals(period.getDueDate())));
+            assertTrue(
+                    periods.stream().anyMatch(period -> expectedRepaymentAmount.equals(Utils.getDoubleValue(period.getTotalDueForPeriod()))
+                            && expectedRepaymentDueDate.equals(period.getDueDate())));
+        });
+    }
+
+    @Test
     public void loanRepaymentScheduleWithSimpleDisbursementAndAutoRepaymentDownPayment() {
         runSeptember2022DownPaymentTest(() -> {
 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -131,7 +181,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -180,7 +230,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -235,7 +285,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -294,7 +344,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -372,7 +422,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -464,7 +514,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -485,7 +535,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             final Integer loanId = createApproveAndDisburseLoanAccount(clientId, loanProductId.longValue(), loanExternalIdStr, "1", "0");
 
             final Double feeAmount = 10.00;
-            final ChargeCreateResponse postChargesResponse = createCharge(feeAmount);
+            final PostChargesResponse postChargesResponse = createCharge(feeAmount);
             assertNotNull(postChargesResponse);
             final Long loanChargeId = postChargesResponse.getResourceId();
             PostLoansLoanIdChargesResponse postLoansLoanIdChargesResponse = addLoanCharge(loanId.longValue(), loanChargeId,
@@ -525,7 +575,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -547,7 +597,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
                     "0");
 
             final Double feeAmount = 10.00;
-            final ChargeCreateResponse postChargesResponse = createCharge(feeAmount);
+            final PostChargesResponse postChargesResponse = createCharge(feeAmount);
             assertNotNull(postChargesResponse);
             final Long loanChargeId = postChargesResponse.getResourceId();
             PostLoansLoanIdChargesResponse postLoansLoanIdChargesResponse = addLoanCharge(loanId.longValue(), loanChargeId,
@@ -627,7 +677,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -648,7 +698,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             final Integer loanId = createApproveAndDisburseLoanAccount(clientId, loanProductId.longValue(), loanExternalIdStr, "1", "1");
 
             final Double feeAmount = 10.00;
-            final ChargeCreateResponse postChargesResponse = createCharge(feeAmount);
+            final PostChargesResponse postChargesResponse = createCharge(feeAmount);
             assertNotNull(postChargesResponse);
             final Long loanChargeId = postChargesResponse.getResourceId();
             PostLoansLoanIdChargesResponse postLoansLoanIdChargesResponse = addLoanCharge(loanId.longValue(), loanChargeId,
@@ -690,7 +740,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -712,7 +762,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
                     "1");
 
             final Double feeAmount = 10.00;
-            final ChargeCreateResponse postChargesResponse = createCharge(feeAmount);
+            final PostChargesResponse postChargesResponse = createCharge(feeAmount);
             assertNotNull(postChargesResponse);
             final Long loanChargeId = postChargesResponse.getResourceId();
             PostLoansLoanIdChargesResponse postLoansLoanIdChargesResponse = addLoanCharge(loanId.longValue(), loanChargeId,
@@ -802,7 +852,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
@@ -849,6 +899,50 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
     }
 
     @Test
+    public void loanApplicationCreationWithLoanProductWithEnableDownPaymentConfiguration() {
+        runSeptember2022DownPaymentTest(() -> {
+
+            // Loan ExternalId
+            String loanExternalIdStr = UUID.randomUUID().toString();
+
+            // Delinquency Bucket
+            final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
+
+            // down-payment configuration
+            Boolean enableDownPayment = true;
+            BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
+            Boolean enableAutoRepaymentForDownPayment = false;
+
+            final Integer clientId = createClient().intValue();
+
+            // Loan Product creation with down-payment configuration
+            Integer loanProductId = createLoanProductWithDownPaymentConfiguration(delinquencyBucketId, enableDownPayment, "25",
+                    enableAutoRepaymentForDownPayment, false);
+
+            final GetLoanProductsProductIdResponse getLoanProductsProductResponse = retrieveLoanProduct(loanProductId.longValue());
+            assertNotNull(getLoanProductsProductResponse);
+            assertEquals(enableDownPayment, getLoanProductsProductResponse.getEnableDownPayment());
+            assertEquals(0, getLoanProductsProductResponse.getDisbursedAmountPercentageForDownPayment()
+                    .compareTo(disbursedAmountPercentageForDownPayment));
+            assertEquals(enableAutoRepaymentForDownPayment, getLoanProductsProductResponse.getEnableAutoRepaymentForDownPayment());
+
+            final Integer loanId = createApproveAndDisburseLoanAccount(clientId, loanProductId.longValue(), loanExternalIdStr);
+
+            // Retrieve Loan with loanId
+
+            GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId.longValue());
+
+            // verify down-payment details for Loan
+            assertNotNull(loanDetails);
+            assertEquals(enableDownPayment, loanDetails.getEnableDownPayment());
+            assertEquals(0, loanDetails.getDisbursedAmountPercentageForDownPayment().compareTo(disbursedAmountPercentageForDownPayment));
+            assertEquals(enableAutoRepaymentForDownPayment, loanDetails.getEnableAutoRepaymentForDownPayment());
+
+        });
+    }
+
+    @Test
     public void loanApplicationWithLoanProductWithEnableDownPaymentConfigurationDoesNotChangeWithUpdateProductConfiguration() {
         runSeptember2022DownPaymentTest(() -> {
 
@@ -857,7 +951,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
 
             // Delinquency Bucket
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             // down-payment configuration
             Boolean enableDownPayment = true;
@@ -903,8 +997,9 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             assertEquals(enableAutoRepaymentForDownPayment, getLoanProductsProductResponse_1.getEnableAutoRepaymentForDownPayment());
 
             // make repayment for loan
-            makeLoanRepayment(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                    .transactionDate("5 September 2022").locale("en").transactionAmount(100.0));
+            final PostLoansLoanIdTransactionsResponse repaymentTransaction_1 = makeLoanRepayment(loanExternalIdStr,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("5 September 2022").locale("en")
+                            .transactionAmount(100.0));
 
             loanDetails = getLoanDetails(loanId.longValue());
 
@@ -933,7 +1028,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
 
             // Delinquency Bucket
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             // down-payment configuration
             Boolean enableDownPayment = true;
@@ -1048,7 +1143,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
 
             // Delinquency Bucket
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             // down-payment configuration
             Boolean enableDownPayment = true;
@@ -1384,8 +1479,9 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             );
 
             String repaymentExternalId = UUID.randomUUID().toString();
-            makeLoanRepayment(loanId, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("03 March 2023")
-                    .locale("en").transactionAmount(800.0).externalId(repaymentExternalId));
+            PostLoansLoanIdTransactionsResponse initialRepayment = makeLoanRepayment(loanId,
+                    new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("03 March 2023").locale("en")
+                            .transactionAmount(800.0).externalId(repaymentExternalId));
 
             loanDetails = getLoanDetails(loanId);
             // Verify Repayment Schedule
@@ -1524,7 +1620,7 @@ public class LoanRepaymentScheduleWithDownPaymentTest extends FeignLoanTestBase 
             String loanExternalIdStr = UUID.randomUUID().toString();
 
             final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
-            delinquencyHelper.getBucket(delinquencyBucketId);
+            final DelinquencyBucketResponse delinquencyBucket = delinquencyHelper.getBucket(delinquencyBucketId);
 
             Boolean enableDownPayment = true;
             BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
