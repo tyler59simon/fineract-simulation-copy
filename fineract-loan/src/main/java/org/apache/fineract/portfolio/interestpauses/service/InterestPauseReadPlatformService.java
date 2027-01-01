@@ -26,6 +26,7 @@ public interface InterestPauseReadPlatformService {
     /**
      * Retrieve all interest pause periods for a valid loan.
      *
+     * @param loanId
      * @return List of InterestPauseData
      */
     List<InterestPauseResponseDto> retrieveInterestPauses(Long loanId);
@@ -33,6 +34,7 @@ public interface InterestPauseReadPlatformService {
     /**
      * Retrieve all interest pause periods for a loan using external ID.
      *
+     * @param loanExternalId
      * @return List of InterestPauseData
      */
     List<InterestPauseResponseDto> retrieveInterestPauses(String loanExternalId);

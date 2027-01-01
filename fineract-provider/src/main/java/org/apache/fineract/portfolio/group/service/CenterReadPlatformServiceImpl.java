@@ -104,14 +104,8 @@ public class CenterReadPlatformServiceImpl implements CenterReadPlatformService 
         if (searchCriteria != null) {
             extraCriteria.addNonNullCriteria("g.office_id = ", searchCriteria.getOfficeId());
             extraCriteria.addNonNullCriteria("g.external_id = ", searchCriteria.getExternalId());
-            final String name = searchCriteria.getName();
-            if (name != null) {
-                extraCriteria.addNonNullCriteria("g.display_name like ", "%" + name + "%");
-            }
-            final String hierarchy = searchCriteria.getHierarchy();
-            if (hierarchy != null) {
-                extraCriteria.addNonNullCriteria(" o.hierarchy like ", hierarchy + "%");
-            }
+            extraCriteria.addNonNullCriteria("g.display_name like ", searchCriteria.getName());
+            extraCriteria.addNonNullCriteria(" o.hierarchy like ", searchCriteria.getHierarchy());
             extraCriteria.addNonNullCriteria(" g.staff_id = ", searchCriteria.getStaffId());
         }
         return extraCriteria;

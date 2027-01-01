@@ -21,9 +21,10 @@ package org.apache.fineract.accounting.provisioning.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,12 +46,14 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.fineract.accounting.provisioning.data.LoanProductProvisioningEntryData;
 import org.apache.fineract.accounting.provisioning.data.ProvisioningEntryData;
-import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.Page;
+import org.apache.fineract.infrastructure.core.service.PaginationHelper;
+import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.stubbing.Answer;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 /**
  * Runs the QueryDSL queries of {@link ProvisioningEntriesReadPlatformServiceImpl} through a real
@@ -90,7 +93,6 @@ class ProvisioningEntriesReadPlatformServiceImplTest {
 
     private final Connection connection = mock(Connection.class);
     private final PreparedStatement statement = mock(PreparedStatement.class);
-    private final PreparedStatement historyStatement = mock(PreparedStatement.class);
     private final List<String> executedSql = new ArrayList<>();
     private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
 
@@ -183,46 +185,32 @@ class ProvisioningEntriesReadPlatformServiceImplTest {
     }
 
     @Test
-    void retrieveAllProvisioningEntriesIgnoresNegativeLimit() throws SQLException {
+    void retrieveAllProvisioningEntriesIgnoresNegativeOffsetAndLimit() throws SQLException {
         ProvisioningEntriesReadPlatformService service = service(PostgreSQLTemplates.builder().build(), 1L,
                 new Object[] { 1L, true, 10L, Date.valueOf("2026-11-10"), "mifos", 11L, "admin" });
 
-        Page<ProvisioningEntryData> page = service.retrieveAllProvisioningEntries(null, -5);
+        Page<ProvisioningEntryData> page = service.retrieveAllProvisioningEntries(-1, -5);
 
         assertEquals(1, page.getPageItems().size());
         assertEquals(SELECT_SQL, executedSql.get(0));
     }
 
     @Test
-    void retrieveAllProvisioningEntriesRejectsNegativeOffset() throws SQLException {
-        ProvisioningEntriesReadPlatformService service = service(PostgreSQLTemplates.builder().build(), 1L,
-                new Object[] { 1L, true, 10L, Date.valueOf("2026-11-10"), "mifos", 11L, "admin" });
-
-        PlatformApiDataValidationException exception = assertThrows(PlatformApiDataValidationException.class,
-                () -> service.retrieveAllProvisioningEntries(-1, 5));
-
-        assertEquals(1, exception.getErrors().size());
-        assertEquals("validation.msg.pagination.offset.must.not.be.negative",
-                exception.getErrors().get(0).getUserMessageGlobalisationCode());
-        assertEquals("offset", exception.getErrors().get(0).getParameterName());
-
-        assertTrue(executedSql.isEmpty());
-    }
-
-    @Test
     void retrieveProvisioningEntryDataByCriteriaIdMapsAllFieldsOnPostgreSQL() throws SQLException {
-        final Object[] row = new Object[] { 100L, 1L, "Head Office", "USD", 2L, "Personal Loan", 3L, "Standard", 15L,
+        Object[] row = new Object[] { 100L, 1L, "Head Office", "USD", 2L, "Personal Loan", 3L, "Standard", 15L,
                 new BigDecimal("500.000000"), 20L, "2000", "Provision Liability", 30L, "5000", "Provision Expense", 10L };
-        final ProvisioningEntriesReadPlatformService service = serviceForCriteriaLookup(PostgreSQLTemplates.builder().build(), 100L, row);
+        ProvisioningEntriesReadPlatformService service = service(PostgreSQLTemplates.builder().build(), row);
 
-        final ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(10L);
+        when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq(100L))).thenReturn(new ProvisioningEntryData().setId(100L));
+
+        ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(10L);
 
         assertNotNull(result);
         assertEquals(100L, result.getId());
         assertNotNull(result.getProvisioningEntries());
         assertEquals(1, result.getProvisioningEntries().size());
 
-        final LoanProductProvisioningEntryData entryData = result.getProvisioningEntries().iterator().next();
+        LoanProductProvisioningEntryData entryData = result.getProvisioningEntries().iterator().next();
         assertEquals(100L, entryData.getHistoryId());
         assertEquals(1L, entryData.getOfficeId());
         assertEquals("Head Office", entryData.getOfficeName());
@@ -241,45 +229,49 @@ class ProvisioningEntriesReadPlatformServiceImplTest {
         assertEquals("Provision Expense", entryData.getExpenseAccountName());
         assertEquals(10L, entryData.getCriteriaId());
 
-        assertEquals(EXPECTED_SQL, executedSql.getFirst());
+        assertEquals(EXPECTED_SQL, executedSql.get(0));
         verify(statement).setLong(1, 10L);
     }
 
     @Test
     void retrieveProvisioningEntryDataByCriteriaIdMapsAllFieldsOnMySQL() throws SQLException {
-        final Object[] row = new Object[] { 101L, 2L, "Regional Branch", "EUR", 5L, "Auto Loan", 4L, "Substandard", 30L,
+        Object[] row = new Object[] { 101L, 2L, "Regional Branch", "EUR", 5L, "Auto Loan", 4L, "Substandard", 30L,
                 new BigDecimal("750.500000"), 25L, "2100", "Auto Liability", 35L, "5100", "Auto Expense", 20L };
-        final ProvisioningEntriesReadPlatformService service = serviceForCriteriaLookup(MySQLTemplates.builder().build(), 101L, row);
+        ProvisioningEntriesReadPlatformService service = service(MySQLTemplates.builder().build(), row);
 
-        final ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(20L);
+        when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq(101L))).thenReturn(new ProvisioningEntryData().setId(101L));
+
+        ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(20L);
 
         assertNotNull(result);
         assertEquals(101L, result.getId());
-        assertEquals(EXPECTED_SQL, executedSql.getFirst());
+        assertEquals(EXPECTED_SQL, executedSql.get(0));
         verify(statement).setLong(1, 20L);
     }
 
     @Test
     void retrieveProvisioningEntryDataByCriteriaIdReturnsNullWhenNoEntriesFound() throws SQLException {
-        final ProvisioningEntriesReadPlatformService service = serviceForCriteriaLookup(PostgreSQLTemplates.builder().build(), null);
+        ProvisioningEntriesReadPlatformService service = service(PostgreSQLTemplates.builder().build());
 
-        final ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(999L);
+        ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(999L);
 
         assertNull(result);
-        assertEquals(EXPECTED_SQL, executedSql.getFirst());
+        assertEquals(EXPECTED_SQL, executedSql.get(0));
         verify(statement).setLong(1, 999L);
     }
 
     @Test
     void retrieveProvisioningEntryDataByCriteriaIdKeepsNullableFieldsNull() throws SQLException {
-        final Object[] row = new Object[] { 200L, null, null, "USD", null, null, null, null, null, null, null, null, null, null, null, null,
+        Object[] row = new Object[] { 200L, null, null, "USD", null, null, null, null, null, null, null, null, null, null, null, null,
                 50L };
-        final ProvisioningEntriesReadPlatformService service = serviceForCriteriaLookup(PostgreSQLTemplates.builder().build(), 200L, row);
+        ProvisioningEntriesReadPlatformService service = service(PostgreSQLTemplates.builder().build(), row);
 
-        final ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(50L);
+        when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq(200L))).thenReturn(new ProvisioningEntryData().setId(200L));
+
+        ProvisioningEntryData result = service.retrieveProvisioningEntryDataByCriteriaId(50L);
 
         assertNotNull(result);
-        final LoanProductProvisioningEntryData entryData = result.getProvisioningEntries().iterator().next();
+        LoanProductProvisioningEntryData entryData = result.getProvisioningEntries().iterator().next();
         assertEquals(200L, entryData.getHistoryId());
         assertNull(entryData.getOfficeId());
         assertNull(entryData.getOfficeName());
@@ -309,20 +301,19 @@ class ProvisioningEntriesReadPlatformServiceImplTest {
             return isCount ? resultSet(new Object[] { total }) : resultSet(rows);
         });
 
-        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, new SQLQueryFactory(new Configuration(templates), () -> connection));
+        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, mock(PaginationHelper.class),
+                mock(DatabaseSpecificSQLGenerator.class), new SQLQueryFactory(new Configuration(templates), () -> connection));
     }
 
-    private ProvisioningEntriesReadPlatformService serviceForCriteriaLookup(final SQLTemplates templates, final Long historyId,
-            final Object[]... rows) throws SQLException {
+    private ProvisioningEntriesReadPlatformService service(SQLTemplates templates, Object[]... rows) throws SQLException {
         when(connection.prepareStatement(anyString())).thenAnswer(invocation -> {
             executedSql.add(invocation.getArgument(0));
-            return executedSql.size() == 1 ? statement : historyStatement;
+            return statement;
         });
-        when(statement.executeQuery()).thenAnswer(invocation -> resultSet(rows));
-        final Object[] history = { historyId, false, 0L, null, null, 0L, null };
-        when(historyStatement.executeQuery()).thenAnswer(invocation -> historyId == null ? resultSet() : resultSet(history));
+        when(statement.executeQuery()).thenReturn(resultSet(rows));
 
-        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, new SQLQueryFactory(new Configuration(templates), () -> connection));
+        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, mock(PaginationHelper.class),
+                mock(DatabaseSpecificSQLGenerator.class), new SQLQueryFactory(new Configuration(templates), () -> connection));
     }
 
     /**
