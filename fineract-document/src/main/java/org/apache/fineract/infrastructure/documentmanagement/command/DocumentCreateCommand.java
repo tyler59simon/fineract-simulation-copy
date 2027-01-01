@@ -21,11 +21,12 @@ package org.apache.fineract.infrastructure.documentmanagement.command;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.apache.fineract.command.core.Command;
+import org.apache.fineract.command.core.HookableCommand;
 import org.apache.fineract.infrastructure.documentmanagement.data.DocumentCreateRequest;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class DocumentCreateCommand extends Command<DocumentCreateRequest> {
+public class DocumentCreateCommand extends Command<DocumentCreateRequest> implements HookableCommand {
 
     @Override
     public String entityName() {

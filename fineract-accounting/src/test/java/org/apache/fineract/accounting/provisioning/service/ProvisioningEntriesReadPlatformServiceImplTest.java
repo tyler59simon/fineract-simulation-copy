@@ -21,7 +21,6 @@ package org.apache.fineract.accounting.provisioning.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -45,8 +44,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.fineract.accounting.provisioning.data.LoanProductProvisioningEntryData;
 import org.apache.fineract.accounting.provisioning.data.ProvisioningEntryData;
-import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.Page;
+import org.apache.fineract.infrastructure.core.service.PaginationHelper;
+import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.mockito.stubbing.Answer;
@@ -183,30 +183,14 @@ class ProvisioningEntriesReadPlatformServiceImplTest {
     }
 
     @Test
-    void retrieveAllProvisioningEntriesIgnoresNegativeLimit() throws SQLException {
+    void retrieveAllProvisioningEntriesIgnoresNegativeOffsetAndLimit() throws SQLException {
         ProvisioningEntriesReadPlatformService service = service(PostgreSQLTemplates.builder().build(), 1L,
                 new Object[] { 1L, true, 10L, Date.valueOf("2026-11-10"), "mifos", 11L, "admin" });
 
-        Page<ProvisioningEntryData> page = service.retrieveAllProvisioningEntries(null, -5);
+        Page<ProvisioningEntryData> page = service.retrieveAllProvisioningEntries(-1, -5);
 
         assertEquals(1, page.getPageItems().size());
         assertEquals(SELECT_SQL, executedSql.get(0));
-    }
-
-    @Test
-    void retrieveAllProvisioningEntriesRejectsNegativeOffset() throws SQLException {
-        ProvisioningEntriesReadPlatformService service = service(PostgreSQLTemplates.builder().build(), 1L,
-                new Object[] { 1L, true, 10L, Date.valueOf("2026-11-10"), "mifos", 11L, "admin" });
-
-        PlatformApiDataValidationException exception = assertThrows(PlatformApiDataValidationException.class,
-                () -> service.retrieveAllProvisioningEntries(-1, 5));
-
-        assertEquals(1, exception.getErrors().size());
-        assertEquals("validation.msg.pagination.offset.must.not.be.negative",
-                exception.getErrors().get(0).getUserMessageGlobalisationCode());
-        assertEquals("offset", exception.getErrors().get(0).getParameterName());
-
-        assertTrue(executedSql.isEmpty());
     }
 
     @Test
@@ -309,7 +293,8 @@ class ProvisioningEntriesReadPlatformServiceImplTest {
             return isCount ? resultSet(new Object[] { total }) : resultSet(rows);
         });
 
-        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, new SQLQueryFactory(new Configuration(templates), () -> connection));
+        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, mock(PaginationHelper.class),
+                mock(DatabaseSpecificSQLGenerator.class), new SQLQueryFactory(new Configuration(templates), () -> connection));
     }
 
     private ProvisioningEntriesReadPlatformService serviceForCriteriaLookup(final SQLTemplates templates, final Long historyId,
@@ -322,7 +307,8 @@ class ProvisioningEntriesReadPlatformServiceImplTest {
         final Object[] history = { historyId, false, 0L, null, null, 0L, null };
         when(historyStatement.executeQuery()).thenAnswer(invocation -> historyId == null ? resultSet() : resultSet(history));
 
-        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, new SQLQueryFactory(new Configuration(templates), () -> connection));
+        return new ProvisioningEntriesReadPlatformServiceImpl(jdbcTemplate, mock(PaginationHelper.class),
+                mock(DatabaseSpecificSQLGenerator.class), new SQLQueryFactory(new Configuration(templates), () -> connection));
     }
 
     /**

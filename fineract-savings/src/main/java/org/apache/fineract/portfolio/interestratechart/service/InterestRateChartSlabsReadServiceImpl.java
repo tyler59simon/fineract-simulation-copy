@@ -64,10 +64,9 @@ public class InterestRateChartSlabsReadServiceImpl implements InterestRateChartS
 
     @Override
     public InterestRateChartSlabData retrieveOne(Long chartId, Long chartSlabId) {
-        final String sql = "select " + chartSlabExtractor.schema()
-                + " where ircd.interest_rate_chart_id = ? and ircd.id = ? order by ircd.id asc";
+        final String sql = "select " + chartSlabExtractor.schema() + " where irc.id = ? order by ircd.id asc";
         Collection<InterestRateChartSlabData> chartDatas = jdbcTemplate.query(sql, chartSlabExtractor, // NOSONAR
-                chartId, chartSlabId);
+                chartSlabId, chartId);
         if (chartDatas == null || chartDatas.isEmpty()) {
             throw new InterestRateChartSlabNotFoundException(chartSlabId, chartId);
         }

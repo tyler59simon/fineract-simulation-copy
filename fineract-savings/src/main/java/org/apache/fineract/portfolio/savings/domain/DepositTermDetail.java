@@ -32,6 +32,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.portfolio.savings.SavingsPeriodFrequencyType;
 import org.apache.fineract.portfolio.savings.service.SavingsEnumerations;
 
@@ -83,7 +84,7 @@ public class DepositTermDetail {
         this.inMultiplesOfDepositTermType = (inMultiplesOfDepositTermType == null) ? null : inMultiplesOfDepositTermType.getValue();
     }
 
-    public Map<String, Object> update(final JsonCommand command) {
+    public Map<String, Object> update(final JsonCommand command, final DataValidatorBuilder baseDataValidator) {
         final Map<String, Object> actualChanges = new LinkedHashMap<>(10);
 
         if (command.isChangeInIntegerParameterNamed(minDepositTermParamName, this.minDepositTerm)) {
@@ -122,18 +123,18 @@ public class DepositTermDetail {
             this.inMultiplesOfDepositTermType = newValue;
         }
 
+        if (isMinDepositTermGreaterThanMaxDepositTerm()) {
+            baseDataValidator.parameter(minDepositTermParamName).value(this.minDepositTerm).failWithCode(".greater.than.maxDepositTerm",
+                    this.minDepositTerm, this.maxDepositTerm);
+        }
+
         return actualChanges;
     }
 
     public boolean isMinDepositTermGreaterThanMaxDepositTerm() {
         if (this.minDepositTerm != null && this.maxDepositTerm != null) {
-            final SavingsPeriodFrequencyType minDepositType = SavingsPeriodFrequencyType.fromInt(minDepositTermType);
-            final SavingsPeriodFrequencyType maxDepositType = SavingsPeriodFrequencyType.fromInt(maxDepositTermType);
-            if (isMonthsOrYears(minDepositType) && isMonthsOrYears(maxDepositType)) {
-                return convertToMonths(minDepositTerm, minDepositType) > convertToMonths(maxDepositTerm, maxDepositType);
-            }
-            final Integer minDepositInDays = this.convertToSafeDays(minDepositTerm, minDepositType);
-            final Integer maxDepositInDays = this.convertToSafeDays(maxDepositTerm, maxDepositType);
+            final Integer minDepositInDays = this.convertToSafeDays(minDepositTerm, SavingsPeriodFrequencyType.fromInt(minDepositTermType));
+            final Integer maxDepositInDays = this.convertToSafeDays(maxDepositTerm, SavingsPeriodFrequencyType.fromInt(maxDepositTermType));
             return minDepositInDays.compareTo(maxDepositInDays) > 0;
         }
         return false;
@@ -170,36 +171,17 @@ public class DepositTermDetail {
     public boolean isValidInMultiplesOfPeriod(final Integer depositPeriod, final SavingsPeriodFrequencyType depositPeriodFrequencyType) {
 
         boolean isValidInMultiplesOfPeriod = true;
+        final Integer depositPeriodInDays = this.convertToSafeDays(depositPeriod, depositPeriodFrequencyType);
         if (this.inMultiplesOfDepositTerm() != null) {
-            final SavingsPeriodFrequencyType inMultiplesOfType = SavingsPeriodFrequencyType.fromInt(this.inMultiplesOfDepositTermType());
-            final SavingsPeriodFrequencyType minDepositType = SavingsPeriodFrequencyType.fromInt(minDepositTermType);
-            final Integer depositPeriodInUnits;
-            final Integer inMultiplesOfInUnits;
-            final Integer minDepositInUnits;
-            // 30 and 365 day approximations don't divide each other, so compare month/year terms in months
-            if (isMonthsOrYears(depositPeriodFrequencyType) && isMonthsOrYears(inMultiplesOfType) && isMonthsOrYears(minDepositType)) {
-                depositPeriodInUnits = convertToMonths(depositPeriod, depositPeriodFrequencyType);
-                inMultiplesOfInUnits = convertToMonths(this.inMultiplesOfDepositTerm(), inMultiplesOfType);
-                minDepositInUnits = convertToMonths(minDepositTerm, minDepositType);
-            } else {
-                depositPeriodInUnits = this.convertToSafeDays(depositPeriod, depositPeriodFrequencyType);
-                inMultiplesOfInUnits = this.convertToSafeDays(this.inMultiplesOfDepositTerm(), inMultiplesOfType);
-                minDepositInUnits = this.convertToSafeDays(minDepositTerm, minDepositType);
-            }
-            if (inMultiplesOfInUnits != 0) {
-                isValidInMultiplesOfPeriod = ((depositPeriodInUnits - minDepositInUnits) % inMultiplesOfInUnits == 0);
+            final Integer inMultiplesOfInDays = this.convertToSafeDays(this.inMultiplesOfDepositTerm(),
+                    SavingsPeriodFrequencyType.fromInt(this.inMultiplesOfDepositTermType()));
+            final Integer minDepositInDays = this.convertToSafeDays(minDepositTerm, SavingsPeriodFrequencyType.fromInt(minDepositTermType));
+            if (inMultiplesOfInDays != 0) {
+                isValidInMultiplesOfPeriod = ((depositPeriodInDays - minDepositInDays) % inMultiplesOfInDays == 0);
             }
         }
 
         return isValidInMultiplesOfPeriod;
-    }
-
-    private static boolean isMonthsOrYears(final SavingsPeriodFrequencyType periodFrequencyType) {
-        return periodFrequencyType == SavingsPeriodFrequencyType.MONTHS || periodFrequencyType == SavingsPeriodFrequencyType.YEARS;
-    }
-
-    private static Integer convertToMonths(final Integer period, final SavingsPeriodFrequencyType periodFrequencyType) {
-        return periodFrequencyType == SavingsPeriodFrequencyType.YEARS ? period * 12 : period;
     }
 
     private boolean isEqualOrGreaterThanMin(LocalDate depositStartDate, LocalDate depositEndDate) {
