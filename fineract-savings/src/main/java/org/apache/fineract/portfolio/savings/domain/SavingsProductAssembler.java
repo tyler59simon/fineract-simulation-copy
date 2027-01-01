@@ -228,7 +228,10 @@ public class SavingsProductAssembler {
                             throw new ChargeCannotBeAppliedToException("savings.product", errorMessage, charge.getId());
                         }
 
-                        validateChargeCurrency(charge, savingsProductCurrencyCode);
+                        if (!savingsProductCurrencyCode.equals(charge.getCurrencyCode())) {
+                            final String errorMessage = "Charge and Savings Product must have the same currency.";
+                            throw new InvalidCurrencyException("charge", "attach.to.savings.product", errorMessage);
+                        }
                         charges.add(charge);
                     }
                 }
@@ -236,19 +239,6 @@ public class SavingsProductAssembler {
         }
 
         return charges;
-    }
-
-    public void validateChargesCurrency(final Set<Charge> charges, final String savingsProductCurrencyCode) {
-        if (charges != null) {
-            charges.forEach(charge -> validateChargeCurrency(charge, savingsProductCurrencyCode));
-        }
-    }
-
-    private void validateChargeCurrency(final Charge charge, final String savingsProductCurrencyCode) {
-        if (!savingsProductCurrencyCode.equals(charge.getCurrencyCode())) {
-            final String errorMessage = "Charge and Savings Product must have the same currency.";
-            throw new InvalidCurrencyException("charge", "attach.to.savings.product", errorMessage);
-        }
     }
 
     public TaxGroup assembleTaxGroup(final JsonCommand command) {

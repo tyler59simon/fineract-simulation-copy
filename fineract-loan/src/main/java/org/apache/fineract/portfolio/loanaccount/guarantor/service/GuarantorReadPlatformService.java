@@ -26,11 +26,17 @@ public interface GuarantorReadPlatformService {
 
     /**
      * Validates the passed in loanId before retrieving Guarantors for the same
+     *
+     * @param loanId
+     * @return
      */
     List<GuarantorData> retrieveGuarantorsForValidLoan(Long loanId);
 
     /**
      * Methods Returns all Guarantors for a Given loan Id (if the loan Id is valid and Exists)
+     *
+     * @param loanId
+     * @return
      */
     List<GuarantorData> retrieveGuarantorsForLoan(Long loanId);
 

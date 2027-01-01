@@ -137,7 +137,8 @@ public class SmsWritePlatformServiceJpaRepositoryImpl implements SmsWritePlatfor
         }
 
         LOG.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.sms.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.sms.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private static Map<String, Object> updateMessage(final SmsMessage message, final JsonCommand command) {
