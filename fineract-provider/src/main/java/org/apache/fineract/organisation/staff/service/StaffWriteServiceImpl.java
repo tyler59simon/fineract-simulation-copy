@@ -161,6 +161,7 @@ public class StaffWriteServiceImpl implements StaffWriteService {
 
         log.error("Error occurred.", dve);
 
-        return ErrorHandler.getMappable(dve, "error.msg.staff.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        return ErrorHandler.getMappable(dve, "error.msg.staff.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

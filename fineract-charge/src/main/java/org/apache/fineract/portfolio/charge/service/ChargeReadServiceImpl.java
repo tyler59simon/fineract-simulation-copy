@@ -59,8 +59,6 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Reads the charge data.
- *
  * @author vishwas
  *
  */
@@ -235,6 +233,10 @@ public class ChargeReadServiceImpl implements ChargeReadService {
                 this.loanOfficeIdProvider.findOfficeIdByLoanId(loanId));
     }
 
+    /**
+     * @param excludeChargeTimes
+     * @param excludeClause
+     */
     private void processChargeExclusionsForLoans(ChargeTimeType[] excludeChargeTimes, StringBuilder excludeClause) {
         if (excludeChargeTimes != null && excludeChargeTimes.length > 0) {
             StringBuilder sb = new StringBuilder();

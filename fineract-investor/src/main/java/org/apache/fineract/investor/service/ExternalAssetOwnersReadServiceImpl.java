@@ -22,10 +22,8 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.accounting.journalentry.JournalEntryMapper;
-import org.apache.fineract.infrastructure.core.data.OffsetValidator;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
-import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.investor.data.ExternalOwnerJournalEntryData;
 import org.apache.fineract.investor.data.ExternalOwnerTransferJournalEntryData;
 import org.apache.fineract.investor.data.ExternalTransferData;
@@ -140,12 +138,11 @@ public class ExternalAssetOwnersReadServiceImpl implements ExternalAssetOwnersRe
     }
 
     private PageRequest getPageRequest(Integer offset, Integer limit) {
-        OffsetValidator.validate(offset);
         if (offset == null) {
             offset = 0;
         }
         if (limit == null) {
-            limit = SearchParameters.DEFAULT_PAGE_LIMIT;
+            limit = 100;
         }
         return PageRequest.of(offset, limit, Sort.by("id"));
     }

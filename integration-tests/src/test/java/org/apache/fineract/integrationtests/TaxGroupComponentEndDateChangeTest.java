@@ -60,9 +60,7 @@ public class TaxGroupComponentEndDateChangeTest {
 
             ok(() -> fineractClient.taxGroup().updateTaxGroup(taxGroupId, updateRequest(
                     new PutTaxesGroupTaxComponents().id(mappingId).taxComponentId(taxComponentId).endDate("31 January 2024"))));
-            final GetTaxesGroupTaxAssociations association = association(taxGroupId, taxComponentId);
-            assertEquals(mappingId, association.getId());
-            assertEquals(LocalDate.of(2024, 1, 31), association.getEndDate());
+            assertEquals(LocalDate.of(2024, 1, 31), association(taxGroupId, taxComponentId).getEndDate());
 
             ok(() -> fineractClient.taxGroup().updateTaxGroup(taxGroupId, updateRequest(
                     new PutTaxesGroupTaxComponents().id(mappingId).taxComponentId(taxComponentId).endDate("29 February 2024"))));

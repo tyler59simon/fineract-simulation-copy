@@ -214,8 +214,8 @@ public class TemplatesApiResource {
             }
         }
 
-        parametersMap.putAll(result);
         parametersMap.put("BASE_URI", uriInfo.getBaseUri());
+        parametersMap.putAll(result);
 
         return this.templateMergeService.compile(template, parametersMap);
     }
