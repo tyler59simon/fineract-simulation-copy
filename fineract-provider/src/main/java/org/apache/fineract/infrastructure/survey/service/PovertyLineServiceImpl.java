@@ -18,45 +18,37 @@
  */
 package org.apache.fineract.infrastructure.survey.service;
 
-import com.querydsl.core.Tuple;
-import com.querydsl.sql.SQLQueryFactory;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.fineract.infrastructure.survey.data.LikeliHoodPovertyLineData;
 import org.apache.fineract.infrastructure.survey.data.PovertyLineData;
 import org.apache.fineract.infrastructure.survey.data.PpiPovertyLineData;
-import org.apache.fineract.query.QPpiLikelihoods;
-import org.apache.fineract.query.QPpiLikelihoodsPpi;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.rowset.SqlRowSet;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PovertyLineServiceImpl implements PovertyLineService {
 
     private final JdbcTemplate jdbcTemplate;
-    private final SQLQueryFactory sqlQueryFactory;
 
     @Autowired
-    PovertyLineServiceImpl(final JdbcTemplate jdbcTemplate, final SQLQueryFactory sqlQueryFactory) {
+    PovertyLineServiceImpl(final JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
-        this.sqlQueryFactory = sqlQueryFactory;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public PpiPovertyLineData retrieveAll(final String ppiName) {
 
         final SqlRowSet povertyLines = this.getPovertyLines(ppiName);
 
-        final List<LikeliHoodPovertyLineData> likelihoods = this.getLikelihoods();
+        final SqlRowSet likelihoods = this.getLikelihoods();
 
         List<LikeliHoodPovertyLineData> listOfLikeliHoodPovertyLineData = new ArrayList<>();
 
-        for (final LikeliHoodPovertyLineData likelihood : likelihoods) {
-            final String codeName = likelihood.getLikeliHoodCode();
+        while (likelihoods.next()) {
+            final String codeName = likelihoods.getString("code");
 
             List<PovertyLineData> povertyLineDatas = new ArrayList<>();
 
@@ -77,7 +69,11 @@ public class PovertyLineServiceImpl implements PovertyLineService {
             // create the likelihood object with the list of povertyLine object
             // belonging to it
 
-            listOfLikeliHoodPovertyLineData.add(likelihood.setPovertyLineData(povertyLineDatas));
+            LikeliHoodPovertyLineData likeliHoodPovertyLineData = new LikeliHoodPovertyLineData().setResourceId(likelihoods.getLong("id"))
+                    .setPovertyLineData(povertyLineDatas).setLikeliHoodName(likelihoods.getString("name"))
+                    .setLikeliHoodCode(likelihoods.getString("code")).setEnabled(likelihoods.getLong("enabled"));
+
+            listOfLikeliHoodPovertyLineData.add(likeliHoodPovertyLineData);
 
         }
 
@@ -112,17 +108,10 @@ public class PovertyLineServiceImpl implements PovertyLineService {
 
     }
 
-    List<LikeliHoodPovertyLineData> getLikelihoods() {
-        final QPpiLikelihoods likelihood = new QPpiLikelihoods("lkh");
-        final QPpiLikelihoodsPpi ppi = new QPpiLikelihoodsPpi("lkp");
-        final List<Tuple> rows = this.sqlQueryFactory.select(ppi.id, likelihood.code, likelihood.name, ppi.enabled).from(likelihood)
-                .innerJoin(ppi).on(ppi.likelihoodId.eq(likelihood.id)).fetch();
-        return rows.stream().map(row -> {
-            final Long id = row.get(ppi.id);
-            final Integer enabled = row.get(ppi.enabled);
-            return new LikeliHoodPovertyLineData().setResourceId(id == null ? 0L : id).setLikeliHoodCode(row.get(likelihood.code))
-                    .setLikeliHoodName(row.get(likelihood.name)).setEnabled(enabled == null ? 0L : enabled.longValue());
-        }).toList();
+    private SqlRowSet getLikelihoods() {
+        String sql = "SELECT lkp.id, lkh.code , lkh.name, lkp.enabled " + " FROM ppi_likelihoods lkh "
+                + " JOIN ppi_likelihoods_ppi lkp on lkp.likelihood_id = lkh.id ";
+        return this.jdbcTemplate.queryForRowSet(sql);
     }
 
     private SqlRowSet getPovertyLines(final String ppiName) {

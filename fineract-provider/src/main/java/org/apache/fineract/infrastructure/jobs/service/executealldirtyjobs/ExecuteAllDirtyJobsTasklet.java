@@ -19,7 +19,6 @@
 package org.apache.fineract.infrastructure.jobs.service.executealldirtyjobs;
 
 import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.jobs.domain.ScheduledJobDetail;
@@ -44,11 +43,8 @@ public class ExecuteAllDirtyJobsTasklet implements Tasklet {
         List<ScheduledJobDetail> jobDetails = scheduledJobDetailsRepository.findAllMismatchedJobs(true);
 
         for (ScheduledJobDetail scheduledJobDetail : jobDetails) {
-            if (scheduledJobDetail.isCurrentlyRunning()) {
-                continue;
-            }
             if (scheduledJobDetail.getNodeId().toString().equals(fineractProperties.getNodeId())) {
-                jobRegisterService.executeJobWithParameters(scheduledJobDetail.getId(), Set.of());
+                jobRegisterService.executeJobWithParameters(scheduledJobDetail.getId(), null);
             }
         }
         return RepeatStatus.FINISHED;

@@ -56,8 +56,6 @@ public abstract class TestContextKey {
     public static final String LOAN_REFUND_RESPONSE = "loanRefundResponse";
     public static final String ERROR_RESPONSE = "errorResponse";
     public static final String LOAN_REAGING_RESPONSE = "loanReAgingResponse";
-    public static final String LOAN_SCHEDULE_DUE_DATES = "loanScheduleDueDates";
-    public static final String LOAN_RECALCULATION_SNAPSHOT = "loanRecalculationSnapshot";
     public static final String LOAN_REAGING_UNDO_RESPONSE = "loanReAgingUndoResponse";
     public static final String LOAN_REAGING_PREVIEW_RESPONSE = "loanReAgingPreviewResponse";
     public static final String LOAN_REAMORTIZATION_RESPONSE = "loanReAmortizationResponse";
@@ -88,20 +86,10 @@ public abstract class TestContextKey {
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP1_INTEREST_DECLINING_BALANCE_DAILY_RECALCULATION_COMPOUNDING_NONE_ACCRUAL_ACTIVITY = "loanProductCreateResponseLP1InterestDecliningBalanceRecalculationCompoundingNoneAccrualActivity";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION = "loanProductCreateResponseLP2DownPaymentAutoAdvancedPaymentAllocation";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_NO_MULTIPLES_OF = "loanProductCreateResponseLP2DownPaymentAutoAdvPmtAllocNoMultiplesOf";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES = "loanProductCreateResponseLP2DownPaymentAutoAdvPmtAllocExpectedTranches";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_EXPECTED_TRANCHES_FEE_REFUND = "loanProductCreateResponseLP2DownPaymentAutoAdvPmtAllocExpectedTranchesFeeRefund";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PMT_ALLOC_FEE_REFUND_ALLOCATION_RULE = "loanProductCreateResponseLP2DownPaymentAutoAdvPmtAllocFeeRefundAllocationRule";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_ACCELERATE_MATURITY_FEE_REFUND = "loanProductCreateResponseLP2DownPaymentAutoAdvPymntInterestRecalculationAccelerateMaturityFeeRefund";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_CUSTOM_PAYMENT_ALLOCATION = "loanProductCreateResponseLP2DownPaymentAutoAdvancedCustomPaymentAllocation";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_ADV_PYMNT_INTEREST_DAILY_RECALC_EMI_360_30_MULTIDISB_CAPITALIZED_INCOME_ADJ_CUSTOM_ALLOC = "loanProductCreateResponseLP2AdvancedPaymentInterestDailyEmi36030InterestRecalculationDailyMultidisbursalCapitalizedIncomeAdjCustomAlloc";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_REPAYMENT_ALLOCATION_PAYMENT_START_SUBMITTED = "loanProductCreateResponseLP2DownPaymentAutoAdvancedPaymentAllocationPaymentStartSubmitted";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_ADVANCED_PAYMENT_ALLOCATION = "loanProductCreateResponseLP2DownPaymentAdvancedPaymentAllocation";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND = "loanProductCreateResponseLP2DownPaymentAutoAdvancedPaymentAllocationFeeRefund";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND = "loanProductCreateResponseLP2DownPaymentAdvancedPaymentAllocationFeeRefund";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_MIR = "loanProductCreateResponseLP2DownPaymentAutoAdvancedPaymentAllocationFeeRefundMir";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADVANCED_PAYMENT_ALLOCATION_FEE_REFUND_PAYOUT = "loanProductCreateResponseLP2DownPaymentAutoAdvancedPaymentAllocationFeeRefundPayout";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND = "loanProductCreateResponseLP2DownPaymentAutoAdvPymntInterestRecalculationInterestRefundFeeRefund";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_AUTO_ADV_PYMNT_INTEREST_RECALCULATION_INTEREST_REFUND_FEE_REFUND_CASH_ACCOUNTING = "loanProductCreateResponseLP2DownPaymentAutoAdvPymntInterestRecalculationInterestRefundFeeRefundCashAccounting";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT = "loanProductCreateResponseLP2DownPayment";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_INTEREST = "loanProductCreateResponseLP2DownPaymentInterest";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_DOWNPAYMENT_INTEREST_AUTO = "loanProductCreateResponseLP2DownPaymentInterestAuto";
@@ -271,16 +259,9 @@ public abstract class TestContextKey {
     public static final String USD_SAVINGS_ACCOUNT_DEPOSIT_RESPONSE = "usdSavingsAccountDepositResponse";
     public static final String EUR_SAVINGS_ACCOUNT_WITHDRAW_RESPONSE = "eurSavingsAccountWithdrawResponse";
     public static final String USD_SAVINGS_ACCOUNT_WITHDRAW_RESPONSE = "usdSavingsAccountWithdrawResponse";
-    public static final String FIXED_DEPOSIT_PRODUCT_CREATE_RESPONSE = "fixedDepositProductCreateResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_CREATE_RESPONSE = "fixedDepositAccountCreateResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_APPROVE_RESPONSE = "fixedDepositAccountApproveResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_ACTIVATE_RESPONSE = "fixedDepositAccountActivateResponse";
-    public static final String FIXED_DEPOSIT_ACCOUNT_TRANSACTION_ID = "fixedDepositAccountTransactionId";
     public static final String LOAN_FRAUD_MODIFY_RESPONSE = "loanFraudModifyResponse";
     public static final String DEFAULT_SAVINGS_PRODUCT_CREATE_RESPONSE_EUR = "defaultSavingsProductCreateResponseEur";
     public static final String DEFAULT_SAVINGS_PRODUCT_CREATE_RESPONSE_USD = "defaultSavingsProductCreateResponseUsd";
-    public static final String SHARE_PRODUCT_ID = "shareProductId";
-    public static final String SHARE_DIVIDEND_ID = "shareDividendId";
     public static final String TRANSACTION_IDEMPOTENCY_KEY = "transactionIdempotencyKey";
     public static final String LOAN_CHARGE_OFF_RESPONSE = "loanChargeOffResponse";
     public static final String LOAN_CHARGE_OFF_UNDO_RESPONSE = "loanChargeOffUndoResponse";
@@ -302,7 +283,6 @@ public abstract class TestContextKey {
     public static final String EXTERNAL_ASSET_OWNER_LOAN_PRODUCT_ATTRIBUTE_TEMPLATE = "externalAssetOwnerLoanProductAttributeTemplate";
     public static final String EXTERNAL_ASSET_OWNER_LOAN_PRODUCT_ATTRIBUTE_LAST_RESPONSE = "externalAssetOwnerLoanProductAttributeLastResponse";
     public static final String EXTERNAL_ASSET_OWNER_LOAN_PRODUCT_ATTRIBUTE_LOAN_PRODUCT_ID = "externalAssetOwnerLoanProductAttributeLoanProductId";
-    public static final String EXTERNAL_ASSET_OWNER_LOAN_ATTRIBUTES_COPIED_FROM_TRANSFER_ID = "externalAssetOwnerLoanAttributesCopiedFromTransferId";
     public static final String TRANSACTION_EVENT = "transactionEvent";
     public static final String LOAN_WRITE_OFF_RESPONSE = "loanWriteOffResponse";
     public static final String LOAN_DELINQUENCY_ACTION_RESPONSE = "loanDelinquencyActionResponse";
@@ -371,7 +351,6 @@ public abstract class TestContextKey {
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_END_DUE_DATE_ROLL_INT_RECALC = "loanProductCreateResponseLP2MonthlyEndDueDateRollIntRecalc";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_36030_END_DUE_DATE_CLAMP = "loanProductCreateResponseLP2Monthly36030EndDueDateClamp";
     public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP2_MONTHLY_36030_END_DUE_DATE_ROLL = "loanProductCreateResponseLP2Monthly36030EndDueDateRoll";
-    public static final String DEFAULT_LOAN_PRODUCT_CREATE_RESPONSE_LP1_INTEREST_DECLINING_BALANCE_DAILY_360_30_MULTIDISB = "loanProductCreateResponseLP1InterestDecliningBalanceDaily36030MultiDisbursement";
     public static final String DEFAULT_WORKING_CAPITAL_LOAN_PRODUCT_CREATE_RESPONSE_WCLP = "workingCapitalLoanProductCreateResponseWCLP";
     public static final String DEFAULT_WORKING_CAPITAL_LOAN_PRODUCT_CREATE_RESPONSE_WCLP_DISCOUNT = "workingCapitalLoanProductCreateResponseWCLPDiscount";
     public static final String DEFAULT_WORKING_CAPITAL_LOAN_PRODUCT_CREATE_RESPONSE_WCLP_DISALLOW_OVERRIDES = "workingCapitalLoanProductCreateResponseWCLPDisallowOverrides";
@@ -448,14 +427,4 @@ public abstract class TestContextKey {
     public static final String WORKING_CAPITAL_LOAN_GET_TRANSACTIONS_RESPONSE = "workingCapitalLoanGetTransactionsResponse";
     public static final String WORKING_CAPITAL_LOAN_ADJUST_BY_DELTA_TRANSACTION_RESPONSE = "workingCapitalLoanAdjustByDeltaTransactionResponse";
     public static final String WORKING_CAPITAL_LOAN_OUTCOME_PREFIX = "workingCapitalLoanOutcome_";
-    public static final String CLIENT_IDEMPOTENT_REQUEST = "clientIdempotentRequest";
-    public static final String CLIENT_IDEMPOTENT_REQUEST_SECOND = "clientIdempotentRequestSecond";
-    public static final String CLIENT_IDEMPOTENT_KEY = "clientIdempotentKey";
-    public static final String CLIENT_IDEMPOTENT_KEY_SECOND = "clientIdempotentKeySecond";
-    public static final String CLIENT_IDEMPOTENT_LAST_ATTEMPT = "clientIdempotentLastAttempt";
-    public static final String CLIENT_IDEMPOTENT_LAST_REQUEST_IS_SECOND = "clientIdempotentLastRequestIsSecond";
-    public static final String CLIENT_IDEMPOTENT_FIRST_FAILURE_BODY = "clientIdempotentFirstFailureBody";
-    public static final String CLIENT_IDEMPOTENT_FIRST_SUCCESS_CLIENT_ID = "clientIdempotentFirstSuccessClientId";
-    public static final String CLIENT_IDEMPOTENT_SECOND_SUCCESS_CLIENT_ID = "clientIdempotentSecondSuccessClientId";
-    public static final String CLIENT_IDEMPOTENT_CONCURRENT_ATTEMPTS = "clientIdempotentConcurrentAttempts";
 }

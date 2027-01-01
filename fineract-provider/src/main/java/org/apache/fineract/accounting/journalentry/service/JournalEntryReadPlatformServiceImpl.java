@@ -20,27 +20,13 @@ package org.apache.fineract.accounting.journalentry.service;
 
 import static java.util.Objects.requireNonNull;
 
-import com.google.common.base.Splitter;
-import com.querydsl.core.BooleanBuilder;
-import com.querydsl.core.Tuple;
-import com.querydsl.core.types.Expression;
-import com.querydsl.core.types.OrderSpecifier;
-import com.querydsl.core.types.dsl.ComparableExpressionBase;
-import com.querydsl.core.types.dsl.Wildcard;
-import com.querydsl.sql.SQLBindings;
-import com.querydsl.sql.SQLExpressions;
-import com.querydsl.sql.SQLQuery;
-import com.querydsl.sql.SQLQueryFactory;
 import java.math.BigDecimal;
-import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -52,7 +38,6 @@ import org.apache.fineract.accounting.glaccount.domain.GLAccountType;
 import org.apache.fineract.accounting.glaccount.service.GLAccountReadPlatformService;
 import org.apache.fineract.accounting.journalentry.data.JournalEntryAssociationParametersData;
 import org.apache.fineract.accounting.journalentry.data.JournalEntryData;
-import org.apache.fineract.accounting.journalentry.data.JournalEntrySource;
 import org.apache.fineract.accounting.journalentry.data.OfficeOpeningBalancesData;
 import org.apache.fineract.accounting.journalentry.data.TransactionDetailData;
 import org.apache.fineract.accounting.journalentry.data.TransactionTypeEnumData;
@@ -64,7 +49,8 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.Page;
 import org.apache.fineract.infrastructure.core.service.PaginationHelper;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
-import org.apache.fineract.infrastructure.security.exception.InputValidationException;
+import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
+import org.apache.fineract.infrastructure.security.utils.ColumnValidator;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.organisation.office.data.OfficeData;
 import org.apache.fineract.organisation.office.service.OfficeReadPlatformService;
@@ -76,24 +62,11 @@ import org.apache.fineract.portfolio.paymentdetail.data.PaymentDetailData;
 import org.apache.fineract.portfolio.paymenttype.data.PaymentTypeData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionEnumData;
 import org.apache.fineract.portfolio.savings.service.SavingsEnumerations;
-import org.apache.fineract.query.QAccGlAccount;
-import org.apache.fineract.query.QAccGlJournalEntry;
-import org.apache.fineract.query.QMAppuser;
-import org.apache.fineract.query.QMCurrency;
-import org.apache.fineract.query.QMExternalAssetOwner;
-import org.apache.fineract.query.QMExternalAssetOwnerJournalEntryMapping;
-import org.apache.fineract.query.QMLoanTransaction;
-import org.apache.fineract.query.QMNote;
-import org.apache.fineract.query.QMOffice;
-import org.apache.fineract.query.QMPaymentDetail;
-import org.apache.fineract.query.QMPaymentType;
-import org.apache.fineract.query.QMSavingsAccountTransaction;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 @RequiredArgsConstructor
@@ -101,109 +74,14 @@ import org.springframework.util.CollectionUtils;
 @ConditionalOnMissingBean(value = JournalEntryReadPlatformService.class, ignored = JournalEntryReadPlatformServiceImpl.class)
 public class JournalEntryReadPlatformServiceImpl implements JournalEntryReadPlatformService {
 
-    private static final QAccGlJournalEntry JOURNAL_ENTRY = new QAccGlJournalEntry("journalEntry");
-    private static final QAccGlAccount GL_ACCOUNT = new QAccGlAccount("glAccount");
-    private static final QMOffice OFFICE = new QMOffice("office");
-    private static final QMAppuser CREATING_USER = new QMAppuser("creatingUser");
-    private static final QMCurrency CURRENCY = new QMCurrency("currency");
-    private static final QMExternalAssetOwnerJournalEntryMapping OWNER_MAPPING = new QMExternalAssetOwnerJournalEntryMapping(
-            "ownerMapping");
-    private static final QMExternalAssetOwner ASSET_OWNER = new QMExternalAssetOwner("assetOwner");
-    private static final QMLoanTransaction LOAN_TRANSACTION = new QMLoanTransaction("loanTransaction");
-    private static final QMSavingsAccountTransaction SAVINGS_TRANSACTION = new QMSavingsAccountTransaction("savingsTransaction");
-    private static final QMPaymentDetail PAYMENT_DETAIL = new QMPaymentDetail("paymentDetail");
-    private static final QMPaymentType PAYMENT_TYPE = new QMPaymentType("paymentType");
-    private static final QMNote NOTE = new QMNote("note");
-
-    private static final Map<String, ComparableExpressionBase<?>> ORDER_BY_EXPRESSIONS = Map.ofEntries(Map.entry("id", JOURNAL_ENTRY.id),
-            Map.entry("journalentry.id", JOURNAL_ENTRY.id), Map.entry("classification", GL_ACCOUNT.classificationEnum),
-            Map.entry("classification_enum", GL_ACCOUNT.classificationEnum),
-            Map.entry("glaccount.classification_enum", GL_ACCOUNT.classificationEnum), Map.entry("glaccountname", GL_ACCOUNT.name),
-            Map.entry("glaccount.name", GL_ACCOUNT.name), Map.entry("glaccountcode", GL_ACCOUNT.glCode),
-            Map.entry("gl_code", GL_ACCOUNT.glCode), Map.entry("glaccount.gl_code", GL_ACCOUNT.glCode),
-            Map.entry("glaccountid", GL_ACCOUNT.id), Map.entry("glaccount.id", GL_ACCOUNT.id),
-            Map.entry("account_id", JOURNAL_ENTRY.accountId), Map.entry("journalentry.account_id", JOURNAL_ENTRY.accountId),
-            Map.entry("officeid", JOURNAL_ENTRY.officeId), Map.entry("office_id", JOURNAL_ENTRY.officeId),
-            Map.entry("journalentry.office_id", JOURNAL_ENTRY.officeId), Map.entry("officename", OFFICE.name),
-            Map.entry("office.name", OFFICE.name), Map.entry("referencenumber", JOURNAL_ENTRY.refNum),
-            Map.entry("ref_num", JOURNAL_ENTRY.refNum), Map.entry("journalentry.ref_num", JOURNAL_ENTRY.refNum),
-            Map.entry("manualentry", JOURNAL_ENTRY.manualEntry), Map.entry("manual_entry", JOURNAL_ENTRY.manualEntry),
-            Map.entry("journalentry.manual_entry", JOURNAL_ENTRY.manualEntry), Map.entry("transactiondate", JOURNAL_ENTRY.entryDate),
-            Map.entry("entry_date", JOURNAL_ENTRY.entryDate), Map.entry("journalentry.entry_date", JOURNAL_ENTRY.entryDate),
-            Map.entry("entrytype", JOURNAL_ENTRY.typeEnum), Map.entry("type_enum", JOURNAL_ENTRY.typeEnum),
-            Map.entry("journalentry.type_enum", JOURNAL_ENTRY.typeEnum), Map.entry("amount", JOURNAL_ENTRY.amount),
-            Map.entry("journalentry.amount", JOURNAL_ENTRY.amount), Map.entry("transactionid", JOURNAL_ENTRY.transactionId),
-            Map.entry("transaction_id", JOURNAL_ENTRY.transactionId), Map.entry("journalentry.transaction_id", JOURNAL_ENTRY.transactionId),
-            Map.entry("entitytype", JOURNAL_ENTRY.entityTypeEnum), Map.entry("entity_type_enum", JOURNAL_ENTRY.entityTypeEnum),
-            Map.entry("journalentry.entity_type_enum", JOURNAL_ENTRY.entityTypeEnum), Map.entry("entityid", JOURNAL_ENTRY.entityId),
-            Map.entry("entity_id", JOURNAL_ENTRY.entityId), Map.entry("journalentry.entity_id", JOURNAL_ENTRY.entityId),
-            Map.entry("createdbyuserid", CREATING_USER.id), Map.entry("creatinguser.id", CREATING_USER.id),
-            Map.entry("created_by", JOURNAL_ENTRY.createdBy), Map.entry("journalentry.created_by", JOURNAL_ENTRY.createdBy),
-            Map.entry("createdbyusername", CREATING_USER.username), Map.entry("username", CREATING_USER.username),
-            Map.entry("creatinguser.username", CREATING_USER.username), Map.entry("comments", JOURNAL_ENTRY.description),
-            Map.entry("description", JOURNAL_ENTRY.description), Map.entry("journalentry.description", JOURNAL_ENTRY.description),
-            Map.entry("submittedondate", JOURNAL_ENTRY.submittedOnDate), Map.entry("submitted_on_date", JOURNAL_ENTRY.submittedOnDate),
-            Map.entry("journalentry.submitted_on_date", JOURNAL_ENTRY.submittedOnDate),
-            Map.entry("createddate", JOURNAL_ENTRY.createdOnUtc), Map.entry("created_on_utc", JOURNAL_ENTRY.createdOnUtc),
-            Map.entry("journalentry.created_on_utc", JOURNAL_ENTRY.createdOnUtc), Map.entry("reversed", JOURNAL_ENTRY.reversed),
-            Map.entry("journalentry.reversed", JOURNAL_ENTRY.reversed), Map.entry("currencycode", JOURNAL_ENTRY.currencyCode),
-            Map.entry("currency_code", JOURNAL_ENTRY.currencyCode), Map.entry("journalentry.currency_code", JOURNAL_ENTRY.currencyCode),
-            Map.entry("currencyname", CURRENCY.name), Map.entry("currency.name", CURRENCY.name), Map.entry("curr.name", CURRENCY.name),
-            Map.entry("currencynamecode", CURRENCY.internationalizedNameCode),
-            Map.entry("internationalized_name_code", CURRENCY.internationalizedNameCode),
-            Map.entry("currency.internationalized_name_code", CURRENCY.internationalizedNameCode),
-            Map.entry("curr.internationalized_name_code", CURRENCY.internationalizedNameCode),
-            Map.entry("currencydisplaysymbol", CURRENCY.displaySymbol), Map.entry("display_symbol", CURRENCY.displaySymbol),
-            Map.entry("currency.display_symbol", CURRENCY.displaySymbol), Map.entry("curr.display_symbol", CURRENCY.displaySymbol),
-            Map.entry("currencydigits", CURRENCY.decimalPlaces), Map.entry("decimal_places", CURRENCY.decimalPlaces),
-            Map.entry("currency.decimal_places", CURRENCY.decimalPlaces), Map.entry("curr.decimal_places", CURRENCY.decimalPlaces),
-            Map.entry("inmultiplesof", CURRENCY.currencyMultiplesof), Map.entry("currency_multiplesof", CURRENCY.currencyMultiplesof),
-            Map.entry("currency.currency_multiplesof", CURRENCY.currencyMultiplesof),
-            Map.entry("curr.currency_multiplesof", CURRENCY.currencyMultiplesof), Map.entry("externalassetowner", ASSET_OWNER.externalId),
-            Map.entry("external_id", ASSET_OWNER.externalId), Map.entry("assetowner.external_id", ASSET_OWNER.externalId),
-            Map.entry("eao.external_id", ASSET_OWNER.externalId),
-            Map.entry("runningbalancecomputed", JOURNAL_ENTRY.isRunningBalanceCalculated),
-            Map.entry("is_running_balance_calculated", JOURNAL_ENTRY.isRunningBalanceCalculated),
-            Map.entry("journalentry.is_running_balance_calculated", JOURNAL_ENTRY.isRunningBalanceCalculated),
-            Map.entry("officerunningbalance", JOURNAL_ENTRY.officeRunningBalance),
-            Map.entry("office_running_balance", JOURNAL_ENTRY.officeRunningBalance),
-            Map.entry("journalentry.office_running_balance", JOURNAL_ENTRY.officeRunningBalance),
-            Map.entry("organizationrunningbalance", JOURNAL_ENTRY.organizationRunningBalance),
-            Map.entry("organization_running_balance", JOURNAL_ENTRY.organizationRunningBalance),
-            Map.entry("journalentry.organization_running_balance", JOURNAL_ENTRY.organizationRunningBalance));
-
-    private static final Map<String, ComparableExpressionBase<?>> TRANSACTION_DETAILS_ORDER_BY_EXPRESSIONS = Map.ofEntries(
-            Map.entry("receiptnumber", PAYMENT_DETAIL.receiptNumber), Map.entry("receipt_number", PAYMENT_DETAIL.receiptNumber),
-            Map.entry("paymentdetail.receipt_number", PAYMENT_DETAIL.receiptNumber),
-            Map.entry("pd.receipt_number", PAYMENT_DETAIL.receiptNumber), Map.entry("checknumber", PAYMENT_DETAIL.checkNumber),
-            Map.entry("check_number", PAYMENT_DETAIL.checkNumber), Map.entry("paymentdetail.check_number", PAYMENT_DETAIL.checkNumber),
-            Map.entry("pd.check_number", PAYMENT_DETAIL.checkNumber), Map.entry("accountnumber", PAYMENT_DETAIL.accountNumber),
-            Map.entry("account_number", PAYMENT_DETAIL.accountNumber),
-            Map.entry("paymentdetail.account_number", PAYMENT_DETAIL.accountNumber),
-            Map.entry("pd.account_number", PAYMENT_DETAIL.accountNumber), Map.entry("paymenttypename", PAYMENT_TYPE.value),
-            Map.entry("paymenttype.value", PAYMENT_TYPE.value), Map.entry("pt.value", PAYMENT_TYPE.value),
-            Map.entry("paymenttypeid", PAYMENT_DETAIL.paymentTypeId), Map.entry("payment_type_id", PAYMENT_DETAIL.paymentTypeId),
-            Map.entry("paymentdetail.payment_type_id", PAYMENT_DETAIL.paymentTypeId),
-            Map.entry("pd.payment_type_id", PAYMENT_DETAIL.paymentTypeId), Map.entry("banknumber", PAYMENT_DETAIL.bankNumber),
-            Map.entry("bank_number", PAYMENT_DETAIL.bankNumber), Map.entry("paymentdetail.bank_number", PAYMENT_DETAIL.bankNumber),
-            Map.entry("pd.bank_number", PAYMENT_DETAIL.bankNumber), Map.entry("routingcode", PAYMENT_DETAIL.routingCode),
-            Map.entry("routing_code", PAYMENT_DETAIL.routingCode), Map.entry("paymentdetail.routing_code", PAYMENT_DETAIL.routingCode),
-            Map.entry("pd.routing_code", PAYMENT_DETAIL.routingCode), Map.entry("noteid", NOTE.id), Map.entry("note.id", NOTE.id),
-            Map.entry("transactionnote", NOTE.note), Map.entry("note.note", NOTE.note),
-            Map.entry("loantransactiontype", LOAN_TRANSACTION.transactionTypeEnum),
-            Map.entry("loantransaction.transaction_type_enum", LOAN_TRANSACTION.transactionTypeEnum),
-            Map.entry("lt.transaction_type_enum", LOAN_TRANSACTION.transactionTypeEnum),
-            Map.entry("savingstransactiontype", SAVINGS_TRANSACTION.transactionTypeEnum),
-            Map.entry("savingstransaction.transaction_type_enum", SAVINGS_TRANSACTION.transactionTypeEnum),
-            Map.entry("st.transaction_type_enum", SAVINGS_TRANSACTION.transactionTypeEnum));
-
     private final JdbcTemplate jdbcTemplate;
     private final GLAccountReadPlatformService glAccountReadPlatformService;
     private final OfficeReadPlatformService officeReadPlatformService;
+    private final ColumnValidator columnValidator;
     private final FinancialActivityAccountRepositoryWrapper financialActivityAccountRepositoryWrapper;
 
     private final PaginationHelper paginationHelper;
-    private final SQLQueryFactory sqlQueryFactory;
+    private final DatabaseSpecificSQLGenerator sqlGenerator;
 
     protected static class GLJournalEntryMapper implements RowMapper<JournalEntryData> {
 
@@ -212,6 +90,50 @@ public class JournalEntryReadPlatformServiceImpl implements JournalEntryReadPlat
         protected GLJournalEntryMapper(final JournalEntryAssociationParametersData associationParametersData) {
             this.associationParametersData = Objects.requireNonNullElseGet(associationParametersData,
                     JournalEntryAssociationParametersData::new);
+        }
+
+        public String schema() {
+            StringBuilder sb = new StringBuilder();
+            sb.append(" journalEntry.id as id, glAccount.classification_enum as classification ,").append("journalEntry.transaction_id,")
+                    .append(" glAccount.name as glAccountName, glAccount.gl_code as glAccountCode,glAccount.id as glAccountId, ")
+                    .append(" journalEntry.office_id as officeId, office.name as officeName, journalEntry.ref_num as referenceNumber, ")
+                    .append(" journalEntry.manual_entry as manualEntry,journalEntry.entry_date as transactionDate, ")
+                    .append(" journalEntry.type_enum as entryType,journalEntry.amount as amount, journalEntry.transaction_id as transactionId,")
+                    .append(" journalEntry.entity_type_enum as entityType, journalEntry.entity_id as entityId, creatingUser.id as createdByUserId, ")
+                    .append(" creatingUser.username as createdByUserName, journalEntry.description as comments, ")
+                    .append(" journalEntry.submitted_on_date as submittedOnDate, journalEntry.reversed as reversed, ")
+                    .append(" journalEntry.currency_code as currencyCode, curr.name as currencyName, curr.internationalized_name_code as currencyNameCode, ")
+                    .append(" curr.display_symbol as currencyDisplaySymbol, curr.decimal_places as currencyDigits, curr.currency_multiplesof as inMultiplesOf, ")
+                    .append(" eao.external_id as externalAssetOwner ");
+            if (associationParametersData.isRunningBalanceRequired()) {
+                sb.append(" ,journalEntry.is_running_balance_calculated as runningBalanceComputed, ")
+                        .append(" journalEntry.office_running_balance as officeRunningBalance, ")
+                        .append(" journalEntry.organization_running_balance as organizationRunningBalance ");
+            }
+            if (associationParametersData.isTransactionDetailsRequired()) {
+                sb.append(" ,pd.receipt_number as receiptNumber, ").append(" pd.check_number as checkNumber, ")
+                        .append(" pd.account_number as accountNumber, ").append(" pt.value as paymentTypeName, ")
+                        .append(" pd.payment_type_id as paymentTypeId,").append(" pd.bank_number as bankNumber, ")
+                        .append(" pd.routing_code as routingCode, ").append(" note.id as noteId, ")
+                        .append(" note.note as transactionNote, ").append(" lt.transaction_type_enum as loanTransactionType, ")
+                        .append(" st.transaction_type_enum as savingsTransactionType ");
+            }
+            sb.append(" from acc_gl_journal_entry as journalEntry ")
+                    .append(" left join acc_gl_account as glAccount on glAccount.id = journalEntry.account_id")
+                    .append(" left join m_office as office on office.id = journalEntry.office_id")
+                    .append(" left join m_appuser as creatingUser on creatingUser.id = journalEntry.created_by ")
+                    .append(" join m_currency curr on curr.code = journalEntry.currency_code ")
+                    .append(" left join m_external_asset_owner_journal_entry_mapping eajem on eajem.journal_entry_id = journalEntry.id ")
+                    .append(" left join m_external_asset_owner eao on eao.id = eajem.owner_id ");
+            if (associationParametersData.isTransactionDetailsRequired()) {
+                sb.append(" left join m_loan_transaction as lt on journalEntry.loan_transaction_id = lt.id ")
+                        .append(" left join m_savings_account_transaction as st on journalEntry.savings_transaction_id = st.id ")
+                        .append(" left join m_payment_detail as pd on lt.payment_detail_id = pd.id or st.payment_detail_id = pd.id or journalEntry.payment_details_id = pd.id")
+                        .append(" left join m_payment_type as pt on pt.id = pd.payment_type_id ")
+                        .append(" left join m_note as note on lt.id = note.loan_transaction_id or st.id = note.savings_account_transaction_id ");
+            }
+            return sb.toString();
+
         }
 
         @Override
@@ -240,7 +162,6 @@ public class JournalEntryReadPlatformServiceImpl implements JournalEntryReadPlat
             final Long entityId = JdbcSupport.getLong(rs, "entityId");
             final Long createdByUserId = rs.getLong("createdByUserId");
             final LocalDate submittedOnDate = JdbcSupport.getLocalDate(rs, "submittedOnDate");
-            final OffsetDateTime createdDate = JdbcSupport.getOffsetDateTime(rs, "createdDate");
             final String createdByUserName = rs.getString("createdByUserName");
             final String comments = rs.getString("comments");
             final Boolean reversed = rs.getBoolean("reversed");
@@ -312,186 +233,157 @@ public class JournalEntryReadPlatformServiceImpl implements JournalEntryReadPlat
             final String externalAssetOwner = rs.getString("externalAssetOwner");
 
             return new JournalEntryData(id, officeId, officeName, glAccountName, glAccountId, glCode, accountType, transactionDate,
-                    entryType, amount, transactionId, manualEntry, entityType, entityId, createdByUserId, submittedOnDate, createdDate,
+                    entryType, amount, transactionId, manualEntry, entityType, entityId, createdByUserId, submittedOnDate,
                     createdByUserName, comments, reversed, referenceNumber, officeRunningBalance, organizationRunningBalance,
                     runningBalanceComputed, transactionDetailData, currency, externalAssetOwner);
         }
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Page<JournalEntryData> retrieveAll(final SearchParameters searchParameters, final Long glAccountId,
-            final Boolean onlyManualEntries, final JournalEntrySource entrySource, final LocalDate fromDate, final LocalDate toDate,
-            final LocalDate submittedOnDateFrom, final LocalDate submittedOnDateTo, final String transactionId, final Integer entityType,
+            final Boolean onlyManualEntries, final LocalDate fromDate, final LocalDate toDate, final LocalDate submittedOnDateFrom,
+            final LocalDate submittedOnDateTo, final String transactionId, final Integer entityType,
             final JournalEntryAssociationParametersData associationParametersData) {
-        final JournalEntryAssociationParametersData associations = Objects.requireNonNullElseGet(associationParametersData,
-                JournalEntryAssociationParametersData::new);
+        GLJournalEntryMapper rm = getGlJournalEntryMapper(associationParametersData);
+        final StringBuilder sqlBuilder = new StringBuilder(200);
+        sqlBuilder.append("select ").append(sqlGenerator.calcFoundRows()).append(" ");
+        sqlBuilder.append(rm.schema());
 
-        final BooleanBuilder where = new BooleanBuilder();
+        final Object[] objectArray = new Object[15];
+        int arrayPos = 0;
+        String whereClose = " where ";
+
         if (StringUtils.isNotBlank(transactionId)) {
-            where.and(JOURNAL_ENTRY.transactionId.eq(transactionId));
+            sqlBuilder.append(whereClose).append(" journalEntry.transaction_id = ?");
+            objectArray[arrayPos] = transactionId;
+            arrayPos = arrayPos + 1;
+
+            whereClose = " and ";
         }
-        if (entityType != null && entityType != 0 && onlyManualEntries == null) {
-            where.and(JOURNAL_ENTRY.entityTypeEnum.eq(entityType));
+
+        if (entityType != null && entityType != 0 && (onlyManualEntries == null)) {
+
+            sqlBuilder.append(whereClose).append(" journalEntry.entity_type_enum = ?");
+
+            objectArray[arrayPos] = entityType;
+            arrayPos = arrayPos + 1;
+
+            whereClose = " and ";
         }
+
         if (searchParameters.hasOfficeId()) {
-            where.and(JOURNAL_ENTRY.officeId.eq(searchParameters.getOfficeId()));
+            sqlBuilder.append(whereClose).append(" journalEntry.office_id = ?");
+            objectArray[arrayPos] = searchParameters.getOfficeId();
+            arrayPos = arrayPos + 1;
+
+            whereClose = " and ";
         }
-        if (searchParameters.hasHierarchy()) {
-            where.and(OFFICE.hierarchy.like(searchParameters.getHierarchy() + "%"));
-        }
+
         if (searchParameters.hasCurrencyCode()) {
-            where.and(JOURNAL_ENTRY.currencyCode.eq(searchParameters.getCurrencyCode()));
+            sqlBuilder.append(whereClose).append(" journalEntry.currency_code = ?");
+            objectArray[arrayPos] = searchParameters.getCurrencyCode();
+            arrayPos = arrayPos + 1;
+
+            whereClose = " and ";
         }
+
         if (glAccountId != null && glAccountId != 0) {
-            where.and(JOURNAL_ENTRY.accountId.eq(glAccountId));
+            sqlBuilder.append(whereClose).append(" journalEntry.account_id = ?");
+            objectArray[arrayPos] = glAccountId;
+            arrayPos = arrayPos + 1;
+
+            whereClose = " and ";
         }
-        if (fromDate != null && toDate != null) {
-            where.and(JOURNAL_ENTRY.entryDate.between(Date.valueOf(fromDate), Date.valueOf(toDate)));
-        } else if (fromDate != null) {
-            where.and(JOURNAL_ENTRY.entryDate.goe(Date.valueOf(fromDate)));
-        } else if (toDate != null) {
-            where.and(JOURNAL_ENTRY.entryDate.loe(Date.valueOf(toDate)));
+
+        if (fromDate != null || toDate != null) {
+            if (fromDate != null && toDate != null) {
+                sqlBuilder.append(whereClose).append(" journalEntry.entry_date between ? and ? ");
+                whereClose = " and ";
+                objectArray[arrayPos] = fromDate;
+                arrayPos = arrayPos + 1;
+                objectArray[arrayPos] = toDate;
+                arrayPos = arrayPos + 1;
+            } else if (fromDate != null) {
+                sqlBuilder.append(whereClose).append(" journalEntry.entry_date >= ? ");
+                whereClose = " and ";
+                objectArray[arrayPos] = fromDate;
+                arrayPos = arrayPos + 1;
+            } else {
+                sqlBuilder.append(whereClose).append(" journalEntry.entry_date <= ? ");
+                whereClose = " and ";
+                objectArray[arrayPos] = toDate;
+                arrayPos = arrayPos + 1;
+            }
         }
-        if (submittedOnDateFrom != null && submittedOnDateTo != null) {
-            where.and(JOURNAL_ENTRY.submittedOnDate.between(Date.valueOf(submittedOnDateFrom), Date.valueOf(submittedOnDateTo)));
-        } else if (submittedOnDateFrom != null) {
-            where.and(JOURNAL_ENTRY.submittedOnDate.goe(Date.valueOf(submittedOnDateFrom)));
-        } else if (submittedOnDateTo != null) {
-            where.and(JOURNAL_ENTRY.submittedOnDate.loe(Date.valueOf(submittedOnDateTo)));
+
+        if (submittedOnDateFrom != null || submittedOnDateTo != null) {
+            if (submittedOnDateFrom != null && submittedOnDateTo != null) {
+                sqlBuilder.append(whereClose).append(" journalEntry.submitted_on_date between ? and ? ");
+                whereClose = " and ";
+                objectArray[arrayPos] = submittedOnDateFrom;
+                arrayPos = arrayPos + 1;
+                objectArray[arrayPos] = submittedOnDateTo;
+                arrayPos = arrayPos + 1;
+            } else if (fromDate != null) {
+                sqlBuilder.append(whereClose).append(" journalEntry.submitted_on_date >= ? ");
+                whereClose = " and ";
+                objectArray[arrayPos] = submittedOnDateFrom;
+                arrayPos = arrayPos + 1;
+            } else {
+                sqlBuilder.append(whereClose).append(" journalEntry.submitted_on_date <= ? ");
+                whereClose = " and ";
+                objectArray[arrayPos] = submittedOnDateTo;
+                arrayPos = arrayPos + 1;
+            }
         }
-        if (Boolean.TRUE.equals(onlyManualEntries)) {
-            where.and(JOURNAL_ENTRY.manualEntry.isTrue());
+
+        if (onlyManualEntries != null) {
+            if (onlyManualEntries) {
+                sqlBuilder.append(whereClose).append(" journalEntry.manual_entry = ?");
+                whereClose = " and ";
+                objectArray[arrayPos] = Boolean.TRUE;
+                arrayPos = arrayPos + 1;
+            }
         }
-        if (entrySource != null) {
-            where.and(JOURNAL_ENTRY.manualEntry.eq(entrySource == JournalEntrySource.MANUAL));
-        }
+
         if (searchParameters.hasLoanId()) {
-            final QMLoanTransaction loanTransactionSub = QMLoanTransaction.mLoanTransaction;
-            where.and(JOURNAL_ENTRY.loanTransactionId.in(SQLExpressions.select(loanTransactionSub.id).from(loanTransactionSub)
-                    .where(loanTransactionSub.loanId.eq(searchParameters.getLoanId()))));
+            sqlBuilder.append(whereClose)
+                    .append(" journalEntry.loan_transaction_id  in (select id from m_loan_transaction where loan_id = ?)");
+            objectArray[arrayPos] = searchParameters.getLoanId();
+            arrayPos = arrayPos + 1;
+
+            whereClose = " and ";
         }
         if (searchParameters.hasSavingsId()) {
-            final QMSavingsAccountTransaction savingsTransactionSub = QMSavingsAccountTransaction.mSavingsAccountTransaction;
-            where.and(JOURNAL_ENTRY.savingsTransactionId.in(SQLExpressions.select(savingsTransactionSub.id).from(savingsTransactionSub)
-                    .where(savingsTransactionSub.savingsAccountId.eq(searchParameters.getSavingsId()))));
+            sqlBuilder.append(whereClose).append(
+                    " journalEntry.savings_transaction_id in (select id from m_savings_account_transaction where savings_account_id = ?)");
+            objectArray[arrayPos] = searchParameters.getSavingsId();
+            arrayPos = arrayPos + 1;
         }
 
-        final List<OrderSpecifier<?>> orderSpecifiers = resolveOrderBy(searchParameters, associations);
-        final SQLQuery<Tuple> query = baseJournalEntryQuery(associations).where(where)
-                .orderBy(orderSpecifiers.toArray(new OrderSpecifier<?>[0]));
+        if (searchParameters.hasOrderBy()) {
+            sqlBuilder.append(" order by ").append(searchParameters.getOrderBy());
+            this.columnValidator.validateSqlInjection(sqlBuilder.toString(), searchParameters.getOrderBy());
+
+            if (searchParameters.hasSortOrder()) {
+                sqlBuilder.append(' ').append(searchParameters.getSortOrder());
+                this.columnValidator.validateSqlInjection(sqlBuilder.toString(), searchParameters.getOrderBy());
+            }
+        } else {
+            sqlBuilder.append(" order by journalEntry.entry_date, journalEntry.id");
+        }
+
         if (searchParameters.hasLimit()) {
-            query.limit(searchParameters.getLimit());
+            sqlBuilder.append(" ");
             if (searchParameters.hasOffset()) {
-                query.offset(searchParameters.getOffset());
+                sqlBuilder.append(sqlGenerator.limit(searchParameters.getLimit(), searchParameters.getOffset()));
+            } else {
+                sqlBuilder.append(sqlGenerator.limit(searchParameters.getLimit()));
             }
         }
 
-        final GLJournalEntryMapper rm = getGlJournalEntryMapper(associations);
-        final SQLBindings dataBindings = query.getSQL();
-        final List<JournalEntryData> items = this.jdbcTemplate.query(dataBindings.getSQL(), rm,
-                dataBindings.getNullFriendlyBindings().toArray());
-
-        final SQLBindings countBindings = applyBaseJoins(this.sqlQueryFactory.select(Wildcard.count),
-                associations.isTransactionDetailsRequired()).where(where).getSQL();
-        final Long total = this.jdbcTemplate.queryForObject(countBindings.getSQL(), Long.class,
-                countBindings.getNullFriendlyBindings().toArray());
-        return new Page<>(items, total == null ? 0 : Math.toIntExact(total));
-    }
-
-    private List<OrderSpecifier<?>> resolveOrderBy(final SearchParameters searchParameters,
-            final JournalEntryAssociationParametersData associations) {
-        if (!searchParameters.hasOrderBy()) {
-            return List.of(JOURNAL_ENTRY.entryDate.asc(), JOURNAL_ENTRY.id.asc());
-        }
-        final String orderBy = searchParameters.getOrderBy();
-        final boolean descending = searchParameters.hasSortOrder() && "DESC".equalsIgnoreCase(searchParameters.getSortOrder());
-        final List<String> parts = Splitter.on(',').trimResults().splitToList(orderBy);
-        final List<OrderSpecifier<?>> specifiers = new ArrayList<>(parts.size());
-        for (int i = 0; i < parts.size(); i++) {
-            final String key = parts.get(i).toLowerCase(Locale.ROOT);
-            ComparableExpressionBase<?> expression = ORDER_BY_EXPRESSIONS.get(key);
-            if (expression == null && associations.isTransactionDetailsRequired()) {
-                expression = TRANSACTION_DETAILS_ORDER_BY_EXPRESSIONS.get(key);
-            }
-            if (expression == null) {
-                throw new InputValidationException("orderBy column '" + parts.get(i) + "' is not supported");
-            }
-            final boolean useDesc = descending && i == parts.size() - 1;
-            specifiers.add(useDesc ? expression.desc() : expression.asc());
-        }
-        return specifiers;
-    }
-
-    private SQLQuery<Tuple> baseJournalEntryQuery(final JournalEntryAssociationParametersData associations) {
-        final List<Expression<?>> columns = new ArrayList<>();
-        columns.add(JOURNAL_ENTRY.id.as("id"));
-        columns.add(GL_ACCOUNT.classificationEnum.as("classification"));
-        columns.add(JOURNAL_ENTRY.transactionId);
-        columns.add(GL_ACCOUNT.name.as("glAccountName"));
-        columns.add(GL_ACCOUNT.glCode.as("glAccountCode"));
-        columns.add(GL_ACCOUNT.id.as("glAccountId"));
-        columns.add(JOURNAL_ENTRY.officeId.as("officeId"));
-        columns.add(OFFICE.name.as("officeName"));
-        columns.add(JOURNAL_ENTRY.refNum.as("referenceNumber"));
-        columns.add(JOURNAL_ENTRY.manualEntry.as("manualEntry"));
-        columns.add(JOURNAL_ENTRY.entryDate.as("transactionDate"));
-        columns.add(JOURNAL_ENTRY.typeEnum.as("entryType"));
-        columns.add(JOURNAL_ENTRY.amount.as("amount"));
-        columns.add(JOURNAL_ENTRY.transactionId.as("transactionId"));
-        columns.add(JOURNAL_ENTRY.entityTypeEnum.as("entityType"));
-        columns.add(JOURNAL_ENTRY.entityId.as("entityId"));
-        columns.add(CREATING_USER.id.as("createdByUserId"));
-        columns.add(CREATING_USER.username.as("createdByUserName"));
-        columns.add(JOURNAL_ENTRY.description.as("comments"));
-        columns.add(JOURNAL_ENTRY.submittedOnDate.as("submittedOnDate"));
-        columns.add(JOURNAL_ENTRY.createdOnUtc.as("createdDate"));
-        columns.add(JOURNAL_ENTRY.reversed.as("reversed"));
-        columns.add(JOURNAL_ENTRY.currencyCode.as("currencyCode"));
-        columns.add(CURRENCY.name.as("currencyName"));
-        columns.add(CURRENCY.internationalizedNameCode.as("currencyNameCode"));
-        columns.add(CURRENCY.displaySymbol.as("currencyDisplaySymbol"));
-        columns.add(CURRENCY.decimalPlaces.as("currencyDigits"));
-        columns.add(CURRENCY.currencyMultiplesof.as("inMultiplesOf"));
-        columns.add(ASSET_OWNER.externalId.as("externalAssetOwner"));
-
-        if (associations.isRunningBalanceRequired()) {
-            columns.add(JOURNAL_ENTRY.isRunningBalanceCalculated.as("runningBalanceComputed"));
-            columns.add(JOURNAL_ENTRY.officeRunningBalance.as("officeRunningBalance"));
-            columns.add(JOURNAL_ENTRY.organizationRunningBalance.as("organizationRunningBalance"));
-        }
-        if (associations.isTransactionDetailsRequired()) {
-            columns.add(PAYMENT_DETAIL.receiptNumber.as("receiptNumber"));
-            columns.add(PAYMENT_DETAIL.checkNumber.as("checkNumber"));
-            columns.add(PAYMENT_DETAIL.accountNumber.as("accountNumber"));
-            columns.add(PAYMENT_TYPE.value.as("paymentTypeName"));
-            columns.add(PAYMENT_DETAIL.paymentTypeId.as("paymentTypeId"));
-            columns.add(PAYMENT_DETAIL.bankNumber.as("bankNumber"));
-            columns.add(PAYMENT_DETAIL.routingCode.as("routingCode"));
-            columns.add(NOTE.id.as("noteId"));
-            columns.add(NOTE.note.as("transactionNote"));
-            columns.add(LOAN_TRANSACTION.transactionTypeEnum.as("loanTransactionType"));
-            columns.add(SAVINGS_TRANSACTION.transactionTypeEnum.as("savingsTransactionType"));
-        }
-
-        return applyBaseJoins(this.sqlQueryFactory.select(columns.toArray(new Expression<?>[0])),
-                associations.isTransactionDetailsRequired());
-    }
-
-    private <T> SQLQuery<T> applyBaseJoins(final SQLQuery<T> query, final boolean includeTransactionDetails) {
-        query.from(JOURNAL_ENTRY).leftJoin(GL_ACCOUNT).on(GL_ACCOUNT.id.eq(JOURNAL_ENTRY.accountId)).leftJoin(OFFICE)
-                .on(OFFICE.id.eq(JOURNAL_ENTRY.officeId)).leftJoin(CREATING_USER).on(CREATING_USER.id.eq(JOURNAL_ENTRY.createdBy))
-                .innerJoin(CURRENCY).on(CURRENCY.code.eq(JOURNAL_ENTRY.currencyCode)).leftJoin(OWNER_MAPPING)
-                .on(OWNER_MAPPING.journalEntryId.eq(JOURNAL_ENTRY.id)).leftJoin(ASSET_OWNER).on(ASSET_OWNER.id.eq(OWNER_MAPPING.ownerId));
-        if (includeTransactionDetails) {
-            query.leftJoin(LOAN_TRANSACTION).on(LOAN_TRANSACTION.id.eq(JOURNAL_ENTRY.loanTransactionId)).leftJoin(SAVINGS_TRANSACTION)
-                    .on(SAVINGS_TRANSACTION.id.eq(JOURNAL_ENTRY.savingsTransactionId)).leftJoin(PAYMENT_DETAIL)
-                    .on(PAYMENT_DETAIL.id.eq(LOAN_TRANSACTION.paymentDetailId).or(PAYMENT_DETAIL.id.eq(SAVINGS_TRANSACTION.paymentDetailId))
-                            .or(PAYMENT_DETAIL.id.eq(JOURNAL_ENTRY.paymentDetailsId)))
-                    .leftJoin(PAYMENT_TYPE).on(PAYMENT_TYPE.id.eq(PAYMENT_DETAIL.paymentTypeId)).leftJoin(NOTE)
-                    .on(NOTE.loanTransactionId.eq(LOAN_TRANSACTION.id).or(NOTE.savingsAccountTransactionId.eq(SAVINGS_TRANSACTION.id)));
-        }
-        return query;
+        final Object[] finalObjectArray = Arrays.copyOf(objectArray, arrayPos);
+        return this.paginationHelper.fetchPage(this.jdbcTemplate, sqlBuilder.toString(), finalObjectArray, rm);
     }
 
     protected GLJournalEntryMapper getGlJournalEntryMapper(JournalEntryAssociationParametersData associationParametersData) {
@@ -499,21 +391,15 @@ public class JournalEntryReadPlatformServiceImpl implements JournalEntryReadPlat
     }
 
     @Override
-    @Transactional(readOnly = true)
     public JournalEntryData retrieveGLJournalEntryById(final long glJournalEntryId,
-            final JournalEntryAssociationParametersData associationParametersData, final String officeHierarchy) {
-        final JournalEntryAssociationParametersData associations = Objects.requireNonNullElseGet(associationParametersData,
-                JournalEntryAssociationParametersData::new);
-
-        final BooleanBuilder where = new BooleanBuilder(JOURNAL_ENTRY.id.eq(glJournalEntryId));
-        if (StringUtils.isNotBlank(officeHierarchy)) {
-            where.and(OFFICE.hierarchy.like(officeHierarchy + "%"));
-        }
-
-        final SQLBindings bindings = baseJournalEntryQuery(associations).where(where).getSQL();
+            JournalEntryAssociationParametersData associationParametersData) {
         try {
-            final GLJournalEntryMapper rm = getGlJournalEntryMapper(associations);
-            return this.jdbcTemplate.queryForObject(bindings.getSQL(), rm, bindings.getNullFriendlyBindings().toArray());
+
+            final GLJournalEntryMapper rm = getGlJournalEntryMapper(associationParametersData);
+            // Programmatic query, disable sonar issue
+            final String sql = "select " + rm.schema() + " where journalEntry.id = ?";
+
+            return this.jdbcTemplate.queryForObject(sql, rm, glJournalEntryId); // NOSONAR
         } catch (final EmptyResultDataAccessException e) {
             throw new JournalEntriesNotFoundException(glJournalEntryId, e);
         }
@@ -638,27 +524,20 @@ public class JournalEntryReadPlatformServiceImpl implements JournalEntryReadPlat
         final SearchParameters searchParameters = SearchParameters.builder().orphansOnly(false).officeId(officeId).offset(0)
                 .orderBy("journalEntry.id").sortOrder("ASC").currencyCode(currencyCode).build();
 
-        return retrieveAll(searchParameters, contraId, onlyManualEntries, null, fromDate, toDate, submittedOnDateFrom, submittedOnDateTo,
+        return retrieveAll(searchParameters, contraId, onlyManualEntries, fromDate, toDate, submittedOnDateFrom, submittedOnDateTo,
                 transactionId, entityType, associationParametersData);
 
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public Page<JournalEntryData> retrieveJournalEntriesByEntityId(final String transactionId, final Long entityId,
-            final Integer entityType) {
-        // QueryDSL does not accept null values in eq(); the native query never matched a row for a null filter either
-        if (transactionId == null || entityId == null || entityType == null) {
-            return new Page<>(List.of(), 0);
-        }
-
-        final JournalEntryAssociationParametersData associationParametersData = new JournalEntryAssociationParametersData(true, true);
+    public Page<JournalEntryData> retrieveJournalEntriesByEntityId(String transactionId, Long entityId, Integer entityType) {
+        JournalEntryAssociationParametersData associationParametersData = new JournalEntryAssociationParametersData(true, true);
         try {
-            // The rows are read through the mapper returned by getGlJournalEntryMapper and counted by PaginationHelper.
             final GLJournalEntryMapper rm = getGlJournalEntryMapper(associationParametersData);
-            final SQLBindings query = baseJournalEntryQuery(associationParametersData).where(JOURNAL_ENTRY.transactionId.eq(transactionId),
-                    JOURNAL_ENTRY.entityId.eq(entityId), JOURNAL_ENTRY.entityTypeEnum.eq(entityType)).getSQL();
-            return this.paginationHelper.fetchPage(this.jdbcTemplate, query.getSQL(), query.getNullFriendlyBindings().toArray(), rm);
+            final String sql = "select " + rm.schema()
+                    + " where journalEntry.transaction_id = ? and journalEntry.entity_id = ? and journalEntry.entity_type_enum = ?";
+            Object[] data = { transactionId, entityId, entityType };
+            return this.paginationHelper.fetchPage(this.jdbcTemplate, sql, data, rm);
         } catch (final EmptyResultDataAccessException e) {
             throw new JournalEntriesNotFoundException(entityId, e);
         }
