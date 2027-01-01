@@ -61,8 +61,6 @@ public class ProjectedAmortizationScheduleMapper {
                 .expectedAmortizationAmount(roundMoney(payment.expectedAmortizationAmount())) //
                 .actualPaymentAmount(roundMoney(payment.actualPaymentAmount())) //
                 .actualAmortizationAmount(roundMoney(payment.actualAmortizationAmount())) //
-                .chargebackAmount(roundMoney(payment.chargebackAmount())) //
-                .chargebackAmortizationAmount(roundMoney(payment.chargebackAmortizationAmount())) //
                 .expectedDiscountFeeBalance(roundMoney(payment.expectedDiscountFeeBalance())) //
                 .actualDiscountFeeBalance(roundMoney(payment.actualDiscountFeeBalance())) //
                 .build();

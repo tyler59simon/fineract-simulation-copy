@@ -18,18 +18,15 @@
  */
 package org.apache.fineract.accounting.closure.service;
 
-import org.apache.fineract.accounting.closure.data.GLClosureCreateRequest;
-import org.apache.fineract.accounting.closure.data.GLClosureCreateResponse;
-import org.apache.fineract.accounting.closure.data.GLClosureDeleteRequest;
-import org.apache.fineract.accounting.closure.data.GLClosureDeleteResponse;
-import org.apache.fineract.accounting.closure.data.GLClosureUpdateRequest;
-import org.apache.fineract.accounting.closure.data.GLClosureUpdateResponse;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 
 public interface GLClosureWritePlatformService {
 
-    GLClosureCreateResponse createGLClosure(GLClosureCreateRequest request);
+    CommandProcessingResult createGLClosure(JsonCommand command);
 
-    GLClosureUpdateResponse updateGLClosure(GLClosureUpdateRequest request);
+    CommandProcessingResult updateGLClosure(Long glClosureId, JsonCommand command);
 
-    GLClosureDeleteResponse deleteGLClosure(GLClosureDeleteRequest request);
+    CommandProcessingResult deleteGLClosure(Long glClosureId);
+
 }

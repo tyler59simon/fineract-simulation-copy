@@ -110,7 +110,6 @@ import org.apache.fineract.portfolio.savings.exception.InsufficientAccountBalanc
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountBlockedException;
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountCreditsBlockedException;
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountDebitsBlockedException;
-import org.apache.fineract.portfolio.savings.exception.SavingsAccountTransactionAlreadyReversedException;
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountTransactionNotFoundException;
 import org.apache.fineract.portfolio.savings.exception.SavingsActivityPriorToClientTransferException;
 import org.apache.fineract.portfolio.savings.exception.SavingsOfficerAssignmentDateException;
@@ -580,7 +579,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
     protected boolean updateWithHoldTransaction(final BigDecimal amount, final SavingsAccountTransaction withholdTransaction) {
         boolean isTaxAdded = false;
-        if (this.taxGroup != null && withholdTransaction != null && amount != null && amount.compareTo(BigDecimal.ZERO) > 0) {
+        if (this.taxGroup != null && amount != null && amount.compareTo(BigDecimal.ZERO) > 0) {
             Map<TaxComponent, BigDecimal> taxSplit = TaxUtils.splitTax(amount, withholdTransaction.getTransactionDate(),
                     this.taxGroup.getTaxGroupMappings(), amount.scale());
             BigDecimal totalTax = TaxUtils.totalTaxAmount(taxSplit);
@@ -910,11 +909,10 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         final SavingsAccountTransaction transaction = SavingsAccountTransaction.deposit(this, office(), transactionDTO.getPaymentDetail(),
                 transactionDTO.getTransactionDate(), transactionDTO.getTransactionTime(), amount, savingsAccountTransactionType, refNo);
 
-        this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
-
         if (backdatedTxnsAllowedTill) {
             addTransactionToExisting(transaction);
         } else {
+            this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
             addTransaction(transaction);
         }
 
@@ -1053,11 +1051,10 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         if (isForceWithdrawal) {
             transaction.markAsForceTransaction();
         }
-
-        this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
         if (backdatedTxnsAllowedTill) {
             addTransactionToExisting(transaction);
         } else {
+            this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
             addTransaction(transaction);
         }
 
@@ -1262,7 +1259,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
             // deal with potential minRequiredBalance and
             // enforceMinRequiredBalance
-            if (!isException && transaction.canProcessBalanceCheck() && isBalanceCheckedOnTransactionDate(transaction)) {
+            if (!isException && transaction.canProcessBalanceCheck() && !isOverdraft()) {
                 if (violatesMinRequiredBalance(runningBalance, minRequiredBalance) && !isForceWithdrawalAllowed(transaction,
                         isForceWithdrawal, runningBalance, forceWithdrawalEnabled, forceWithdrawalLimit)) {
                     throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), withdrawalFee,
@@ -1293,15 +1290,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
     private boolean violatesMinRequiredBalance(Money runningBalance, Money minRequiredBalance) {
         return runningBalance.minus(minRequiredBalance).isLessThanZero();
-    }
-
-    /**
-     * Whether a debit must keep the balance within the minimum required balance on its own date. With overdraft, posted
-     * overdraft interest, withheld tax and charges may take the balance past the overdraft limit, so only withdrawals
-     * are checked on their date; the balance after all transactions is checked in every case.
-     */
-    private boolean isBalanceCheckedOnTransactionDate(final SavingsAccountTransaction transaction) {
-        return !isOverdraft() || (transaction.isWithdrawal() && transaction.isNotReversed() && !transaction.isReversalTransaction());
     }
 
     private Money applyOnHoldAdjustments(Money minRequiredBalance, List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions,
@@ -1372,17 +1360,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
     public void validateAccountBalanceConstraints(final String transactionAction,
             final List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions, final boolean backdatedTxnsAllowedTill) {
-        validateAccountBalanceConstraints(transactionAction, depositAccountOnHoldTransactions, backdatedTxnsAllowedTill, false, null);
-    }
-
-    /**
-     * Re-validates the balance after an undo, adjust, waive charge or pay charge. A transaction flagged as a force
-     * withdrawal is allowed to keep the balance below the minimum required balance, as long as the balance stays within
-     * the force withdrawal limit, the same rule applied when the withdrawal was made.
-     */
-    public void validateAccountBalanceConstraints(final String transactionAction,
-            final List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions, final boolean backdatedTxnsAllowedTill,
-            final boolean forceWithdrawalEnabled, final Long forceWithdrawalLimit) {
 
         List<SavingsAccountTransaction> transactionsSortedByDate = backdatedTxnsAllowedTill ? retrieveSortedTransactions()
                 : retrieveListOfTransactions();
@@ -1411,17 +1388,12 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
             // enforceMinRequiredBalance
             if (transaction.canProcessBalanceCheck()) {
-                if (violatesMinRequiredBalance(runningBalance, minRequiredBalance)
-                        && !isForceWithdrawalAllowed(transaction, false, runningBalance, forceWithdrawalEnabled, forceWithdrawalLimit)) {
+                if (violatesMinRequiredBalance(runningBalance, minRequiredBalance)) {
                     final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
                     final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
                             .resource(depositAccountType().resourceName() + transactionAction);
                     if (!this.allowOverdraft) {
                         baseDataValidator.reset().failWithCodeNoParameterAddedToErrorCode("results.in.balance.going.negative");
-                    } else if (isBalanceCheckedOnTransactionDate(transaction) && !transaction.isForceTransaction()) {
-                        // a force withdrawal may have gone past the overdraft limit when it was made, within the force
-                        // withdrawal limit, so it is not checked again here
-                        throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), null, transactionAmount);
                     }
                     if (!dataValidationErrors.isEmpty()) {
                         throw new PlatformApiDataValidationException(dataValidationErrors);
@@ -1433,10 +1405,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
         BigDecimal withdrawalFee = null;
         if (isOverdraft()) {
-            final SavingsAccountTransaction lastTransaction = transactionsSortedByDate.isEmpty() ? null
-                    : transactionsSortedByDate.get(transactionsSortedByDate.size() - 1);
-            if (violatesMinRequiredBalance(runningBalance, minRequiredBalance)
-                    && !isForceWithdrawalAllowed(lastTransaction, false, runningBalance, forceWithdrawalEnabled, forceWithdrawalLimit)) {
+            if (violatesMinRequiredBalance(runningBalance, minRequiredBalance)) {
                 throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), withdrawalFee, transactionAmount);
             }
         }
@@ -1841,11 +1810,11 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return this.product;
     }
 
-    public Boolean isCashBasedAccountingEnabledOnSavingsProduct() {
+    private Boolean isCashBasedAccountingEnabledOnSavingsProduct() {
         return this.product.isCashBasedAccountingEnabled();
     }
 
-    public Boolean isAccrualBasedAccountingEnabledOnSavingsProduct() {
+    private Boolean isAccrualBasedAccountingEnabledOnSavingsProduct() {
         return this.product.isAccrualBasedAccountingEnabled();
     }
 
@@ -2106,22 +2075,22 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return this.nominalAnnualInterestRateOverdraft;
     }
 
-    /**
-     * Fails unless the application is submitted and pending approval, the only state it can be approved, rejected or
-     * withdrawn from.
-     */
-    public void requirePendingApproval(final String action, final String dateParameter) {
-        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(getStatus())) {
-            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-            new DataValidatorBuilder(dataValidationErrors).resource(SAVINGS_ACCOUNT_RESOURCE_NAME + action).parameter(dateParameter)
-                    .failWithCodeNoParameterAddedToErrorCode("not.in.submittedandpendingapproval.state");
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-    }
-
     public Map<String, Object> approveApplication(final AppUser currentUser, final JsonCommand command) {
-        requirePendingApproval(SavingsApiConstants.approvalAction, SavingsApiConstants.approvedOnDateParamName);
         final Map<String, Object> actualChanges = new LinkedHashMap<>();
+
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
+                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME + SavingsApiConstants.approvalAction);
+
+        final SavingsAccountStatusType currentStatus = getStatus();
+        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(currentStatus)) {
+            baseDataValidator.reset().parameter(SavingsApiConstants.approvedOnDateParamName)
+                    .failWithCodeNoParameterAddedToErrorCode("not.in.submittedandpendingapproval.state");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
 
         this.status = SavingsAccountStatusType.APPROVED.getValue();
         actualChanges.put(SavingsApiConstants.statusParamName, SavingsEnumerations.status(this.status));
@@ -2136,6 +2105,26 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         actualChanges.put(SavingsApiConstants.dateFormatParamName, command.dateFormat());
         actualChanges.put(SavingsApiConstants.approvedOnDateParamName, approvedOnDateChange);
 
+        final LocalDate submittalDate = getSubmittedOnDate();
+        if (DateUtils.isBefore(approvedOn, submittalDate)) {
+            final DateTimeFormatter formatter = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(command.extractLocale());
+            final String submittalDateAsString = formatter.format(submittalDate);
+
+            baseDataValidator.reset().parameter(SavingsApiConstants.approvedOnDateParamName).value(submittalDateAsString)
+                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.before.submittal.date");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
+        if (DateUtils.isAfterBusinessDate(approvedOn)) {
+            baseDataValidator.reset().parameter(SavingsApiConstants.approvedOnDateParamName)
+                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.a.future.date");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_APPLICATION_APPROVED, approvedOn);
 
         // FIXME - kw - support field officer history for savings accounts
@@ -2202,9 +2191,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         if (transactionToUndo == null) {
             throw new SavingsAccountTransactionNotFoundException(this.getId(), transactionId);
         }
-        if (transactionToUndo.isReversed()) {
-            throw new SavingsAccountTransactionAlreadyReversedException(this.getId(), transactionId);
-        }
 
         validateAttemptToUndoTransferRelatedTransactions(transactionToUndo);
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_UNDO_TRANSACTION, transactionToUndo.getTransactionDate());
@@ -2233,9 +2219,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         if (transactionToUndo == null) {
             throw new SavingsAccountTransactionNotFoundException(this.getId(), transactionId);
         }
-        if (transactionToUndo.isReversed()) {
-            throw new SavingsAccountTransactionAlreadyReversedException(this.getId(), transactionId);
-        }
 
         validateAttemptToUndoTransferRelatedTransactions(transactionToUndo);
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_UNDO_TRANSACTION, transactionToUndo.getTransactionDate());
@@ -2255,7 +2238,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     public void undoTransaction(final SavingsAccountTransaction transactionToUndo, final boolean backdatedTxnsAllowedTill) {
 
         if (transactionToUndo.isReversed()) {
-            throw new SavingsAccountTransactionAlreadyReversedException(this.getId(), transactionToUndo.getId());
+            throw new SavingsAccountTransactionNotFoundException(this.getId(), transactionToUndo.getId());
         }
 
         validateAttemptToUndoTransferRelatedTransactions(transactionToUndo);
@@ -2345,31 +2328,20 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return nextDueDate;
     }
 
-    /**
-     * Validates the balance after a reversal. Reversing a debit credits the account and cannot worsen the balance, so
-     * it is never rejected for the minimum required balance. Reversing a credit may leave the balance below the minimum
-     * required balance only when the balance was already below it before the reversal, so a force withdrawal is what
-     * keeps the account below the minimum, and the balance stays within the force withdrawal limit. An old force
-     * withdrawal on an account that has since recovered does not allow a credit reversal to take it below the minimum.
-     */
-    public void validateReversalBalanceConstraints(final SavingsAccountTransaction reversedTransaction,
-            final BigDecimal balanceBeforeReversal, final boolean forceWithdrawalEnabled, final Long forceWithdrawalLimit) {
-        // the transaction is already marked as reversed here, so look at its type only
-        if (reversedTransaction.isDebitType()) {
-            return;
-        }
-        final Money runningBalance = this.summary.getAccountBalance(getCurrency());
-        final Money minRequiredBalance = minRequiredBalanceDerived(getCurrency());
+    public void validateAccountBalanceConstraintsMinimal(final BigDecimal transactionAmount, final boolean isException) {
+        // final List<SavingsAccountTransaction> transactionsSortedByDate =
+        // retrieveListOfTransactions();
+        Money runningBalance = this.summary.getAccountBalance(getCurrency());
+        Money minRequiredBalance = minRequiredBalanceDerived(getCurrency());
         final BigDecimal withdrawalFee = null;
-        final BigDecimal transactionAmount = reversedTransaction.getAmount();
 
-        // In overdraft cases, minRequiredBalance can be in violation after interest posting
+        // check last txn date
+
+        // In overdraft cases, minRequiredBalance can be in violation after interest
+        // posting
         // and should be checked after processing all transactions
-        if (!isOverdraft() && violatesMinRequiredBalance(runningBalance, minRequiredBalance)) {
-            final boolean belowMinimumBeforeReversal = violatesMinRequiredBalance(Money.of(getCurrency(), balanceBeforeReversal),
-                    minRequiredBalance);
-            if (!belowMinimumBeforeReversal || !isForceWithdrawalAllowed(findActiveForceTransaction(), false, runningBalance,
-                    forceWithdrawalEnabled, forceWithdrawalLimit)) {
+        if (!isOverdraft()) {
+            if (violatesMinRequiredBalance(runningBalance, minRequiredBalance)) {
                 throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), withdrawalFee, transactionAmount);
             }
         }
@@ -2377,16 +2349,26 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         if (violatesMinBalanceWithHold(runningBalance, minRequiredBalance, this.getSavingsHoldAmount(), this.enforceMinRequiredBalance)) {
             throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), withdrawalFee, transactionAmount);
         }
-    }
 
-    private SavingsAccountTransaction findActiveForceTransaction() {
-        return this.transactions.stream().filter(transaction -> transaction.isForceTransaction() && !transaction.isReversed()).findFirst()
-                .orElse(null);
     }
 
     public Map<String, Object> rejectApplication(final AppUser currentUser, final JsonCommand command) {
-        requirePendingApproval(SavingsApiConstants.rejectAction, SavingsApiConstants.rejectedOnDateParamName);
         final Map<String, Object> actualChanges = new LinkedHashMap<>();
+
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
+                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME + SavingsApiConstants.rejectAction);
+
+        final SavingsAccountStatusType currentStatus = getStatus();
+        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(currentStatus)) {
+
+            baseDataValidator.reset().parameter(SavingsApiConstants.rejectedOnDateParamName)
+                    .failWithCodeNoParameterAddedToErrorCode("not.in.submittedandpendingapproval.state");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
 
         this.status = SavingsAccountStatusType.REJECTED.getValue();
         actualChanges.put(SavingsApiConstants.statusParamName, SavingsEnumerations.status(this.status));
@@ -2406,14 +2388,48 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         actualChanges.put(SavingsApiConstants.rejectedOnDateParamName, rejectedOnAsString);
         actualChanges.put(SavingsApiConstants.closedOnDateParamName, rejectedOnAsString);
 
+        final LocalDate submittalDate = getSubmittedOnDate();
+        if (DateUtils.isBefore(rejectedOn, submittalDate)) {
+            final DateTimeFormatter formatter = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(command.extractLocale());
+            final String submittalDateAsString = formatter.format(submittalDate);
+
+            baseDataValidator.reset().parameter(SavingsApiConstants.rejectedOnDateParamName).value(submittalDateAsString)
+                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.before.submittal.date");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
+        if (DateUtils.isAfterBusinessDate(rejectedOn)) {
+            baseDataValidator.reset().parameter(SavingsApiConstants.rejectedOnDateParamName).value(rejectedOn)
+                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.a.future.date");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_APPLICATION_REJECTED, rejectedOn);
 
         return actualChanges;
     }
 
     public Map<String, Object> applicantWithdrawsFromApplication(final AppUser currentUser, final JsonCommand command) {
-        requirePendingApproval(SavingsApiConstants.withdrawnByApplicantAction, SavingsApiConstants.withdrawnOnDateParamName);
         final Map<String, Object> actualChanges = new LinkedHashMap<>();
+
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
+                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME + SavingsApiConstants.withdrawnByApplicantAction);
+
+        final SavingsAccountStatusType currentStatus = getStatus();
+        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(currentStatus)) {
+
+            baseDataValidator.reset().parameter(SavingsApiConstants.withdrawnOnDateParamName)
+                    .failWithCodeNoParameterAddedToErrorCode("not.in.submittedandpendingapproval.state");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
 
         this.status = SavingsAccountStatusType.WITHDRAWN_BY_APPLICANT.getValue();
         actualChanges.put(SavingsApiConstants.statusParamName, SavingsEnumerations.status(this.status));
@@ -2433,6 +2449,26 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         actualChanges.put(SavingsApiConstants.withdrawnOnDateParamName, withdrawnOnAsString);
         actualChanges.put(SavingsApiConstants.closedOnDateParamName, withdrawnOnAsString);
 
+        final LocalDate submittalDate = getSubmittedOnDate();
+        if (DateUtils.isBefore(withdrawnOn, submittalDate)) {
+            final DateTimeFormatter formatter = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(command.extractLocale());
+            final String submittalDateAsString = formatter.format(submittalDate);
+
+            baseDataValidator.reset().parameter(SavingsApiConstants.withdrawnOnDateParamName).value(submittalDateAsString)
+                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.before.submittal.date");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
+        if (DateUtils.isAfterBusinessDate(withdrawnOn)) {
+            baseDataValidator.reset().parameter(SavingsApiConstants.withdrawnOnDateParamName).value(withdrawnOn)
+                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.a.future.date");
+
+            if (!dataValidationErrors.isEmpty()) {
+                throw new PlatformApiDataValidationException(dataValidationErrors);
+            }
+        }
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_APPLICATION_WITHDRAWAL_BY_CUSTOMER, withdrawnOn);
 
         return actualChanges;

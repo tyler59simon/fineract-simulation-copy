@@ -49,6 +49,4 @@ public interface LoanInstallmentDelinquencyTagRepository
     @Query("delete from LoanInstallmentDelinquencyTag i where i.id IN :tagIds")
     void deleteAllLoanInstallmentsTagsByIds(@Param("tagIds") List<Long> tagIds);
 
-    Long countByDelinquencyRange(DelinquencyRange delinquencyRange);
-
 }
