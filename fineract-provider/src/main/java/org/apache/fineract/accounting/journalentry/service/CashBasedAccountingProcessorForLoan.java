@@ -411,6 +411,10 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
 
     /**
      * Handle chargeback journal entry creation
+     *
+     * @param loanDTO
+     * @param loanTransactionDTO
+     * @param office
      */
     private void createJournalEntriesForChargeback(LoanDTO loanDTO, LoanTransactionDTO loanTransactionDTO, Office office) {
         // loan properties
@@ -430,6 +434,10 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
 
     /**
      * Debit loan Portfolio and credit Fund source for a Disbursement <br/>
+     *
+     * @param loanDTO
+     * @param loanTransactionDTO
+     * @param office
      */
     private void createJournalEntriesForDisbursements(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO,
             final Office office) {
@@ -469,6 +477,10 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
 
     /**
      * Debit loan Portfolio and credit Fund source for a Disbursement <br/>
+     *
+     * @param loanDTO
+     * @param loanTransactionDTO
+     * @param office
      */
     private void createJournalEntriesForRefund(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO, final Office office) {
         // loan properties
@@ -861,6 +873,11 @@ public class CashBasedAccountingProcessorForLoan implements AccountingProcessorF
      * treated the opposite i.e Debit Loan Portfolio and Credit Suspense Account <br/>
      *
      * All debits are turned into credits and vice versa in case of Transfer Initiation disbursals
+     *
+     *
+     * @param loanDTO
+     * @param loanTransactionDTO
+     * @param office
      */
     private void createJournalEntriesForTransfers(final LoanDTO loanDTO, final LoanTransactionDTO loanTransactionDTO, final Office office) {
         // loan properties
