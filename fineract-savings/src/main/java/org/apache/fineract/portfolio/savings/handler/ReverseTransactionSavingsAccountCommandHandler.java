@@ -28,8 +28,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Handles the command that reverses a savings account transaction.
- *
  * @author manoj
  */
 @Service
