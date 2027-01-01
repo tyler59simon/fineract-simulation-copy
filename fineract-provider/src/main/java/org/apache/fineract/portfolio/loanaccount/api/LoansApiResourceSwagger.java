@@ -140,8 +140,6 @@ final class LoansApiResourceSwagger {
             private GetLoansLoanIdCollateralData() {}
 
             @Schema(example = "1")
-            public Long id;
-            @Schema(example = "1")
             public Long collateralId;
             @Schema(example = "1")
             public Long clientCollateralId;
@@ -688,12 +686,6 @@ final class LoansApiResourceSwagger {
             @Schema(example = "0.000000")
             public BigDecimal totalInterestRefund;
             public BigDecimal totalFeeRefund;
-            @Schema(example = "0.000000")
-            public BigDecimal totalDeferredChargeIncome;
-            @Schema(example = "0.000000")
-            public BigDecimal totalDeferredChargeIncomeRecognized;
-            @Schema(example = "0.000000")
-            public BigDecimal totalDeferredChargeIncomeUnrecognized;
             public Set<GetLoansLoanIdOverdueCharges> overdueCharges;
             @Schema(example = "1")
             public Long chargeOffReasonId;
@@ -796,12 +788,6 @@ final class LoansApiResourceSwagger {
                 public boolean buyDownFeeAmortization;
                 @Schema(example = "false")
                 public boolean buyDownFeeAmortizationAdjustment;
-                @Schema(example = "false")
-                public boolean deferredCharge;
-                @Schema(example = "false")
-                public boolean deferredChargeAmortization;
-                @Schema(example = "false")
-                public boolean deferredChargeAmortizationAdjustment;
             }
 
             static final class GetLoansLoanIdPaymentDetailData {
@@ -931,8 +917,6 @@ final class LoansApiResourceSwagger {
             @Schema(example = "[2022, 07, 01]")
             public LocalDate submittedOnDate;
             public boolean manuallyReversed;
-            @Schema(description = "Fee Refund decision of a Merchant Issued Refund or Payout Refund. Null when the loan product config is used.", example = "false")
-            public Boolean feeRefundCalculation;
             @Schema(example = "[2022, 07, 01]")
             public LocalDate possibleNextRepaymentDate;
             @Schema(description = "List of GetLoansLoanIdLoanChargePaidByData")
@@ -1071,14 +1055,6 @@ final class LoansApiResourceSwagger {
             private BigDecimal amountUnrecognized;
             @Schema(example = "3ert3453")
             private String externalId;
-            @Schema(description = "Amortization period type copied onto the loan charge")
-            public StringEnumOptionData amortizationPeriodType;
-            @Schema(example = "30")
-            public Integer amortizationDays;
-            @Schema(description = "Amortization calculation type copied onto the loan charge")
-            public StringEnumOptionData amortizationCalculationType;
-            @Schema(description = "Amortization income type copied onto the loan charge")
-            public StringEnumOptionData amortizationIncomeType;
         }
 
         static final class GetLoansLoanIdDelinquencySummary {
@@ -1796,8 +1772,6 @@ final class LoansApiResourceSwagger {
 
             private PutLoansLoanIdCollateral() {}
 
-            @Schema(example = "1")
-            public Long id;
             @Schema(example = "1")
             public Long clientCollateralId;
             @Schema(example = "1")

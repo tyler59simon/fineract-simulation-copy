@@ -41,7 +41,6 @@ import org.apache.fineract.portfolio.account.service.AccountNumberGenerator;
 import org.apache.fineract.portfolio.calendar.domain.CalendarInstanceRepository;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.client.service.ClientReadPlatformService;
-import org.apache.fineract.portfolio.group.data.GroupDataValidator;
 import org.apache.fineract.portfolio.group.domain.GroupLevelRepository;
 import org.apache.fineract.portfolio.group.domain.GroupRepositoryWrapper;
 import org.apache.fineract.portfolio.group.domain.GroupRoleRepositoryWrapper;
@@ -93,12 +92,16 @@ public class GroupConfiguration {
             AccountNumberFormatRepositoryWrapper accountNumberFormatRepository, AccountNumberGenerator accountNumberGenerator,
             EntityDatatableChecksWritePlatformService entityDatatableChecksWritePlatformService,
             BusinessEventNotifierService businessEventNotifierService, LoanOfficerService loanOfficerService,
-            ExternalIdFactory externalIdFactory, GroupDataValidator groupDataValidator) {
+            ExternalIdFactory externalIdFactory
+
+    ) {
         return new GroupingTypesWritePlatformServiceJpaRepositoryImpl(context, groupRepository, clientRepositoryWrapper,
                 officeRepositoryWrapper, staffRepository, noteRepository, groupLevelRepository, loanRepositoryWrapper, codeValueRepository,
                 commandProcessingService, calendarInstanceRepository, configurationDomainService, savingsAccountRepositoryWrapper,
                 accountNumberFormatRepository, accountNumberGenerator, entityDatatableChecksWritePlatformService,
-                businessEventNotifierService, loanOfficerService, externalIdFactory, groupDataValidator);
+                businessEventNotifierService, loanOfficerService, externalIdFactory
+
+        );
     }
 
     @Bean

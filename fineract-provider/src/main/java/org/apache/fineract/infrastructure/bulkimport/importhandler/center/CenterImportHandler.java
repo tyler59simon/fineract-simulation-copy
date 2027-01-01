@@ -25,14 +25,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.command.core.CommandDispatcher;
 import org.apache.fineract.infrastructure.bulkimport.constants.CenterConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandlerUtils;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
@@ -40,8 +37,6 @@ import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuild
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.serialization.JsonParserHelper;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
-import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.calendar.command.CalendarCreateCommand;
 import org.apache.fineract.portfolio.calendar.data.CalendarCreateRequest;
 import org.apache.fineract.portfolio.calendar.data.CalendarCreateResponse;
@@ -50,7 +45,6 @@ import org.apache.fineract.portfolio.calendar.domain.CalendarEntityType;
 import org.apache.fineract.portfolio.group.command.CenterCreateCommand;
 import org.apache.fineract.portfolio.group.data.CenterCreateRequest;
 import org.apache.fineract.portfolio.group.data.GroupCreateResponse;
-import org.apache.fineract.useradministration.domain.AppUser;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
@@ -66,60 +60,39 @@ public class CenterImportHandler implements ImportHandler {
 
     public static final String EMPTY_STR = "";
     private static final Logger LOG = LoggerFactory.getLogger(CenterImportHandler.class);
-    static final String NO_AUTHORITY_TO_CREATE_CENTERS = "User has no authority to create centers";
-    static final String NO_AUTHORITY_TO_CREATE_CALENDARS = "User has no authority to create calendars";
     private final CommandDispatcher dispatcher;
-    private final PlatformSecurityContext context;
 
     @Autowired
-    public CenterImportHandler(final CommandDispatcher dispatcher, final PlatformSecurityContext context) {
+    public CenterImportHandler(final CommandDispatcher dispatcher) {
         this.dispatcher = dispatcher;
-        this.context = context;
     }
 
     @Override
     public Count process(final Workbook workbook, final String locale, final String dateFormat) {
-        final AppUser user = this.context.authenticatedUser();
-        if (user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CREATE_CENTER")) {
-            final Sheet centerSheet = workbook.getSheet(TemplatePopulateImportConstants.CENTER_SHEET_NAME);
-            final Count count = ImportHandlerUtils.rejectUnauthorizedRows(centerSheet, CenterConstants.STATUS_COL,
-                    CenterConstants.FAILURE_COL, NO_AUTHORITY_TO_CREATE_CENTERS, GlobalEntityType.CENTERS);
-            setReportHeaders(centerSheet);
-            return count;
-        }
-        final boolean canCreateMeetings = !user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CREATE_CALENDAR");
         List<CenterRow> centers = new ArrayList<>();
         List<CalendarData> meetings = new ArrayList<>();
         List<String> statuses = new ArrayList<>();
-        AtomicInteger errorCount = new AtomicInteger();
-        readExcelFile(workbook, centers, meetings, statuses, locale, dateFormat, errorCount);
-        return importEntity(workbook, centers, meetings, statuses, dateFormat, errorCount.get(), canCreateMeetings);
+        readExcelFile(workbook, centers, meetings, statuses, locale, dateFormat);
+        return importEntity(workbook, centers, meetings, statuses, dateFormat);
     }
 
     private void readExcelFile(final Workbook workbook, final List<CenterRow> centers, final List<CalendarData> meetings,
-            final List<String> statuses, final String locale, final String dateFormat, final AtomicInteger errorCount) {
+            final List<String> statuses, final String locale, final String dateFormat) {
+
         Sheet centersSheet = workbook.getSheet(TemplatePopulateImportConstants.CENTER_SHEET_NAME);
-        Integer noOfEntries = BulkImportTemplateLayout.of(GlobalEntityType.CENTERS).countRows(centersSheet);
+        Integer noOfEntries = ImportHandlerUtils.getNumberOfRows(centersSheet, TemplatePopulateImportConstants.FIRST_COLUMN_INDEX);
         for (int rowIndex = 1; rowIndex <= noOfEntries; rowIndex++) {
             Row row;
             row = centersSheet.getRow(rowIndex);
             if (ImportHandlerUtils.isNotImported(row, CenterConstants.STATUS_COL)) {
-                try {
-                    String status = ImportHandlerUtils.readAsString(CenterConstants.STATUS_COL, row);
-                    CenterRow centerData = readCenter(workbook, row, locale, dateFormat);
-                    CalendarData calendarData = readMeeting(row, locale, dateFormat);
-                    statuses.add(status);
-                    centers.add(centerData);
-                    meetings.add(calendarData);
-                } catch (RuntimeException re) {
-                    ImportHandlerUtils.logReadExcelError(re, centersSheet, rowIndex, CenterConstants.STATUS_COL, errorCount);
-                }
+                centers.add(readCenter(workbook, statuses, row, locale, dateFormat));
+                meetings.add(readMeeting(row, locale, dateFormat));
             }
         }
     }
 
     private CalendarData readMeeting(final Row row, final String locale, final String dateFormat) {
-        LocalDate meetingStartDate = ImportHandlerUtils.readAsDate(CenterConstants.MEETING_START_DATE_COL, row, dateFormat, locale);
+        LocalDate meetingStartDate = ImportHandlerUtils.readAsDate(CenterConstants.MEETING_START_DATE_COL, row);
         Boolean isRepeating = ImportHandlerUtils.readAsBoolean(CenterConstants.IS_REPEATING_COL, row);
         String frequency = ImportHandlerUtils.readAsString(CenterConstants.FREQUENCY_COL, row);
         EnumOptionData frequencyEnum = new EnumOptionData(null, null, ImportHandlerUtils.getFrequencyId(frequency));
@@ -139,7 +112,9 @@ public class CenterImportHandler implements ImportHandler {
         }
     }
 
-    private CenterRow readCenter(final Workbook workbook, final Row row, final String locale, final String dateFormat) {
+    private CenterRow readCenter(final Workbook workbook, final List<String> statuses, final Row row, final String locale,
+            final String dateFormat) {
+        String status = ImportHandlerUtils.readAsString(CenterConstants.STATUS_COL, row);
         String officeName = ImportHandlerUtils.readAsString(CenterConstants.OFFICE_NAME_COL, row);
         Long officeId = ImportHandlerUtils.getIdByName(workbook.getSheet(TemplatePopulateImportConstants.OFFICE_SHEET_NAME), officeName);
         String staffName = ImportHandlerUtils.readAsString(CenterConstants.STAFF_NAME_COL, row);
@@ -147,10 +122,10 @@ public class CenterImportHandler implements ImportHandler {
 
         String externalId = ImportHandlerUtils.readAsString(CenterConstants.EXTERNAL_ID_COL, row);
         Boolean active = ImportHandlerUtils.readAsBoolean(CenterConstants.ACTIVE_COL, row);
-        LocalDate submittedOn = ImportHandlerUtils.readAsDate(CenterConstants.SUBMITTED_ON_DATE_COL, row, dateFormat, locale);
+        LocalDate submittedOn = ImportHandlerUtils.readAsDate(CenterConstants.SUBMITTED_ON_DATE_COL, row);
         LocalDate activationDate;
         if (Boolean.TRUE.equals(active)) {
-            activationDate = ImportHandlerUtils.readAsDate(CenterConstants.ACTIVATION_DATE_COL, row, dateFormat, locale);
+            activationDate = ImportHandlerUtils.readAsDate(CenterConstants.ACTIVATION_DATE_COL, row);
         } else {
             activationDate = submittedOn;
         }
@@ -170,6 +145,7 @@ public class CenterImportHandler implements ImportHandler {
             }
         }
 
+        statuses.add(status);
         final Locale dateLocale = StringUtils.isBlank(locale) ? null : JsonParserHelper.localeFromString(locale);
         final CenterCreateRequest request = CenterCreateRequest.builder() //
                 .name(centerName) //
@@ -187,12 +163,12 @@ public class CenterImportHandler implements ImportHandler {
     }
 
     private Count importEntity(final Workbook workbook, final List<CenterRow> centers, final List<CalendarData> meetings,
-            final List<String> statuses, final String dateFormat, final int readErrorCount, final boolean canCreateMeetings) {
-        int errorCount = readErrorCount;
+            final List<String> statuses, final String dateFormat) {
         Sheet centerSheet = workbook.getSheet(TemplatePopulateImportConstants.CENTER_SHEET_NAME);
         int progressLevel = 0;
         String centerId = EMPTY_STR;
         int successCount = 0;
+        int errorCount = 0;
         String errorMessage;
         for (int i = 0; i < centers.size(); i++) {
             Row row = centerSheet.getRow(centers.get(i).rowIndex());
@@ -214,9 +190,6 @@ public class CenterImportHandler implements ImportHandler {
                 }
 
                 if (meetings.get(i) != null) {
-                    if (!canCreateMeetings) {
-                        throw new NoAuthorizationException(NO_AUTHORITY_TO_CREATE_CALENDARS);
-                    }
                     progressLevel = importCenterMeeting(meetings, Objects.requireNonNull(result), i, dateFormat);
                 }
                 successCount++;
@@ -293,8 +266,7 @@ public class CenterImportHandler implements ImportHandler {
         final CalendarCreateCommand command = new CalendarCreateCommand();
         command.setPayload(
                 ImportHandlerUtils.toCalendarCreateRequest(calendarData, CalendarEntityType.CENTERS, result.getGroupId(), dateFormat));
-        final CalendarCreateResponse response = dispatcher.<CalendarCreateRequest, CalendarCreateResponse>dispatch(command).get();
-        LOG.debug("Imported calendar {}", response.getResourceId());
+        dispatcher.<CalendarCreateRequest, CalendarCreateResponse>dispatch(command).get();
         return 2;
     }
 

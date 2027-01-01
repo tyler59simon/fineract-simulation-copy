@@ -294,6 +294,11 @@ public class LoanProductToGLAccountMappingHelper extends ProductToGLAccountMappi
 
     /**
      * Examines and updates each account mapping for given loan product with changes passed in from the Json element
+     *
+     * @param loanProductId
+     * @param changes
+     * @param element
+     * @param accountingRuleType
      */
     public void handleChangesToLoanProductToGLAccountMappings(final Long loanProductId, final Map<String, Object> changes,
             final JsonElement element, final AccountingRuleType accountingRuleType, final boolean enableIncomeCapitalization,
@@ -452,9 +457,8 @@ public class LoanProductToGLAccountMappingHelper extends ProductToGLAccountMappi
                     deleteProductToGLAccountMapping(loanProductId, PortfolioProductType.LOAN,
                             AccrualAccountsForLoan.DEFERRED_INCOME_LIABILITY.getValue());
                 } else {
-                    mergeLoanToAssetOrLiabilityAccountMappingChanges(element,
-                            LoanProductAccountingParams.DEFERRED_INCOME_LIABILITY.getValue(), loanProductId,
-                            AccrualAccountsForLoan.DEFERRED_INCOME_LIABILITY.getValue(),
+                    mergeLoanToLiabilityAccountMappingChanges(element, LoanProductAccountingParams.DEFERRED_INCOME_LIABILITY.getValue(),
+                            loanProductId, AccrualAccountsForLoan.DEFERRED_INCOME_LIABILITY.getValue(),
                             AccrualAccountsForLoan.DEFERRED_INCOME_LIABILITY.toString(), changes);
                 }
             }

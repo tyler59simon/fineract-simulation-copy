@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.infrastructure.dataqueries.starter;
 
-import com.querydsl.sql.SQLQueryFactory;
 import org.apache.fineract.infrastructure.codes.service.CodeReadPlatformService;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationRepositoryWrapper;
@@ -27,13 +26,9 @@ import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseTypeResolver;
 import org.apache.fineract.infrastructure.dataqueries.data.DataTableValidator;
-import org.apache.fineract.infrastructure.dataqueries.service.DatatableEntryWriteService;
-import org.apache.fineract.infrastructure.dataqueries.service.DatatableEntryWriteServiceImpl;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableKeywordGenerator;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableReadService;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableReadServiceImpl;
-import org.apache.fineract.infrastructure.dataqueries.service.DatatableSchemaService;
-import org.apache.fineract.infrastructure.dataqueries.service.DatatableSchemaServiceImpl;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableUtil;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableWriteService;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableWriteServiceImpl;
@@ -56,44 +51,26 @@ public class DataQueriesAutoConfiguration {
     @ConditionalOnMissingBean
     public DatatableReadService datatableReadService(final JdbcTemplate jdbcTemplate, final DatabaseSpecificSQLGenerator sqlGenerator,
             final PlatformSecurityContext context, final GenericDataService genericDataService, final DataTableValidator dataTableValidator,
-            final SqlValidator sqlValidator, final SearchUtil searchUtil, final DatatableUtil datatableUtil,
-            final SQLQueryFactory queryFactory) {
+            final SqlValidator sqlValidator, final SearchUtil searchUtil, final DatatableUtil datatableUtil) {
         return new DatatableReadServiceImpl(jdbcTemplate, sqlGenerator, context, genericDataService, dataTableValidator, sqlValidator,
-                searchUtil, datatableUtil, queryFactory);
+                searchUtil, datatableUtil);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public DatatableSchemaService datatableSchemaService(final JdbcTemplate jdbcTemplate, final DatabaseTypeResolver databaseTypeResolver,
+    public DatatableWriteService datatableWriteService(final JdbcTemplate jdbcTemplate, final DatabaseTypeResolver databaseTypeResolver,
             final DatabaseSpecificSQLGenerator sqlGenerator, final PlatformSecurityContext context, final FromJsonHelper fromJsonHelper,
             final GenericDataService genericDataService, final DatatableCommandFromApiJsonDeserializer fromApiJsonDeserializer,
             final ConfigurationDomainService configurationDomainService, final CodeReadPlatformService codeReadPlatformService,
             final DataTableValidator dataTableValidator, final NamedParameterJdbcTemplate namedParameterJdbcTemplate,
             final DatatableKeywordGenerator datatableKeywordGenerator, final SearchUtil searchUtil,
-            final DatatableReadService datatableReadService, final DatatableUtil datatableUtil,
-            final GlobalConfigurationRepositoryWrapper globalConfigurationRepository, final TableColumnReader tableColumnReader,
-            final SQLQueryFactory queryFactory) {
-        return new DatatableSchemaServiceImpl(jdbcTemplate, databaseTypeResolver, sqlGenerator, context, fromJsonHelper, genericDataService,
+            final BusinessEventNotifierService businessEventNotifierService, final DatatableReadService datatableReadService,
+            final DatatableUtil datatableUtil, final GlobalConfigurationRepositoryWrapper globalConfigurationRepository,
+            final TableColumnReader tableColumnReader) {
+        return new DatatableWriteServiceImpl(jdbcTemplate, databaseTypeResolver, sqlGenerator, context, fromJsonHelper, genericDataService,
                 fromApiJsonDeserializer, configurationDomainService, codeReadPlatformService, dataTableValidator,
-                namedParameterJdbcTemplate, datatableKeywordGenerator, searchUtil, datatableReadService, datatableUtil,
-                globalConfigurationRepository, tableColumnReader, queryFactory);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public DatatableEntryWriteService datatableEntryWriteService(final JdbcTemplate jdbcTemplate,
-            final DatabaseSpecificSQLGenerator sqlGenerator, final FromJsonHelper fromJsonHelper,
-            final GenericDataService genericDataService, final SearchUtil searchUtil,
-            final BusinessEventNotifierService businessEventNotifierService, final DatatableUtil datatableUtil) {
-        return new DatatableEntryWriteServiceImpl(jdbcTemplate, sqlGenerator, fromJsonHelper, genericDataService, searchUtil,
-                businessEventNotifierService, datatableUtil);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    public DatatableWriteService datatableWriteService(final DatatableSchemaService datatableSchemaService,
-            final DatatableEntryWriteService datatableEntryWriteService) {
-        return new DatatableWriteServiceImpl(datatableSchemaService, datatableEntryWriteService);
+                namedParameterJdbcTemplate, datatableKeywordGenerator, searchUtil, businessEventNotifierService, datatableReadService,
+                datatableUtil, globalConfigurationRepository, tableColumnReader);
     }
 
 }

@@ -46,12 +46,6 @@ public class LoanScheduleService {
 
     /**
      * Ability to regenerate the repayment schedule based on the loans current details/state.
-     *
-     * <p>
-     * For a disbursed cumulative loan without interest recalculation, this is the only calculation of the interest, so
-     * the loan gets the date of it. A cumulative loan with interest recalculation does not get the date here: its
-     * schedule goes back to the loan terms, and the next recalculation keeps the installments before that date. A
-     * progressive loan gets the date when its transactions are processed, see {@link ReprocessLoanTransactionsService}.
      */
     public void regenerateRepaymentSchedule(final Loan loan, final ScheduleGeneratorDTO scheduleGeneratorDTO) {
         final LoanScheduleModel loanScheduleModel = loanMapper.regenerateScheduleModel(scheduleGeneratorDTO, loan);
@@ -61,23 +55,10 @@ public class LoanScheduleService {
         loanSchedule.updateLoanSchedule(loan, loanScheduleModel);
         final Set<LoanCharge> charges = loan.getActiveCharges();
         for (final LoanCharge loanCharge : charges) {
-            if (!loanCharge.isWaived() || isInstallmentFeeOfProgressiveLoan(loan, loanCharge)) {
+            if (!loanCharge.isWaived()) {
                 loanChargeService.recalculateLoanCharge(loan, loanCharge, scheduleGeneratorDTO.getPenaltyWaitPeriod());
             }
         }
-        if (loan.isCumulativeSchedule() && !loan.isInterestBearingAndInterestRecalculationEnabled() && loan.isDisbursed()) {
-            loan.setInterestRecalculatedOn(DateUtils.getBusinessLocalDate());
-        }
-    }
-
-    /**
-     * An installment fee of a progressive loan is recalculated even when it is waived: a fee settled by payments and
-     * waivers counts as waived, and its installment charges must be made anew for the regenerated installments, or the
-     * installments lose the fee and the replay finds none to take over. The waivers are applied again on the
-     * installment charges made anew, see {@link LoanChargeService#updateInstallmentCharges(LoanCharge)}.
-     */
-    private static boolean isInstallmentFeeOfProgressiveLoan(final Loan loan, final LoanCharge loanCharge) {
-        return loan.isProgressiveSchedule() && loanCharge.isInstalmentFee();
     }
 
     public void regenerateScheduleWithReprocessingTransactions(final Loan loan, final ScheduleGeneratorDTO generatorDTO) {
@@ -90,15 +71,9 @@ public class LoanScheduleService {
      * Replaying over the installments as they are stored is not enough once a transaction such as a re-age has reshaped
      * them, because the replay drops the installments that such transactions created and expects the regular ones to be
      * there.
-     *
-     * <p>
-     * The interest recalculation variant leaves the schedule of a non performing loan as it is (see
-     * {@link LoanTransactionProcessingService#getRecalculatedSchedule}), so a progressive loan that is a non performing
-     * asset is regenerated from its terms the way a charged-off one is.
      */
     public void regenerateScheduleForReprocessing(final Loan loan, final ScheduleGeneratorDTO generatorDTO) {
-        if (loan.isInterestBearingAndInterestRecalculationEnabled() && !loan.isChargedOff()
-                && !(loan.isNpa() && loan.isProgressiveSchedule())) {
+        if (loan.isInterestBearingAndInterestRecalculationEnabled() && !loan.isChargedOff()) {
             regenerateRepaymentScheduleWithInterestRecalculation(loan, generatorDTO);
         } else {
             regenerateRepaymentSchedule(loan, generatorDTO);
