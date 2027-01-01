@@ -185,7 +185,7 @@ class LoanTransactionWritePlatformServiceImplTest {
     void makeGLIMLoanRepayment_parentNotFound_throwsException() {
         Long loanId = 10L;
         JsonCommand command = mock(JsonCommand.class);
-        when(glimRepository.existsById(loanId)).thenReturn(false);
+        when(glimRepository.findById(loanId)).thenReturn(Optional.empty());
 
         assertThrows(Exception.class, () -> underTest.makeGLIMLoanRepayment(loanId, command));
     }

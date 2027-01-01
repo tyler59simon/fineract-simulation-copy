@@ -33,8 +33,8 @@ import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRu
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.documentmanagement.command.DocumentUpdateCommand;
+import org.apache.fineract.infrastructure.documentmanagement.data.DocumentCreateResponse;
 import org.apache.fineract.infrastructure.documentmanagement.data.DocumentUpdateRequest;
-import org.apache.fineract.infrastructure.documentmanagement.data.DocumentUpdateResponse;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
 import org.springframework.stereotype.Service;
@@ -96,31 +96,16 @@ public class BulkImportEventListener implements ApplicationListener<BulkImportEv
             command.setPayload(DocumentUpdateRequest.builder().id(event.getImportDocument().getDocumentId()).entityId(event.getEntityId())
                     .entityType("IMPORT").stream(pipedInputStream).build());
 
-            final Supplier<DocumentUpdateResponse> response = dispatcher.dispatch(command);
+            final Supplier<DocumentCreateResponse> response = dispatcher.dispatch(command);
 
-            log.debug("Updated import document {}", response.get().getResourceId());
+            response.get();
 
             importRepository.saveAndFlush(event.getImportDocument());
         } catch (Exception e) {
             log.error("Bulk import error:", e);
             recordFailedImport(event, count);
         } finally {
-            closeWorkbook(event);
             ThreadLocalContextUtil.reset();
-        }
-    }
-
-    /**
-     * The import owns the workbook from here on: BulkImportWorkbookServiceImpl hands it over with the event and closes
-     * it itself only when the event never goes out. Nothing closed it on this side, so every import left a POI workbook
-     * open - an OPC package for an .xlsx, a POIFS file system for an .xls, and the temporary files that the zip parts
-     * of a large .xlsx are spooled to.
-     */
-    private void closeWorkbook(final BulkImportEvent event) {
-        try {
-            event.getWorkbook().close();
-        } catch (Exception e) {
-            log.warn("Could not close the workbook of bulk import {}", event.getImportDocument().getId(), e);
         }
     }
 
