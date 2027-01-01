@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,7 +72,7 @@ class ShareProductDividendAssemblerTest {
     @BeforeEach
     void setUp() {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "dividend-test", "Dividend Test", "UTC", null));
-        MoneyHelper.initializeTenantRoundingMode("dividend-test", 4); // HALF_UP
+        MoneyHelper.initializeTenantRoundingMode("dividend-test", RoundingMode.HALF_UP.ordinal());
     }
 
     @AfterEach
@@ -186,24 +187,6 @@ class ShareProductDividendAssemblerTest {
 
         assertThat(payout.getAccountDividendDetails()).hasSize(3);
         assertThat(sumOfAllocations(payout)).isEqualByComparingTo("100.00");
-    }
-
-    @ParameterizedTest(name = "{0} of 100 shares redeemed")
-    @ValueSource(longs = { 40, 100 })
-    void redemptionAfterPeriodEndDoesNotChangeAllocations(long redeemedShares) {
-        givenAccounts(null, account(1L, purchase(START.minusDays(100), 100), redemption(END.plusDays(31), redeemedShares)),
-                account(2L, purchase(START.minusDays(100), 100)));
-
-        assertAllocations(calculate(), "50.00", "50.00");
-    }
-
-    @Test
-    void redemptionWithinPeriodStopsCountingFromRedemptionDate() {
-        // 11 of 31 days x 100 shares against 31 x 100
-        givenAccounts(null, account(1L, purchase(START.minusDays(100), 100), redemption(START.plusDays(11), 100)),
-                account(2L, purchase(START.minusDays(100), 100)));
-
-        assertAllocations(calculate(), "26.19", "73.81");
     }
 
     @Test

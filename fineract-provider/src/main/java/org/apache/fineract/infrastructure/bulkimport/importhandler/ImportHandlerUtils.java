@@ -18,6 +18,7 @@
  */
 package org.apache.fineract.infrastructure.bulkimport.importhandler;
 
+import com.google.common.base.Splitter;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
@@ -28,10 +29,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.Strings;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
 import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
@@ -64,7 +63,6 @@ public final class ImportHandlerUtils {
     private static final String NOT_A_NUMBER = " must be a number";
     private static final String ROW_VALUE_MISSING = "A value in this row is missing or invalid";
     private static final String ROW_NUMBER_INVALID = "A number in this row is empty or not a number";
-    private static final Pattern WHOLE_NUMBER_WITH_EMPTY_DECIMAL = Pattern.compile("-?\\d+\\.0");
 
     private ImportHandlerUtils() {
 
@@ -254,7 +252,7 @@ public final class ImportHandlerUtils {
         Row header = row.getSheet().getRow(TemplatePopulateImportConstants.ROWHEADER_INDEX);
         Cell cell = header == null ? null : header.getCell(colIndex);
         String label = cell != null && cell.getCellType() == CellType.STRING ? cell.getStringCellValue().trim() : "";
-        label = Strings.CS.removeEnd(label, "*").trim();
+        label = StringUtils.removeEnd(label, "*").trim();
         return label.isEmpty() ? "Column " + CellReference.convertNumToColString(colIndex) : label;
     }
 
@@ -275,7 +273,7 @@ public final class ImportHandlerUtils {
         if (StringUtils.isBlank(text)) {
             return null;
         }
-        String digits = Strings.CS.removeStart(text, "+");
+        String digits = StringUtils.removeStart(text, "+");
         if (!digits.matches("[0-9]+")) {
             throw new IllegalArgumentException(label + " must contain digits only");
         }
@@ -338,7 +336,7 @@ public final class ImportHandlerUtils {
                         if (value.getCellType() == CellType.BLANK) {
                             return null;
                         } else if (value.getCellType() == CellType.STRING) {
-                            String res = trimEmptyDecimalPortion(value.getStringValue().trim());
+                            String res = trimEmptyDecimalPortion(value.getStringValue());
                             return StringUtils.isNotEmpty(res) ? res.trim() : null;
                         } else if (value.getCellType() == CellType.NUMERIC) {
                             return ((Double) value.getNumberValue()).intValue() + "";
@@ -376,8 +374,8 @@ public final class ImportHandlerUtils {
     }
 
     public static String trimEmptyDecimalPortion(String result) {
-        if (result != null && WHOLE_NUMBER_WITH_EMPTY_DECIMAL.matcher(result).matches()) {
-            return result.substring(0, result.length() - 2);
+        if (result != null && result.endsWith(".0")) {
+            return Splitter.on("\\.").split(result).iterator().next();
         } else {
             return result;
         }
