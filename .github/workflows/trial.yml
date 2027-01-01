@@ -1,0 +1,100 @@
+# Feasibility trial: can a free GitHub runner build Fineract, run one changed test, and run the bank?
+name: Trial
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Kolkata
+  ORG_GRADLE_PROJECT_testDatabaseEngine: postgresql
+  FILE: fineract-loan/src/main/java/org/apache/fineract/portfolio/loanaccount/serialization/LoanChargeValidator.java
+
+jobs:
+  edit-test:
+    name: Change one file and test it
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Limit memory and start the memory log
+        run: |
+          MAX_HEAP=4g WORKERS_MAX=2 bash .github/scripts/gradle-memory-budget.sh
+          nproc; free -m; df -h /
+          nohup bash -c 'while true; do echo "$(date +%T) $(free -m | grep Mem: | tr -s " " | cut -d" " -f7)"; sleep 5; done' > "$RUNNER_TEMP/mem.log" 2>&1 &
+      - name: Compile the largest module and its tests
+        run: ./gradlew --console=plain :fineract-provider:testClasses -x buildJavaSdk
+      - name: Change one loan file
+        run: |
+          sed -i '0,/^public .*class LoanChargeValidator.*{/s//&  static final int PROBE = 1;/' "$FILE"
+          grep -c 'PROBE = 1' "$FILE"
+      - name: Run one test after the change
+        run: ./gradlew --console=plain :fineract-provider:test --tests '*portfolio.loanaccount.domain.LoanTest' -x buildJavaSdk
+      - name: Run one test that needs Docker
+        run: ./gradlew --console=plain :fineract-provider:test --tests '*LoanCobBusinessStepsChangelogPostgresTest' -x buildJavaSdk
+      - name: Loan and accounting tests
+        run: ./gradlew --console=plain --continue :fineract-loan:test :fineract-accounting:test -x buildJavaSdk
+      - name: Show test counts and lowest free memory
+        if: always()
+        run: |
+          grep -ho '<testsuite [^>]*' */build/test-results/test/*.xml | grep -o 'name="[^"]*"\|tests="[0-9]*"\|skipped="[0-9]*"\|failures="[0-9]*"\|errors="[0-9]*"' | awk -F'"' '{k=$1; sub("=","",k); if (k!="name") s[k]+=$2} END {for (k in s) print "RESULT", k, s[k]}'
+          echo "RESULT lowest available MB: $(sort -k2 -n "$RUNNER_TEMP/mem.log" | head -1)"
+
+  bank:
+    name: Run the bank and test beside it
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      COMPOSE_FILE: docker-compose-postgresql-test.yml
+      API: https://localhost:8443/fineract-provider
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Limit memory and start the memory log
+        run: |
+          MAX_HEAP=4g WORKERS_MAX=2 bash .github/scripts/gradle-memory-budget.sh
+          nohup bash -c 'while true; do echo "$(date +%T) $(free -m | grep Mem: | tr -s " " | cut -d" " -f7)"; sleep 5; done' > "$RUNNER_TEMP/mem.log" 2>&1 &
+      - name: Build the bank image
+        run: ./gradlew --console=plain :fineract-provider:jibDockerBuild -Djib.to.image=fineract -x test -x cucumber -x buildJavaSdk
+      - name: Start the bank
+        run: |
+          docker compose up -d --quiet-pull
+          curl -fks -o /dev/null --retry 100 --retry-all-errors --retry-delay 5 "$API/actuator/health"
+          echo "RESULT bank is up, available MB: $(tail -1 "$RUNNER_TEMP/mem.log")"
+      - name: Use the API and run the nightly loan batch
+        run: |
+          # mifos:password is the public demo login of Fineract
+          call() { curl -fks -u mifos:password -H 'Fineract-Platform-TenantId: default' -H 'Content-Type: application/json' "$@"; }
+          echo "RESULT offices: $(call "$API/api/v1/offices" | jq -c '[.[].name]')"
+          id=$(call "$API/api/v1/jobs" | jq -r '[.[] | select(.displayName | test("Loan COB"))][0].jobId')
+          echo "RESULT loan batch job id: $id"
+          call -o /dev/null -w 'RESULT start batch: HTTP %{http_code}' -X POST "$API/api/v1/jobs/$id?command=executeJob" -d '{}'; echo
+          for i in $(seq 1 24); do sleep 5; h=$(call "$API/api/v1/jobs/$id/runhistory" | jq -c '.pageItems[0] // empty'); [ -n "$h" ] && break; done
+          echo "RESULT batch history: $h"
+          test -n "$h"
+      - name: Change one file and test it beside the running bank
+        run: |
+          sed -i '0,/^public .*class LoanChargeValidator.*{/s//&  static final int PROBE = 1;/' "$FILE"
+          grep -c 'PROBE = 1' "$FILE"
+          ./gradlew --console=plain :fineract-provider:test --tests '*portfolio.loanaccount.domain.LoanTest' -x buildJavaSdk
+          curl -fks "$API/actuator/health"; echo; echo "RESULT bank still runs after the test"
+      - name: Show lowest free memory and bank errors
+        if: always()
+        run: |
+          echo "RESULT lowest available MB: $(sort -k2 -n "$RUNNER_TEMP/mem.log" | head -1)"
+          docker compose ps; docker stats --no-stream; docker compose logs --tail 40 fineract | cut -c1-300
