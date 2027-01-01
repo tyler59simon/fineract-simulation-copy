@@ -21,18 +21,17 @@ package org.apache.fineract.integrationtests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.apache.fineract.client.models.GetLoanProductsTemplateResponse;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignLoanHelper;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
+import org.apache.fineract.integrationtests.common.loans.LoanProductHelper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 public class LoanProductTemplateTest {
 
-    private static FeignLoanHelper loanProductHelper;
+    private static LoanProductHelper loanProductHelper;
 
     @BeforeAll
     public static void setup() {
-        loanProductHelper = new FeignLoanHelper(FineractFeignClientHelper.getFineractFeignClient());
+        loanProductHelper = new LoanProductHelper();
     }
 
     @Test

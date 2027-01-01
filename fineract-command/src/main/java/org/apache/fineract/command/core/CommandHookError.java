@@ -19,7 +19,7 @@
 package org.apache.fineract.command.core;
 
 @FunctionalInterface
-public interface CommandHookError<REQ, RES> {
+public interface CommandHookError<REQ> {
 
-    void onError(CommandContext<REQ, RES> ctx);
+    void onError(Command<REQ> command, Throwable error);
 }

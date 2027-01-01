@@ -30,18 +30,15 @@ import org.apache.fineract.client.models.PostLoansLoanIdTransactionsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdTransactionsResponse;
 import org.apache.fineract.client.models.PostLoansRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.loans.LoanProductTestBuilder;
+import org.apache.fineract.integrationtests.common.products.DelinquencyBucketsHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 public class LoanTransactionReverseReplayRelationTest extends FeignLoanTestBase {
 
     private static Long clientId;
-
-    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
 
     @BeforeEach
     public void setup() {
@@ -54,7 +51,7 @@ public class LoanTransactionReverseReplayRelationTest extends FeignLoanTestBase 
         String loanExternalIdStr = UUID.randomUUID().toString();
 
         // Delinquency Bucket
-        final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+        final Long delinquencyBucketId = DelinquencyBucketsHelper.createDefaultBucket();
 
         // Client and Loan account creation
         final Long productId = createLoanProduct(new LoanProductTestBuilder().buildRequest(null, delinquencyBucketId));
@@ -98,8 +95,9 @@ public class LoanTransactionReverseReplayRelationTest extends FeignLoanTestBase 
                         .transactionAmount(11.0).externalId(loanTransactionExternalIdStr));
 
         // make backdated repayment for reverse replay
-        makeLoanRepayment(loanExternalIdStr, new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy")
-                .transactionDate("10 September 2022").locale("en").transactionAmount(5.0));
+        final PostLoansLoanIdTransactionsResponse backDatedRepaymentTransaction = makeLoanRepayment(loanExternalIdStr,
+                new PostLoansLoanIdTransactionsRequest().dateFormat("dd MMMM yyyy").transactionDate("10 September 2022").locale("en")
+                        .transactionAmount(5.0));
 
         // get transaction relationship for new transaction using externalId of reversed loan transaction
         Long reversedAndReplayedTransactionId = repaymentTransaction.getResourceId();
