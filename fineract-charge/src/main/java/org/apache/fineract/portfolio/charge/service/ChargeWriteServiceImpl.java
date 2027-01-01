@@ -64,10 +64,11 @@ import org.apache.fineract.portfolio.charge.domain.ChargeRepository;
 import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.charge.exception.ChargeCannotBeDeletedException;
 import org.apache.fineract.portfolio.charge.exception.ChargeCannotBeUpdatedException;
+import org.apache.fineract.portfolio.charge.exception.ChargeDueAtDisbursementCannotBePenaltyException;
+import org.apache.fineract.portfolio.charge.exception.ChargeMustBePenaltyException;
 import org.apache.fineract.portfolio.charge.exception.ChargeNotFoundException;
 import org.apache.fineract.portfolio.charge.exception.ChargeParameterUpdateNotSupportedException;
 import org.apache.fineract.portfolio.charge.validation.ChargeAmortizationValidator;
-import org.apache.fineract.portfolio.charge.validation.ChargeDefinitionValidator;
 import org.apache.fineract.portfolio.common.domain.PeriodFrequencyType;
 import org.apache.fineract.portfolio.paymenttype.domain.PaymentType;
 import org.apache.fineract.portfolio.paymenttype.domain.PaymentTypeRepository;
@@ -287,16 +288,12 @@ public class ChargeWriteServiceImpl implements ChargeWriteService {
             countFrequencyType = PeriodFrequencyType.fromInt(request.getCountFrequencyType());
         }
 
-        final ChargeTimeType chargeTime = ChargeTimeType.fromInt(request.getChargeTimeType());
-        final ChargeCalculationType chargeCalculationType = ChargeCalculationType.fromInt(request.getChargeCalculationType());
-        final boolean penalty = Boolean.TRUE.equals(request.getPenalty());
-        ChargeDefinitionValidator.validatePenaltyRules(request.getName(), chargeAppliesTo, chargeTime, penalty);
-
-        final Charge charge = new Charge(request.getName(), amount, request.getCurrencyCode(), chargeAppliesTo, chargeTime,
-                chargeCalculationType, penalty, Boolean.TRUE.equals(request.getActive()), paymentMode, request.feeOnMonthDayAsMonthDay(),
-                request.getFeeInterval(), request.getMinCap(), request.getMaxCap(), request.getFeeFrequency(), enableFreeWithdrawalCharge,
-                freeWithdrawalFrequency, restartCountFrequency, countFrequencyType, incomeAccount, taxGroup,
-                Boolean.TRUE.equals(request.getEnablePaymentType()), paymentType);
+        final Charge charge = new Charge(request.getName(), amount, request.getCurrencyCode(), chargeAppliesTo,
+                ChargeTimeType.fromInt(request.getChargeTimeType()), ChargeCalculationType.fromInt(request.getChargeCalculationType()),
+                Boolean.TRUE.equals(request.getPenalty()), Boolean.TRUE.equals(request.getActive()), paymentMode,
+                request.feeOnMonthDayAsMonthDay(), request.getFeeInterval(), request.getMinCap(), request.getMaxCap(),
+                request.getFeeFrequency(), enableFreeWithdrawalCharge, freeWithdrawalFrequency, restartCountFrequency, countFrequencyType,
+                incomeAccount, taxGroup, Boolean.TRUE.equals(request.getEnablePaymentType()), paymentType);
         charge.applyAmortizationConfiguration(
                 ChargeAmortizationValidator.enumValue(request.getAmortizationPeriodType(), ChargeAmortizationPeriodType.class),
                 request.getAmortizationDays(),
@@ -426,8 +423,15 @@ public class ChargeWriteServiceImpl implements ChargeWriteService {
             }
         }
 
-        ChargeDefinitionValidator.validatePenaltyRules(charge.getName(), ChargeAppliesTo.fromInt(charge.getChargeAppliesTo()),
-                ChargeTimeType.fromInt(charge.getChargeTimeType()), charge.isPenalty());
+        // a working capital loan charge can be a disbursement penalty
+        if (!charge.isWorkingCapitalLoanCharge() && charge.isPenalty()
+                && ChargeTimeType.fromInt(charge.getChargeTimeType()).isTimeOfDisbursement()) {
+            throw new ChargeDueAtDisbursementCannotBePenaltyException(charge.getName());
+        }
+        if (!charge.isWorkingCapitalLoanCharge() && !charge.isPenalty()
+                && ChargeTimeType.fromInt(charge.getChargeTimeType()).isOverdueInstallment()) {
+            throw new ChargeMustBePenaltyException(charge.getName());
+        }
 
         if (isChanged(request.getIncomeAccountId(), charge.getIncomeAccountId())) {
             // the account itself is resolved and set by the caller
@@ -559,7 +563,8 @@ public class ChargeWriteServiceImpl implements ChargeWriteService {
         }
 
         log.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.charge.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.charge.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private PaymentType findPaymentTypeWithNotFoundDetection(final Long paymentTypeId) {

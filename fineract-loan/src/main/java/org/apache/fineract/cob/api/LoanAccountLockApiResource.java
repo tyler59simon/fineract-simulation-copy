@@ -29,7 +29,6 @@ import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.cob.data.LoanAccountLockResponseDTO;
 import org.apache.fineract.cob.service.LoanAccountLockService;
-import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.springframework.stereotype.Component;
 
 @Path("/v1/loans")
@@ -47,7 +46,7 @@ public class LoanAccountLockApiResource {
     public LoanAccountLockResponseDTO retrieveLockedAccounts(@QueryParam("page") Integer pageParam,
             @QueryParam("limit") Integer limitParam) {
         int page = Objects.requireNonNullElse(pageParam, 0);
-        int limit = SearchParameters.pageLimit(limitParam);
+        int limit = Objects.requireNonNullElse(limitParam, 50);
 
         return new LoanAccountLockResponseDTO(page, limit, loanAccountLockService.getLockedLoanAccountByPage(page, limit));
     }

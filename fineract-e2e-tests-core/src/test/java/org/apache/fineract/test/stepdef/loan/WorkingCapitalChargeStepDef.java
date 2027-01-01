@@ -61,7 +61,6 @@ import org.apache.fineract.test.data.ChargeProductType;
 import org.apache.fineract.test.data.ChargeTimeType;
 import org.apache.fineract.test.factory.WorkingCapitalChargeRequestFactory;
 import org.apache.fineract.test.helper.ErrorMessageHelper;
-import org.apache.fineract.test.helper.PageReader;
 import org.apache.fineract.test.helper.Utils;
 import org.apache.fineract.test.stepdef.AbstractStepDef;
 import org.apache.fineract.test.support.TestContextKey;
@@ -373,8 +372,6 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
                         charge.getAmountPaid() == null ? null : new Utils.DoubleFormatter(charge.getAmountPaid().doubleValue()).format());
                 case "Amount Waived" -> actualValues.add(charge.getAmountWaived() == null ? null
                         : new Utils.DoubleFormatter(charge.getAmountWaived().doubleValue()).format());
-                case "Amount Charged Back" -> actualValues.add(charge.getAmountChargedBack() == null ? null
-                        : new Utils.DoubleFormatter(charge.getAmountChargedBack().doubleValue()).format());
                 case "Amount Outstanding" -> actualValues.add(charge.getAmountOutstanding() == null ? null
                         : new Utils.DoubleFormatter(charge.getAmountOutstanding().doubleValue()).format());
                 case "Paid" -> actualValues.add(charge.getPaid() == null ? null : String.valueOf(charge.getPaid()));
@@ -723,7 +720,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
 
     private GetWorkingCapitalLoanTransactionIdResponse getLastChargeWaiverTransaction(final Long loanId, final Boolean excludeReversed) {
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
+                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
         Assertions.assertNotNull(body.getContent(), "No WC loan transactions found");
         return body.getContent().stream()
                 .filter(t -> t.getType() != null && "loanTransactionType.waiveCharges".equals(t.getType().getCode()))
@@ -735,7 +732,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     private GetWorkingCapitalLoanTransactionIdResponse getLastChargeAdjustmentTransaction(final Long loanId,
             final Boolean excludeReversed) {
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
+                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
         Assertions.assertNotNull(body.getContent(), "No WC loan transactions found");
         return body.getContent().stream()
                 .filter(t -> t.getType() != null && "loanTransactionType.chargeAdjustment".equals(t.getType().getCode()))

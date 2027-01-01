@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.organisation.office.starter;
 
-import com.querydsl.sql.SQLQueryFactory;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.apache.fineract.infrastructure.security.service.InputValidator;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
@@ -47,9 +46,9 @@ public class OrganisationOfficeConfiguration {
     @ConditionalOnMissingBean(OfficeReadPlatformService.class)
     public OfficeReadPlatformService officeReadPlatformService(JdbcTemplate jdbcTemplate, DatabaseSpecificSQLGenerator sqlGenerator,
             PlatformSecurityContext context, CurrencyReadPlatformService currencyReadPlatformService, InputValidator inputValidator,
-            OfficeRepository officeRepository, OfficeDataMapper officeDataMapper, SQLQueryFactory queryFactory) {
+            OfficeRepository officeRepository, OfficeDataMapper officeDataMapper) {
         return new OfficeReadPlatformServiceImpl(jdbcTemplate, sqlGenerator, context, currencyReadPlatformService, inputValidator,
-                officeRepository, officeDataMapper, queryFactory);
+                officeRepository, officeDataMapper);
     }
 
     @Bean
