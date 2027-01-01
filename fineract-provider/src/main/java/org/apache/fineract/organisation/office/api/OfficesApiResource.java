@@ -18,6 +18,7 @@
  */
 package org.apache.fineract.organisation.office.api;
 
+import com.google.gson.Gson;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -26,7 +27,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
@@ -42,29 +42,28 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 import java.io.InputStream;
 import java.util.Collection;
-import java.util.function.Supplier;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.apache.fineract.command.core.CommandDispatcher;
+import org.apache.fineract.commands.domain.CommandWrapper;
+import org.apache.fineract.commands.service.CommandWrapperBuilder;
+import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
 import org.apache.fineract.infrastructure.bulkimport.service.BulkImportWorkbookPopulatorService;
 import org.apache.fineract.infrastructure.bulkimport.service.BulkImportWorkbookService;
 import org.apache.fineract.infrastructure.core.annotation.AlternativeOperationId;
-import org.apache.fineract.infrastructure.core.annotation.PartialResponseParameters;
 import org.apache.fineract.infrastructure.core.api.ApiRequestParameterHelper;
+import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.UploadRequest;
-import org.apache.fineract.infrastructure.core.jersey.serializer.legacy.JsonLocalDateArrayFormat;
 import org.apache.fineract.infrastructure.core.serialization.ApiRequestJsonSerializationSettings;
+import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
+import org.apache.fineract.infrastructure.core.serialization.GoogleGsonSerializerHelper;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.service.SqlValidator;
-import org.apache.fineract.organisation.office.command.OfficeCreateCommand;
-import org.apache.fineract.organisation.office.command.OfficeUpdateCommand;
-import org.apache.fineract.organisation.office.data.OfficeCreateRequest;
-import org.apache.fineract.organisation.office.data.OfficeCreateResponse;
 import org.apache.fineract.organisation.office.data.OfficeData;
-import org.apache.fineract.organisation.office.data.OfficeUpdateRequest;
-import org.apache.fineract.organisation.office.data.OfficeUpdateResponse;
 import org.apache.fineract.organisation.office.service.OfficeReadPlatformService;
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.media.multipart.FormDataParam;
@@ -76,16 +75,25 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class OfficesApiResource {
 
+    /**
+     * The set of parameters that are supported in response for {@link OfficeData}.
+     */
+    private static final Set<String> RESPONSE_DATA_PARAMETERS = new HashSet<>(
+            List.of("id", "name", "nameDecorated", "externalId", "openingDate", "hierarchy", "parentId", "parentName", "allowedParents"));
+
     private static final String RESOURCE_NAME_FOR_PERMISSIONS = "OFFICE";
 
     private final OfficeSwaggerMapper officeSwaggerMapper;
     private final PlatformSecurityContext context;
     private final OfficeReadPlatformService readPlatformService;
+    private final DefaultToApiJsonSerializer<OfficeData> toApiJsonSerializer;
     private final ApiRequestParameterHelper apiRequestParameterHelper;
-    private final CommandDispatcher dispatcher;
+    private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
     private final BulkImportWorkbookService bulkImportWorkbookService;
     private final BulkImportWorkbookPopulatorService bulkImportWorkbookPopulatorService;
     private final SqlValidator sqlValidator;
+
+    private final Gson gson = GoogleGsonSerializerHelper.createSimpleGson();
 
     @GET
     @Produces({ MediaType.APPLICATION_JSON })
@@ -93,10 +101,7 @@ public class OfficesApiResource {
             + "\n" + "offices?fields=id,name,openingDate")
     @AlternativeOperationId("retrieveOffices")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = OfficesApiResourceSwagger.GetOfficesResponse.class))))
-    @PartialResponseParameters({ "id", "name", "nameDecorated", "externalId", "openingDate", "hierarchy", "parentId", "parentName",
-            "allowedParents" })
-    @JsonLocalDateArrayFormat
-    public Collection<OfficeData> retrieveOffices(@Context final UriInfo uriInfo,
+    public String retrieveOffices(@Context final UriInfo uriInfo,
             @DefaultValue("false") @QueryParam("includeAllOffices") @Parameter(description = "includeAllOffices") final boolean onlyManualEntries,
             @QueryParam("orderBy") @Parameter(description = "orderBy") final String orderBy,
             @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder) {
@@ -105,7 +110,9 @@ public class OfficesApiResource {
         sqlValidator.validate(sortOrder);
         final SearchParameters searchParameters = SearchParameters.builder().orphansOnly(false).orderBy(orderBy).sortOrder(sortOrder)
                 .build();
-        return readPlatformService.retrieveAllOffices(onlyManualEntries, searchParameters);
+        final Collection<OfficeData> offices = readPlatformService.retrieveAllOffices(onlyManualEntries, searchParameters);
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return toApiJsonSerializer.serialize(settings, offices, RESPONSE_DATA_PARAMETERS);
     }
 
     @GET
@@ -115,14 +122,13 @@ public class OfficesApiResource {
             + "\n" + "Field Defaults\n" + "Allowed description Lists\n" + "Example Request:\n" + "\n" + "offices/template")
     @AlternativeOperationId("retrieveOfficeTemplate_1")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = OfficesApiResourceSwagger.GetOfficesTemplateResponse.class)))
-    @PartialResponseParameters({ "id", "name", "nameDecorated", "externalId", "openingDate", "hierarchy", "parentId", "parentName",
-            "allowedParents" })
-    @JsonLocalDateArrayFormat
-    public OfficeData retrieveOfficeTemplate(@Context final UriInfo uriInfo) {
+    public String retrieveOfficeTemplate(@Context final UriInfo uriInfo) {
         context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
         OfficeData office = readPlatformService.retrieveNewOfficeTemplate();
         final Collection<OfficeData> allowedParents = readPlatformService.retrieveAllOfficesForDropdown();
-        return OfficeData.appendedTemplate(office, allowedParents);
+        office = OfficeData.appendedTemplate(office, allowedParents);
+        final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return toApiJsonSerializer.serialize(settings, office, RESPONSE_DATA_PARAMETERS);
     }
 
     @POST
@@ -132,11 +138,13 @@ public class OfficesApiResource {
             + "name, openingDate, parentId")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = OfficesApiResourceSwagger.PostOfficesRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = OfficesApiResourceSwagger.PostOfficesResponse.class)))
-    public OfficesApiResourceSwagger.PostOfficesResponse createOffice(@Parameter(hidden = true) @Valid final OfficeCreateRequest request) {
-        final var command = new OfficeCreateCommand();
-        command.setPayload(request);
-        final Supplier<OfficeCreateResponse> response = dispatcher.dispatch(command);
-        return officeSwaggerMapper.toPostOfficesResponse(response.get());
+    public String createOffice(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
+        final CommandWrapper commandRequest = new CommandWrapperBuilder() //
+                .createOffice() //
+                .withJson(apiRequestBodyAsJson) //
+                .build();
+        final CommandProcessingResult result = commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        return toApiJsonSerializer.serialize(result);
     }
 
     @GET
@@ -146,10 +154,7 @@ public class OfficesApiResource {
             + "\n" + "\n" + "offices/1?template=true\n" + "\n" + "\n" + "offices/1?fields=id,name,parentName")
     @AlternativeOperationId("retrieveOffice")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = OfficesApiResourceSwagger.GetOfficesResponse.class)))
-    @PartialResponseParameters({ "id", "name", "nameDecorated", "externalId", "openingDate", "hierarchy", "parentId", "parentName",
-            "allowedParents" })
-    @JsonLocalDateArrayFormat
-    public OfficeData retrieveOffice(@PathParam("officeId") @Parameter(description = "officeId") final Long officeId,
+    public String retrieveOffice(@PathParam("officeId") @Parameter(description = "officeId") final Long officeId,
             @Context final UriInfo uriInfo) {
         context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
         final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
@@ -158,14 +163,15 @@ public class OfficesApiResource {
             final Collection<OfficeData> allowedParents = readPlatformService.retrieveAllowedParents(officeId);
             office = OfficeData.appendedTemplate(office, allowedParents);
         }
-        return office;
+        return toApiJsonSerializer.serialize(settings, office, RESPONSE_DATA_PARAMETERS);
     }
 
     @GET
     @Path("/external-id/{externalId}")
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Retrieve an Office using external id", operationId = "retrieveOneOfficeByExternalId", description = "Example Requests:\n"
-            + "\n" + "offices/external-id/asd123\n" + "\n" + "\n" + "offices/external-id/asd123?template=true")
+            + "\n" + "offices/external-id/asd123\n" + "\n" + "\n" + "offices/external-id/asd123?template=true\n" + "\n" + "\n"
+            + "offices/external-id/asd123?fields=id,name,parentName")
     @AlternativeOperationId("retrieveOfficeByExternalId")
     public OfficesApiResourceSwagger.GetOfficesResponse retrieveOfficeByExternalId(
             @PathParam("externalId") @Parameter(description = "externalId") final String externalId, @Context final UriInfo uriInfo) {
@@ -186,14 +192,14 @@ public class OfficesApiResource {
     @Operation(summary = "Update Office", operationId = "updateOffice", description = "")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = OfficesApiResourceSwagger.PutOfficesOfficeIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = OfficesApiResourceSwagger.PutOfficesOfficeIdResponse.class)))
-    public OfficesApiResourceSwagger.PutOfficesOfficeIdResponse updateOffice(
-            @PathParam("officeId") @Parameter(description = "officeId") final Long officeId,
-            @Parameter(hidden = true) @Valid final OfficeUpdateRequest request) {
-        request.setId(officeId);
-        final var command = new OfficeUpdateCommand();
-        command.setPayload(request);
-        final Supplier<OfficeUpdateResponse> response = dispatcher.dispatch(command);
-        return officeSwaggerMapper.toPutOfficesOfficeIdResponse(response.get());
+    public String updateOffice(@PathParam("officeId") @Parameter(description = "officeId") final Long officeId,
+            @Parameter(hidden = true) final String apiRequestBodyAsJson) {
+        final CommandWrapper commandRequest = new CommandWrapperBuilder() //
+                .updateOffice(officeId) //
+                .withJson(apiRequestBodyAsJson) //
+                .build();
+        final CommandProcessingResult result = commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        return toApiJsonSerializer.serialize(result);
     }
 
     @PUT
@@ -205,13 +211,14 @@ public class OfficesApiResource {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = OfficesApiResourceSwagger.PutOfficesOfficeIdRequest.class)))
     public OfficesApiResourceSwagger.PutOfficesOfficeIdResponse updateOfficeWithExternalId(
             @Parameter(description = "externalId") @PathParam("externalId") final String externalId,
-            @Parameter(hidden = true) @Valid final OfficeUpdateRequest request) {
-        final OfficeData office = readPlatformService.retrieveOfficeWithExternalId(ExternalIdFactory.produce(externalId));
-        request.setId(office.getId());
-        final var command = new OfficeUpdateCommand();
-        command.setPayload(request);
-        final Supplier<OfficeUpdateResponse> response = dispatcher.dispatch(command);
-        return officeSwaggerMapper.toPutOfficesOfficeIdResponse(response.get());
+            final OfficesApiResourceSwagger.PutOfficesOfficeIdRequest apiRequestBody) {
+        OfficeData office = readPlatformService.retrieveOfficeWithExternalId(ExternalIdFactory.produce(externalId));
+        final CommandWrapper commandRequest = new CommandWrapperBuilder() //
+                .updateOffice(office.getId()) //
+                .withJson(gson.toJson(apiRequestBody)) //
+                .build();
+        final CommandProcessingResult result = commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        return officeSwaggerMapper.toPutOfficesOfficeIdResponse(result);
     }
 
     @GET
@@ -226,10 +233,11 @@ public class OfficesApiResource {
     @Consumes(MediaType.MULTIPART_FORM_DATA)
     @RequestBody(description = "Upload office template", content = {
             @Content(mediaType = MediaType.MULTIPART_FORM_DATA, schema = @Schema(implementation = UploadRequest.class)) })
-    public Long postOfficeTemplate(@FormDataParam("file") InputStream uploadedInputStream,
+    public String postOfficeTemplate(@FormDataParam("file") InputStream uploadedInputStream,
             @FormDataParam("file") FormDataContentDisposition fileDetail, @FormDataParam("locale") final String locale,
             @FormDataParam("dateFormat") final String dateFormat) {
-        return bulkImportWorkbookService.importWorkbook(GlobalEntityType.OFFICES.toString(), uploadedInputStream, fileDetail, locale,
-                dateFormat);
+        final Long importDocumentId = bulkImportWorkbookService.importWorkbook(GlobalEntityType.OFFICES.toString(), uploadedInputStream,
+                fileDetail, locale, dateFormat);
+        return toApiJsonSerializer.serialize(importDocumentId);
     }
 }

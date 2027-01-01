@@ -19,16 +19,11 @@
 package org.apache.fineract.accounting.closure.service;
 
 import java.time.LocalDate;
-import java.util.Locale;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.accounting.closure.data.GLClosureCreateRequest;
-import org.apache.fineract.accounting.closure.data.GLClosureCreateResponse;
-import org.apache.fineract.accounting.closure.data.GLClosureDeleteRequest;
-import org.apache.fineract.accounting.closure.data.GLClosureDeleteResponse;
-import org.apache.fineract.accounting.closure.data.GLClosureUpdateRequest;
-import org.apache.fineract.accounting.closure.data.GLClosureUpdateResponse;
+import org.apache.fineract.accounting.closure.api.GLClosureJsonInputParams;
+import org.apache.fineract.accounting.closure.command.GLClosureCommand;
 import org.apache.fineract.accounting.closure.domain.GLClosure;
 import org.apache.fineract.accounting.closure.domain.GLClosureRepository;
 import org.apache.fineract.accounting.closure.exception.GLClosureDuplicateException;
@@ -36,8 +31,11 @@ import org.apache.fineract.accounting.closure.exception.GLClosureInvalidDeleteEx
 import org.apache.fineract.accounting.closure.exception.GLClosureInvalidException;
 import org.apache.fineract.accounting.closure.exception.GLClosureInvalidException.GlClosureInvalidReason;
 import org.apache.fineract.accounting.closure.exception.GLClosureNotFoundException;
+import org.apache.fineract.accounting.closure.serialization.GLClosureCommandFromApiJsonDeserializer;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
+import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
-import org.apache.fineract.infrastructure.core.serialization.JsonParserHelper;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.organisation.office.domain.OfficeRepositoryWrapper;
@@ -54,80 +52,107 @@ public class GLClosureWritePlatformServiceJpaRepositoryImpl implements GLClosure
 
     private final GLClosureRepository glClosureRepository;
     private final OfficeRepositoryWrapper officeRepositoryWrapper;
+    private final GLClosureCommandFromApiJsonDeserializer fromApiJsonDeserializer;
 
     @Transactional
     @Override
-    public GLClosureCreateResponse createGLClosure(final GLClosureCreateRequest request) {
-        final Long officeId = request.getOfficeId();
-        final Locale clientLocale = StringUtils.isNotBlank(request.getLocale()) ? JsonParserHelper.localeFromString(request.getLocale())
-                : null;
-        final LocalDate closureDate = JsonParserHelper.convertFrom(request.getClosingDate(), "closingDate", request.getDateFormat(),
-                clientLocale);
-
+    public CommandProcessingResult createGLClosure(final JsonCommand command) {
         try {
+            final GLClosureCommand closureCommand = this.fromApiJsonDeserializer.commandFromApiJson(command.json());
+            closureCommand.validateForCreate();
+
+            // check office is valid
+            final Long officeId = command.longValueOfParameterNamed(GLClosureJsonInputParams.OFFICE_ID.getValue());
             final Office office = this.officeRepositoryWrapper.findOneWithNotFoundDetection(officeId);
+            // TODO: Get Tenant specific date
+            // ensure closure date is not in the future
+            final LocalDate closureDate = command.localDateValueOfParameterNamed(GLClosureJsonInputParams.CLOSING_DATE.getValue());
             if (DateUtils.isDateInTheFuture(closureDate)) {
                 throw new GLClosureInvalidException(GlClosureInvalidReason.FUTURE_DATE, closureDate);
             }
+            // shouldn't be before an existing accounting closure
             final GLClosure latestGLClosure = this.glClosureRepository.getLatestGLClosureByBranch(officeId);
             if (latestGLClosure != null && DateUtils.isAfter(latestGLClosure.getClosingDate(), closureDate)) {
                 throw new GLClosureInvalidException(GlClosureInvalidReason.ACCOUNTING_CLOSED, latestGLClosure.getClosingDate());
+
             }
-            final GLClosure glClosure = new GLClosure(office, closureDate, request.getComments());
+            final GLClosure glClosure = GLClosure.fromJson(office, command);
 
             this.glClosureRepository.saveAndFlush(glClosure);
 
-            return GLClosureCreateResponse.builder().officeId(officeId).resourceId(glClosure.getId()).build();
+            return new CommandProcessingResultBuilder() //
+                    .withCommandId(command.commandId()) //
+                    .withOfficeId(officeId) //
+                    .withEntityId(glClosure.getId()) //
+                    .build();
         } catch (final JpaSystemException | DataIntegrityViolationException dve) {
             final Throwable throwable = dve.getMostSpecificCause();
-            handleGLClosureIntegrityIssues(officeId, closureDate, throwable, dve);
-            return null;
+            handleGLClosureIntegrityIssues(command, throwable, dve);
+            return CommandProcessingResult.empty();
         }
     }
 
     @Transactional
     @Override
-    public GLClosureUpdateResponse updateGLClosure(final GLClosureUpdateRequest request) {
-        final Long glClosureId = request.getId();
+    public CommandProcessingResult updateGLClosure(final Long glClosureId, final JsonCommand command) {
+        final GLClosureCommand closureCommand = this.fromApiJsonDeserializer.commandFromApiJson(command.json());
+        closureCommand.validateForUpdate();
+
+        // is the glClosure valid
         final GLClosure glClosure = this.glClosureRepository.findById(glClosureId)
                 .orElseThrow(() -> new GLClosureNotFoundException(glClosureId));
 
-        if (request.getComments() != null) {
-            glClosure.setComments(request.getComments());
+        final Map<String, Object> changesOnly = glClosure.update(command);
+
+        if (!changesOnly.isEmpty()) {
             this.glClosureRepository.saveAndFlush(glClosure);
         }
 
-        return GLClosureUpdateResponse.builder().officeId(glClosure.getOffice().getId()).resourceId(glClosure.getId())
-                .comments(glClosure.getComments()).build();
+        return new CommandProcessingResultBuilder() //
+                .withCommandId(command.commandId()) //
+                .withOfficeId(glClosure.getOffice().getId()) //
+                .withEntityId(glClosure.getId()) //
+                .with(changesOnly) //
+                .build();
     }
 
     @Transactional
     @Override
-    public GLClosureDeleteResponse deleteGLClosure(final GLClosureDeleteRequest request) {
-        final Long glClosureId = request.getId();
+    public CommandProcessingResult deleteGLClosure(final Long glClosureId) {
         final GLClosure glClosure = this.glClosureRepository.findById(glClosureId)
                 .orElseThrow(() -> new GLClosureNotFoundException(glClosureId));
 
+        /**
+         * check if any closures are present for this branch at a later date than this closure date
+         **/
         final LocalDate closureDate = glClosure.getClosingDate();
         final GLClosure latestGLClosure = this.glClosureRepository.getLatestGLClosureByBranch(glClosure.getOffice().getId());
-        if (latestGLClosure != null && DateUtils.isAfter(latestGLClosure.getClosingDate(), closureDate)) {
+        if (DateUtils.isAfter(latestGLClosure.getClosingDate(), closureDate)) {
             throw new GLClosureInvalidDeleteException(latestGLClosure.getOffice().getId(), latestGLClosure.getOffice().getName(),
                     latestGLClosure.getClosingDate());
         }
 
         this.glClosureRepository.delete(glClosure);
 
-        return GLClosureDeleteResponse.builder().officeId(glClosure.getOffice().getId()).resourceId(glClosure.getId()).build();
+        return new CommandProcessingResultBuilder() //
+                .withOfficeId(glClosure.getOffice().getId()) //
+                .withEntityId(glClosure.getId()) //
+                .build();
     }
 
-    private void handleGLClosureIntegrityIssues(final Long officeId, final LocalDate closureDate, final Throwable realCause,
-            final NonTransientDataAccessException dve) {
-        if (realCause.getMessage() != null && realCause.getMessage().contains("office_id_closing_date")) {
-            throw new GLClosureDuplicateException(officeId, closureDate);
+    /**
+     * @param command
+     * @param dve
+     * @param dve
+     */
+    private void handleGLClosureIntegrityIssues(final JsonCommand command, final Throwable realCause, NonTransientDataAccessException dve) {
+        if (realCause.getMessage().contains("office_id_closing_date")) {
+            throw new GLClosureDuplicateException(command.longValueOfParameterNamed(GLClosureJsonInputParams.OFFICE_ID.getValue()),
+                    command.localDateValueOfParameterNamed(GLClosureJsonInputParams.CLOSING_DATE.getValue()));
         }
 
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.glClosure.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource GL Closure.");
+                "Unknown data integrity issue with resource GL Closure: " + realCause.getMessage());
     }
 }

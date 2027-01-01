@@ -51,7 +51,6 @@ public interface LoanTransactionApiConstants {
         interestPaymentWaiver, //
         accrualActivity, //
         interestRefund, //
-        feeRefund, //
         accrualAdjustment, //
         capitalizedIncome, //
         capitalizedIncomeAmortization, //
@@ -61,9 +60,6 @@ public interface LoanTransactionApiConstants {
         capitalizedIncomeAmortizationAdjustment, //
         buyDownFeeAmortization, //
         buyDownFeeAmortizationAdjustment, //
-        deferredCharge, //
-        deferredChargeAmortization, //
-        deferredChargeAmortizationAdjustment, //
     }
 
     String TRANSACTION_CLASSIFICATIONID_PARAMNAME = "classificationId";

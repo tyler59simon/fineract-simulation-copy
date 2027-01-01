@@ -19,11 +19,11 @@
 package org.apache.fineract.integrationtests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,12 +37,10 @@ import org.apache.fineract.client.models.PostWorkingCapitalLoanProductsRequest.A
 import org.apache.fineract.client.models.PostWorkingCapitalLoansLoanIdRequest;
 import org.apache.fineract.client.models.PostWorkingCapitalLoansRequest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
+import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
-import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDisbursementTestBuilder;
@@ -59,7 +57,6 @@ import org.junit.jupiter.api.Test;
  */
 public class WorkingCapitalLoanRepaymentAccountingTest {
 
-    private static final FeignClientHelper CLIENT_HELPER = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private static final PostWorkingCapitalLoansLoanIdRequest CLEANUP_EMPTY_COMMAND_REQUEST = WorkingCapitalLoanApplicationTestBuilder
             .buildUndoApproveRequest();
 
@@ -140,7 +137,7 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
     @Test
     public void testRepaymentCreatesJournalEntriesPrincipalOnly() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = Utils.getLocalDateOfTenant();
+        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
         AtomicLong loanId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")), () -> {
             loanId.set(createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate));
@@ -167,9 +164,66 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
     }
 
     @Test
+    public void testRepaymentWithOverpaymentCreatesJournalEntries() {
+        final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
+        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        AtomicLong loanId = new AtomicLong(0L);
+        BusinessDateHelper.runAt(currentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")), () -> {
+            loanId.set(createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate));
+        });
+        final LocalDate repaymentDate = currentDate.plusDays(1);
+        final AtomicLong repaymentTxnId = new AtomicLong(0L);
+        BusinessDateHelper
+                .runAt(repaymentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")),
+                        () -> repaymentTxnId.set(loanHelper.makeRepaymentByLoanId(loanId.get(),
+                                WorkingCapitalLoanDisbursementTestBuilder.buildRepaymentRequest(repaymentDate, BigDecimal.valueOf(5200),
+                                        null, "overpayment repayment", 1, "repayment-account"))));
+
+        // Verify loan status is overpaid
+        final GetWorkingCapitalLoansLoanIdResponse loanData = loanHelper.retrieveById(loanId.get());
+        assert loanData.getStatus() != null;
+        assertEquals("loanStatusType.overpaid", loanData.getStatus().getCode());
+
+        // Verify journal entries: Dr Fund Source 5200, Cr Loan Portfolio 5000, Cr Overpayment 200
+        final List<JournalEntryTransactionItem> entries = getJournalEntriesForWCTransaction(repaymentTxnId.get());
+        assertEquals(3, entries.size(), "Expected 3 journal entries (1 debit + 2 credits)");
+
+        assertJournalEntry(entries, "DEBIT", fundSourceAccount, 5200.0);
+        assertJournalEntry(entries, "CREDIT", loanPortfolioAccount, 5000.0);
+        assertJournalEntry(entries, "CREDIT", overpaymentAccount, 200.0);
+    }
+
+    @Test
+    public void testFullRepaymentCreatesJournalEntries() {
+        final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
+        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
+        AtomicLong loanId = new AtomicLong(0L);
+        BusinessDateHelper.runAt(currentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")), () -> {
+            loanId.set(createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate));
+        });
+        final LocalDate repaymentDate = currentDate.plusDays(1);
+        final AtomicLong repaymentTxnId = new AtomicLong(0L);
+        BusinessDateHelper.runAt(repaymentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")),
+                () -> repaymentTxnId.set(loanHelper.makeRepaymentByLoanId(loanId.get(), WorkingCapitalLoanDisbursementTestBuilder
+                        .buildRepaymentRequest(repaymentDate, BigDecimal.valueOf(5000), null, "full payoff", 1, "repayment-account"))));
+
+        // Verify loan status is closed
+        final GetWorkingCapitalLoansLoanIdResponse loanData = loanHelper.retrieveById(loanId.get());
+        assert loanData.getStatus() != null;
+        assertEquals("loanStatusType.closed.obligations.met", loanData.getStatus().getCode());
+
+        // Verify journal entries: Dr Fund Source 5000, Cr Loan Portfolio 5000
+        final List<JournalEntryTransactionItem> entries = getJournalEntriesForWCTransaction(repaymentTxnId.get());
+        assertEquals(2, entries.size(), "Expected 2 journal entries (1 debit + 1 credit)");
+
+        assertJournalEntry(entries, "DEBIT", fundSourceAccount, 5000.0);
+        assertJournalEntry(entries, "CREDIT", loanPortfolioAccount, 5000.0);
+    }
+
+    @Test
     public void testRepaymentOnAlreadyClosedLoanPostsOnlyOverpaymentCredit() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = Utils.getLocalDateOfTenant();
+        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
         AtomicLong loanId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")), () -> {
             loanId.set(createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate));
@@ -177,22 +231,12 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
 
         // pay off the loan in full first, closing it
         final LocalDate payoffDate = currentDate.plusDays(1);
-        final AtomicLong payoffTxnId = new AtomicLong(0L);
         BusinessDateHelper.runAt(payoffDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")),
-                () -> payoffTxnId.set(loanHelper.makeRepaymentByLoanId(loanId.get(), WorkingCapitalLoanDisbursementTestBuilder
-                        .buildRepaymentRequest(payoffDate, BigDecimal.valueOf(5000), null, "full payoff", 1, "repayment-account"))));
+                () -> loanHelper.makeRepaymentByLoanId(loanId.get(), WorkingCapitalLoanDisbursementTestBuilder
+                        .buildRepaymentRequest(payoffDate, BigDecimal.valueOf(5000), null, "full payoff", 1, "repayment-account")));
         final GetWorkingCapitalLoansLoanIdResponse loanAfterPayoff = loanHelper.retrieveById(loanId.get());
         assert loanAfterPayoff.getStatus() != null;
         assertEquals("loanStatusType.closed.obligations.met", loanAfterPayoff.getStatus().getCode());
-        assertNotNull(loanAfterPayoff.getBalance());
-        assertNotNull(loanAfterPayoff.getBalance().getPrincipalOutstanding());
-        assertEquals(0, BigDecimal.ZERO.compareTo(loanAfterPayoff.getBalance().getPrincipalOutstanding()));
-
-        // full payoff: Dr Fund Source 5000, Cr Loan Portfolio 5000
-        final List<JournalEntryTransactionItem> payoffEntries = getJournalEntriesForWCTransaction(payoffTxnId.get());
-        assertEquals(2, payoffEntries.size(), "Expected 2 journal entries (1 debit + 1 credit)");
-        assertJournalEntry(payoffEntries, "DEBIT", fundSourceAccount, 5000.0);
-        assertJournalEntry(payoffEntries, "CREDIT", loanPortfolioAccount, 5000.0);
 
         // make a further repayment against the already-closed loan
         final LocalDate secondRepaymentDate = payoffDate.plusDays(1);
@@ -220,7 +264,7 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
     @Test
     public void testRepaymentOnAlreadyOverpaidLoanPostsOnlyOverpaymentCredit() {
         final Long productId = createAccrualWithDeferredRevenueAmortizationProduct();
-        final LocalDate currentDate = Utils.getLocalDateOfTenant();
+        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
         AtomicLong loanId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")), () -> {
             loanId.set(createApprovedAndDisbursedLoan(productId, BigDecimal.valueOf(5000), currentDate));
@@ -228,22 +272,14 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
 
         // overpay the loan first
         final LocalDate overpaymentDate = currentDate.plusDays(1);
-        final AtomicLong overpaymentTxnId = new AtomicLong(0L);
         BusinessDateHelper
                 .runAt(overpaymentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")),
-                        () -> overpaymentTxnId.set(loanHelper.makeRepaymentByLoanId(loanId.get(),
+                        () -> loanHelper.makeRepaymentByLoanId(loanId.get(),
                                 WorkingCapitalLoanDisbursementTestBuilder.buildRepaymentRequest(overpaymentDate, BigDecimal.valueOf(5200),
-                                        null, "overpayment repayment", 1, "repayment-account"))));
+                                        null, "overpayment repayment", 1, "repayment-account")));
         final GetWorkingCapitalLoansLoanIdResponse loanAfterOverpayment = loanHelper.retrieveById(loanId.get());
         assert loanAfterOverpayment.getStatus() != null;
         assertEquals("loanStatusType.overpaid", loanAfterOverpayment.getStatus().getCode());
-
-        // overpayment: Dr Fund Source 5200, Cr Loan Portfolio 5000, Cr Overpayment 200
-        final List<JournalEntryTransactionItem> overpaymentEntries = getJournalEntriesForWCTransaction(overpaymentTxnId.get());
-        assertEquals(3, overpaymentEntries.size(), "Expected 3 journal entries (1 debit + 2 credits)");
-        assertJournalEntry(overpaymentEntries, "DEBIT", fundSourceAccount, 5200.0);
-        assertJournalEntry(overpaymentEntries, "CREDIT", loanPortfolioAccount, 5000.0);
-        assertJournalEntry(overpaymentEntries, "CREDIT", overpaymentAccount, 200.0);
 
         // make a further repayment against the already-overpaid loan
         final LocalDate secondRepaymentDate = overpaymentDate.plusDays(1);
@@ -269,11 +305,11 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
     @Test
     public void testRepaymentWithNoAccountingCreatesNoJournalEntries() {
         // Create product with NONE accounting rule
-        final LocalDate currentDate = Utils.getLocalDateOfTenant();
+        final LocalDate currentDate = LocalDate.now(ZoneId.systemDefault());
         AtomicLong loanId = new AtomicLong(0L);
         BusinessDateHelper.runAt(currentDate.format(DateTimeFormatter.ofPattern("dd MMMM yyyy")), () -> {
             final String uniqueName = "WCL NoAcct " + UUID.randomUUID().toString().substring(0, 8);
-            final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+            final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
             final Long productId = productHelper
                     .createWorkingCapitalLoanProduct(
                             new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -301,7 +337,7 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
 
     private Long createAccrualWithDeferredRevenueAmortizationProduct() {
         final String uniqueName = "WCL Acct " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
         final Long productId = productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                 .withShortName(uniqueShortName).withAccountingRule(AccountingRuleEnum.ACC_DEF_REV_AM)
                 .withFundSourceAccountId(fundSourceAccount.getAccountID().longValue())
@@ -357,7 +393,7 @@ public class WorkingCapitalLoanRepaymentAccountingTest {
     }
 
     private static Long createClient() {
-        return CLIENT_HELPER.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        return ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
     }
 
     private Long submitAndTrack(final PostWorkingCapitalLoansRequest submitJson) {

@@ -18,14 +18,9 @@
  */
 package org.apache.fineract.portfolio.loanaccount.service;
 
-import static io.swagger.v3.oas.annotations.media.Schema.AdditionalPropertiesValue.TRUE;
-
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -56,14 +51,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Tag(name = "Progressive Loan", description = "internal loan testing API. This API should be disabled in production!!!")
 public class InternalProgressiveLoanApiResource implements InitializingBean {
 
-    private static final String OUTDATED_MODEL_VERSION = "0";
-
     private final LoanRepositoryWrapper loanRepository;
     private final InterestScheduleModelRepositoryWrapper writePlatformService;
     private final InterestScheduleModelRepositoryWrapper interestScheduleModelRepositoryWrapper;
     private final LoanScheduleService loanScheduleService;
     private final LoanMeetingCalendarService loanMeetingCalendarService;
-    private final ProgressiveLoanInterestScheduleModelParserService modelParser;
 
     @Override
     @SuppressFBWarnings("SLF4J_SIGN_ONLY_FORMAT")
@@ -81,16 +73,15 @@ public class InternalProgressiveLoanApiResource implements InitializingBean {
     @Produces({ MediaType.APPLICATION_JSON })
     @Path("{loanId}/model")
     @Operation(summary = "Fetch ProgressiveLoanInterestScheduleModel", operationId = "retrieveOneInternalProgressiveLoan", description = "DO NOT USE THIS IN PRODUCTION!")
-    @ApiResponse(responseCode = "200", description = "Progressive loan interest schedule model", content = @Content(schema = @Schema(type = "object", additionalProperties = TRUE)))
     @AlternativeOperationId("fetchModel")
-    public String fetchModel(@PathParam("loanId") @Parameter(description = "loanId") final long loanId) {
-        final Loan loan = loanRepository.findOneWithNotFoundDetection(loanId);
+    public ProgressiveLoanInterestScheduleModel fetchModel(@PathParam("loanId") @Parameter(description = "loanId") long loanId) {
+        Loan loan = loanRepository.findOneWithNotFoundDetection(loanId);
         if (!loan.isProgressiveSchedule()) {
             throw new IllegalArgumentException("The loan is not progressive.");
         }
-        final ILoanConfigurationDetails loanConfigurationDetails = LoanConfigurationDetailsMapper.map(loan, loanMeetingCalendarService);
+        ILoanConfigurationDetails loanConfigurationDetails = LoanConfigurationDetailsMapper.map(loan, loanMeetingCalendarService);
         return writePlatformService.readProgressiveLoanInterestScheduleModel(loanId, loanConfigurationDetails,
-                loan.getLoanProductRelatedDetail().getInstallmentAmountInMultiplesOf()).map(modelParser::toJson).orElse(null);
+                loan.getLoanProductRelatedDetail().getInstallmentAmountInMultiplesOf()).orElse(null);
     }
 
     private ProgressiveLoanInterestScheduleModel reprocessTransactionsAndGetModel(final Loan loan) {
@@ -102,27 +93,16 @@ public class InternalProgressiveLoanApiResource implements InitializingBean {
     @Path("{loanId}/model")
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Update and Save ProgressiveLoanInterestScheduleModel", operationId = "updateInternalProgressiveLoan", description = "DO NOT USE THIS IN PRODUCTION!")
-    @ApiResponse(responseCode = "200", description = "Progressive loan interest schedule model", content = @Content(schema = @Schema(type = "object", additionalProperties = TRUE)))
     @AlternativeOperationId("updateModel")
     @Transactional
-    public String updateModel(@PathParam("loanId") @Parameter(description = "loanId") final long loanId) {
-        final Loan loan = loanRepository.findOneWithNotFoundDetection(loanId);
+    public ProgressiveLoanInterestScheduleModel updateModel(@PathParam("loanId") @Parameter(description = "loanId") long loanId) {
+        Loan loan = loanRepository.findOneWithNotFoundDetection(loanId);
         if (!loan.isProgressiveSchedule()) {
             throw new IllegalArgumentException("The loan is not progressive.");
         }
-        final ProgressiveLoanInterestScheduleModel model = reprocessTransactionsAndGetModel(loan);
+        ProgressiveLoanInterestScheduleModel model = reprocessTransactionsAndGetModel(loan);
 
-        return modelParser.toJson(writePlatformService.writeInterestScheduleModel(loan, model));
-    }
-
-    @POST
-    @Path("{loanId}/model/outdate")
-    @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Mark the saved ProgressiveLoanInterestScheduleModel as made by an older model version", operationId = "outdateInternalProgressiveLoan", description = "DO NOT USE THIS IN PRODUCTION!")
-    @Transactional
-    public Long outdateModel(@PathParam("loanId") @Parameter(description = "loanId") final long loanId) {
-        writePlatformService.findOneByLoanId(loanId).orElseThrow().setJsonModelVersion(OUTDATED_MODEL_VERSION);
-        return loanId;
+        return writePlatformService.writeInterestScheduleModel(loan, model);
     }
 
     @DELETE

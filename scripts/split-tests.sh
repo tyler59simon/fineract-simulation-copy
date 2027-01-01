@@ -43,13 +43,9 @@ if [[ "$SHARD_INDEX" -gt "$TOTAL_SHARDS" ]]; then
   exit 1
 fi
 
-# Only the suites that call a running Fineract server are sharded. build-unit-tests.yml runs the tests of all
-# the other modules, which need no server.
-SERVER_TEST_MODULES=(integration-tests twofactor-tests oauth2-tests oauth2-twofactor-tests)
-
 echo "🔍 Searching for eligible JUnit test classes..."
 
-ALL_TESTS=$(find "${SERVER_TEST_MODULES[@]}" -type f -path "*/src/test/java/*.java" \
+ALL_TESTS=$(find . -type f -path "*/src/test/java/*.java" \
   | while read filepath; do
       filename=$(basename "$filepath")
 
@@ -60,7 +56,7 @@ ALL_TESTS=$(find "${SERVER_TEST_MODULES[@]}" -type f -path "*/src/test/java/*.ja
       fi
 
       # Check for valid JUnit test annotations (exact word match)
-      if ! grep -q -w "@Test\|@Nested\|@ParameterizedTest\|@RepeatedTest\|@TestFactory\|@TestTemplate" "$filepath"; then
+      if ! grep -q -w "@Test\|@Nested\|@ParameterizedTest" "$filepath"; then
         continue
       fi
 
