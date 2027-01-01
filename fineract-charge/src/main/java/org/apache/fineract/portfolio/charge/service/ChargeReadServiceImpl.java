@@ -59,8 +59,6 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Reads the charge data.
- *
  * @author vishwas
  *
  */
