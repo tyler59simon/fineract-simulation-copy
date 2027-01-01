@@ -21,7 +21,6 @@ package org.apache.fineract.infrastructure.campaigns.email.service;
 import jakarta.annotation.PostConstruct;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.campaigns.email.domain.EmailCampaign;
@@ -98,7 +97,7 @@ public class EmailCampaignDomainServiceImpl implements EmailCampaignDomainServic
     private void notifyLoanOwner(LoanTransaction loanTransaction, String paramValue) {
         List<EmailCampaign> campaigns = this.retrieveEmailCampaigns(paramValue);
         for (EmailCampaign emailCampaign : campaigns) {
-            Map<String, String> campaignParams = new ObjectMapper().readValue(emailCampaign.getParamValue(),
+            HashMap<String, String> campaignParams = new ObjectMapper().readValue(emailCampaign.getParamValue(),
                     new TypeReference<HashMap<String, String>>() {});
             campaignParams.put("loanId", loanTransaction.getLoan().getId().toString());
             campaignParams.put("loanTransactionId", loanTransaction.getId().toString());
@@ -110,7 +109,7 @@ public class EmailCampaignDomainServiceImpl implements EmailCampaignDomainServic
     private void notifyLoanOwner(Loan loan, String paramValue) {
         List<EmailCampaign> campaigns = this.retrieveEmailCampaigns(paramValue);
         for (EmailCampaign emailCampaign : campaigns) {
-            Map<String, String> campaignParams = new ObjectMapper().readValue(emailCampaign.getParamValue(),
+            HashMap<String, String> campaignParams = new ObjectMapper().readValue(emailCampaign.getParamValue(),
                     new TypeReference<HashMap<String, String>>() {});
             campaignParams.put("loanId", loan.getId().toString());
             this.emailCampaignWritePlatformService.insertDirectCampaignIntoEmailOutboundTable(loan, emailCampaign, campaignParams);

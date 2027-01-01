@@ -187,7 +187,7 @@ public class SmsCampaignDomainServiceImpl implements SmsCampaignDomainService {
 
                     if (!groupClients.isEmpty()) {
                         for (Client client : groupClients) {
-                            Map<String, Object> smsParams = processRepaymentDataForSms(loanTransaction, client);
+                            HashMap<String, Object> smsParams = processRepaymentDataForSms(loanTransaction, client);
                             for (Map.Entry<String, String> entry : campaignParams.entrySet()) {
                                 String value = entry.getValue();
                                 String spvalue = null;
@@ -245,7 +245,7 @@ public class SmsCampaignDomainServiceImpl implements SmsCampaignDomainService {
                             new TypeReference<>() {
 
                             });
-                    Map<String, Object> smsParams = processSavingsTransactionDataForSms(savingsTransaction, client);
+                    HashMap<String, Object> smsParams = processSavingsTransactionDataForSms(savingsTransaction, client);
                     for (Map.Entry<String, String> entry : campaignParams.entrySet()) {
                         String value = entry.getValue();
                         String spvalue = null;
@@ -296,9 +296,9 @@ public class SmsCampaignDomainServiceImpl implements SmsCampaignDomainService {
         return smsCampaignRepository.findActiveSmsCampaigns("%" + paramValue + "%", SmsCampaignTriggerType.TRIGGERED.getValue());
     }
 
-    private Map<String, Object> processRepaymentDataForSms(final LoanTransaction loanTransaction, Client groupClient) {
+    private HashMap<String, Object> processRepaymentDataForSms(final LoanTransaction loanTransaction, Client groupClient) {
 
-        Map<String, Object> smsParams = new HashMap<String, Object>();
+        HashMap<String, Object> smsParams = new HashMap<String, Object>();
         Loan loan = loanTransaction.getLoan();
         final Client client;
         if (loan.isGroupLoan() && groupClient != null) {
@@ -343,7 +343,7 @@ public class SmsCampaignDomainServiceImpl implements SmsCampaignDomainService {
         return smsParams;
     }
 
-    private Map<String, Object> processSavingsTransactionDataForSms(final SavingsAccountTransaction savingsAccountTransaction,
+    private HashMap<String, Object> processSavingsTransactionDataForSms(final SavingsAccountTransaction savingsAccountTransaction,
             Client client) {
 
         // {{savingsId}} {{id}} {{firstname}} {{middlename}} {{lastname}}
@@ -351,7 +351,7 @@ public class SmsCampaignDomainServiceImpl implements SmsCampaignDomainService {
         // {{balance}}
 
         // transactionDate
-        Map<String, Object> smsParams = new HashMap<>();
+        HashMap<String, Object> smsParams = new HashMap<>();
         SavingsAccount savingsAccount = savingsAccountTransaction.getSavingsAccount();
         DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("MMM:d:yyyy");
         smsParams.put("clientId", client.getId());
