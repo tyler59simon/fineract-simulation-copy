@@ -19,20 +19,15 @@
 package org.apache.fineract.command.async.implementation;
 
 import static java.util.Objects.requireNonNull;
-import static java.util.concurrent.TimeUnit.MILLISECONDS;
-import static org.apache.fineract.command.async.AsyncCommandConstants.COMMAND_ASYNC_PROPERTY_ENABLED;
-import static org.apache.fineract.command.core.CommandState.PROCESSED;
+import static java.util.concurrent.TimeUnit.SECONDS;
 
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.fineract.command.async.AsyncCommandProperties;
 import org.apache.fineract.command.core.Command;
-import org.apache.fineract.command.core.CommandContext;
 import org.apache.fineract.command.core.CommandDispatcher;
 import org.apache.fineract.command.core.CommandHandlerManager;
 import org.apache.fineract.command.core.CommandHookManager;
@@ -43,67 +38,37 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @RequiredArgsConstructor
 @Component
-@ConditionalOnProperty(value = COMMAND_ASYNC_PROPERTY_ENABLED, havingValue = "true")
+@ConditionalOnProperty(value = "fineract.command.async.enabled", havingValue = "true")
 public class AsyncCommandDispatcher implements CommandDispatcher {
 
     private final CommandHandlerManager handlerManager;
     private final CommandHookManager hookManager;
-    private final AsyncCommandProperties properties;
 
     @Override
     public <REQ, RES> Supplier<RES> dispatch(final Command<REQ> command) {
         requireNonNull(command, "Command must not be null");
 
-        final var ctx = CommandContext.<REQ, RES>builder().command(command).build();
-
         CompletableFuture<RES> future = CompletableFuture.supplyAsync(() -> {
-            hookManager.before(ctx);
-
-            if (ctx.isSkipExecution()) {
-                return ctx.getResponse();
-            }
-
-            ctx.setHandlerInvoked(true);
+            hookManager.before(command);
 
             RES response = handlerManager.handle(command);
 
-            ctx.setResponse(response);
-            ctx.setState(PROCESSED);
+            hookManager.after(command, response);
 
-            hookManager.after(ctx);
-
-            return ctx.getResponse();
+            return response;
         }).whenComplete((response, t) -> {
             if (t != null) {
-                // whenComplete sees the failure wrapped; the hooks get the exception the handler threw, as they do
-                // from the synchronous dispatcher
-                ctx.setError(t instanceof CompletionException && t.getCause() != null ? t.getCause() : t);
-
-                hookManager.error(ctx);
+                hookManager.error(command, t);
             }
         });
 
         return () -> {
             try {
-                return future.get(properties.getTimeout().toMillis(), MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(e);
-            } catch (ExecutionException e) {
-                throw unwrap(e);
-            } catch (TimeoutException e) {
+                // TODO: make this configurable
+                return future.get(3, SECONDS);
+            } catch (InterruptedException | ExecutionException | TimeoutException e) {
                 throw new RuntimeException(e);
             }
         };
-    }
-
-    private static RuntimeException unwrap(ExecutionException e) {
-        if (e.getCause() instanceof RuntimeException runtimeException) {
-            return runtimeException;
-        }
-        if (e.getCause() instanceof Error error) {
-            throw error;
-        }
-        return new RuntimeException(e.getCause() != null ? e.getCause() : e);
     }
 }

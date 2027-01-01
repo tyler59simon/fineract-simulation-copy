@@ -35,7 +35,7 @@ import org.springframework.jdbc.core.RowMapper;
 @RequiredArgsConstructor
 public class PurchasedSharesReadPlatformServiceImpl implements PurchasedSharesReadPlatformService {
 
-    protected final JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     public Collection<ShareAccountTransactionData> retrievePurchasedShares(Long accountId) {
@@ -91,7 +91,7 @@ public class PurchasedSharesReadPlatformServiceImpl implements PurchasedSharesRe
                     amount, chargeAmount, amountPaid, paymentDetailData);
         }
 
-        private String schema() {
+        public String schema() {
             return this.schema;
         }
     }
