@@ -18,16 +18,15 @@
  */
 package org.apache.fineract.portfolio.group.service;
 
-import org.apache.fineract.portfolio.group.data.GroupAssignRoleRequest;
-import org.apache.fineract.portfolio.group.data.GroupCommandResponse;
-import org.apache.fineract.portfolio.group.data.GroupUnassignRoleRequest;
-import org.apache.fineract.portfolio.group.data.GroupUpdateRoleRequest;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 
 public interface GroupRolesWritePlatformService {
 
-    GroupCommandResponse assignRole(GroupAssignRoleRequest request);
+    CommandProcessingResult createRole(JsonCommand command);
 
-    GroupCommandResponse updateRole(GroupUpdateRoleRequest request);
+    CommandProcessingResult updateRole(JsonCommand command);
 
-    GroupCommandResponse unassignRole(GroupUnassignRoleRequest request);
+    CommandProcessingResult deleteRole(Long ruleId);
+
 }

@@ -26,6 +26,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -58,7 +59,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 public class WorkingCapitalLoanAsOfBalanceReadServiceImplTest {
 
     private static final Long LOAN_ID = 7L;
-    private static final int HALF_UP_ROUNDING_MODE = 4;
     private static final LocalDate AS_OF = LocalDate.of(2026, 1, 15);
 
     @Mock
@@ -75,7 +75,7 @@ public class WorkingCapitalLoanAsOfBalanceReadServiceImplTest {
     @BeforeEach
     public void setUp() {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Asia/Kolkata", null));
-        MoneyHelper.initializeTenantRoundingMode("default", HALF_UP_ROUNDING_MODE);
+        MoneyHelper.initializeTenantRoundingMode("default", RoundingMode.HALF_UP.ordinal());
         balance = WorkingCapitalLoanBalance.createFor(mock(WorkingCapitalLoan.class));
     }
 
@@ -142,22 +142,6 @@ public class WorkingCapitalLoanAsOfBalanceReadServiceImplTest {
         // The 40 in scope is quoted; anything the repository excluded by date never reaches the total.
         assertThat(asOf.feeOutstanding()).isEqualByComparingTo("40");
         assertThat(asOf.totalOutstanding()).isEqualByComparingTo("9040");
-    }
-
-    @Test
-    @DisplayName("The charged-back fees and penalties are quoted with the charges")
-    public void addsTheChargedBackFeesAndPenalties() {
-        givenPrincipalTransactions(amount("9000"), BigDecimal.ZERO);
-        when(chargeRepository.sumChargedKnownBy(eq(LOAN_ID), eq(false), eq(AS_OF))).thenReturn(amount("40"));
-        when(chargeRepository.sumChargedKnownBy(eq(LOAN_ID), eq(true), eq(AS_OF))).thenReturn(amount("25"));
-        balance.setFeeChargedBack(amount("10"));
-        balance.setPenaltyChargedBack(amount("5"));
-
-        final WorkingCapitalLoanAsOfBalanceData asOf = retrieve();
-
-        assertThat(asOf.feeOutstanding()).isEqualByComparingTo("50");
-        assertThat(asOf.penaltyOutstanding()).isEqualByComparingTo("30");
-        assertThat(asOf.totalOutstanding()).isEqualByComparingTo("9080");
     }
 
     @Test

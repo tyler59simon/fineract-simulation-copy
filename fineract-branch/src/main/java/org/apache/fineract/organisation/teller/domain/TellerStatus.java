@@ -41,10 +41,18 @@ public enum TellerStatus {
 
         TellerStatus status = TellerStatus.INVALID;
         switch (statusValue) {
-            case 100 -> status = TellerStatus.PENDING;
-            case 300 -> status = TellerStatus.ACTIVE;
-            case 400 -> status = TellerStatus.INACTIVE;
-            case 600 -> status = TellerStatus.CLOSED;
+            case 100:
+                status = TellerStatus.PENDING;
+            break;
+            case 300:
+                status = TellerStatus.ACTIVE;
+            break;
+            case 400:
+                status = TellerStatus.INACTIVE;
+            break;
+            case 600:
+                status = TellerStatus.CLOSED;
+            break;
         }
         return status;
     }

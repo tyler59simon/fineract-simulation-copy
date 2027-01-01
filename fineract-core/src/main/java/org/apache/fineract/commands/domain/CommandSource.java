@@ -23,19 +23,19 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.Version;
 import jakarta.validation.constraints.NotNull;
 import java.time.OffsetDateTime;
-import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.domain.AbstractPersistableCustom;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
+import org.apache.fineract.infrastructure.core.service.IpAddressUtils;
 import org.apache.fineract.useradministration.domain.AppUser;
 
 @Entity
@@ -46,8 +46,6 @@ import org.apache.fineract.useradministration.domain.AppUser;
 @AllArgsConstructor
 @Table(name = "m_portfolio_command_source")
 public class CommandSource extends AbstractPersistableCustom<Long> {
-
-    public static final int IDEMPOTENCY_KEY_LENGTH = 63;
 
     @Column(name = "action_name", nullable = true, length = 100)
     private String actionName;
@@ -75,7 +73,7 @@ public class CommandSource extends AbstractPersistableCustom<Long> {
     @Column(name = "savings_account_id")
     private Long savingsId;
 
-    @Column(name = "api_get_url", length = 255)
+    @Column(name = "api_get_url", length = 100)
     private String resourceGetUrl;
 
     @Column(name = "resource_id")
@@ -127,7 +125,7 @@ public class CommandSource extends AbstractPersistableCustom<Long> {
     @Column(name = "job_name")
     private String jobName;
 
-    @Column(name = "idempotency_key", length = IDEMPOTENCY_KEY_LENGTH)
+    @Column(name = "idempotency_key", length = 50)
     private String idempotencyKey;
 
     @Column(name = "resource_external_id")
@@ -203,10 +201,31 @@ public class CommandSource extends AbstractPersistableCustom<Long> {
     @Column(name = "submitted_ids_kept", nullable = false)
     private boolean submittedIdsKept;
 
-    @Version
-    @Setter(AccessLevel.NONE)
-    @Column(name = "version", nullable = false)
-    private Long version;
+    public static CommandSource fullEntryFrom(final CommandWrapper wrapper, final JsonCommand command, final AppUser maker,
+            String idempotencyKey, Integer status, boolean sanitized) {
+        return CommandSource.builder() //
+                .actionName(wrapper.actionName()) //
+                .entityName(wrapper.entityName()) //
+                .resourceGetUrl(wrapper.getHref()) //
+                .resourceId(command.entityId()) //
+                .subResourceId(command.subentityId()) //
+                .commandAsJson(command.json()) //
+                .maker(maker) //
+                .madeOnDate(DateUtils.getAuditOffsetDateTime()) //
+                .status(status) //
+                .idempotencyKey(idempotencyKey) //
+                .officeId(wrapper.getOfficeId()) //
+                .groupId(command.getGroupId()) //
+                .clientId(command.getClientId()) //
+                .loanId(command.getLoanId()) //
+                .savingsId(command.getSavingsId()) //
+                .productId(command.getProductId()) //
+                .transactionId(command.getTransactionId()) //
+                .creditBureauId(command.getCreditBureauId()) //
+                .organisationCreditBureauId(command.getOrganisationCreditBureauId()) //
+                .clientIp(IpAddressUtils.getClientIp()) //
+                .loanExternalId(command.getLoanExternalId()).sanitized(sanitized).submittedIdsKept(true).build(); //
+    }
 
     public String getPermissionCode() {
         return this.actionName + "_" + this.entityName;
