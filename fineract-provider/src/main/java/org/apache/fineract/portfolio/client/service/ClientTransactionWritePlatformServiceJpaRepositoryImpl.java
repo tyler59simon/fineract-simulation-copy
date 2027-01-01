@@ -21,21 +21,18 @@ package org.apache.fineract.portfolio.client.service;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.apache.fineract.accounting.journalentry.service.JournalEntryWritePlatformService;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
-import org.apache.fineract.portfolio.client.contract.ClientChargeDefinitionData;
-import org.apache.fineract.portfolio.client.contract.ClientChargeSavingsFundingService;
-import org.apache.fineract.portfolio.client.contract.ClientJournalEntryWriteService;
+import org.apache.fineract.organisation.monetary.domain.OrganisationCurrencyRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.client.domain.ClientCharge;
 import org.apache.fineract.portfolio.client.domain.ClientChargePaidBy;
-import org.apache.fineract.portfolio.client.domain.ClientChargeRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.ClientTransaction;
 import org.apache.fineract.portfolio.client.domain.ClientTransactionRepositoryWrapper;
 import org.apache.fineract.portfolio.client.exception.ClientTransactionCannotBeUndoneException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -44,13 +41,10 @@ public class ClientTransactionWritePlatformServiceJpaRepositoryImpl implements C
     private final ClientTransactionRepositoryWrapper clientTransactionRepository;
 
     private final ClientRepositoryWrapper clientRepository;
-    private final ClientJournalEntryWriteService journalEntryWritePlatformService;
-    private final ClientChargeDefinitionResolver clientChargeDefinitionResolver;
-    private final ClientChargeSavingsFundingService savingsFundingService;
-    private final ClientChargeRepositoryWrapper clientChargeRepository;
+    private final OrganisationCurrencyRepositoryWrapper organisationCurrencyRepository;
+    private final JournalEntryWritePlatformService journalEntryWritePlatformService;
 
     @Override
-    @Transactional
     public CommandProcessingResult undo(Long clientId, Long transactionId) {
 
         final Client client = this.clientRepository.getActiveClientInUserScope(clientId);
@@ -62,23 +56,8 @@ public class ClientTransactionWritePlatformServiceJpaRepositoryImpl implements C
             throw new ClientTransactionCannotBeUndoneException(clientId, transactionId);
         }
 
-        Long fundingTransactionId = clientTransaction.getFundingSavingsTransactionId();
-        if (fundingTransactionId != null) {
-            // Enforce permissions and user scope, and lock savings before charges, as payment does.
-            savingsFundingService.lockForUndo(fundingTransactionId);
-        }
-        for (ClientChargePaidBy paidBy : clientTransaction.getClientChargePaidByCollection()) {
-            clientChargeRepository.findOneForUpdate(paidBy.getClientCharge().getId());
-        }
-        if (fundingTransactionId != null) {
-            savingsFundingService.undo(fundingTransactionId);
-        }
-
         // mark transaction as reversed
         clientTransaction.reverse();
-
-        final Map<Long, ClientChargeDefinitionData> chargeDefinitions = this.clientChargeDefinitionResolver
-                .retrieveChargeDefinitions(clientTransaction);
 
         // revert any charges paid back to their original state
         if (clientTransaction.isPayChargeTransaction() || clientTransaction.isWaiveChargeTransaction()) {
@@ -86,7 +65,8 @@ public class ClientTransactionWritePlatformServiceJpaRepositoryImpl implements C
             final Set<ClientChargePaidBy> chargesPaidBy = clientTransaction.getClientChargePaidByCollection();
             for (final ClientChargePaidBy clientChargePaidBy : chargesPaidBy) {
                 final ClientCharge clientCharge = clientChargePaidBy.getClientCharge();
-                this.clientChargeDefinitionResolver.applyCurrency(clientCharge, chargeDefinitions.get(clientCharge.getChargeId()));
+                clientCharge.setCurrency(
+                        organisationCurrencyRepository.findOneWithNotFoundDetection(clientCharge.getCharge().getCurrencyCode()));
                 if (clientTransaction.isPayChargeTransaction()) {
                     clientCharge.undoPayment(clientTransaction.getAmount());
                 } else if (clientTransaction.isWaiveChargeTransaction()) {
@@ -97,7 +77,7 @@ public class ClientTransactionWritePlatformServiceJpaRepositoryImpl implements C
 
         // generate accounting entries
         this.clientTransactionRepository.saveAndFlush(clientTransaction);
-        generateAccountingEntries(clientTransaction, chargeDefinitions);
+        generateAccountingEntries(clientTransaction);
 
         return new CommandProcessingResultBuilder() //
                 .withEntityId(transactionId) //
@@ -106,10 +86,8 @@ public class ClientTransactionWritePlatformServiceJpaRepositoryImpl implements C
                 .build();
     }
 
-    private void generateAccountingEntries(final ClientTransaction clientTransaction,
-            final Map<Long, ClientChargeDefinitionData> chargeDefinitions) {
-        final Map<String, Object> accountingBridgeData = this.clientChargeDefinitionResolver.toAccountingBridgeData(clientTransaction,
-                chargeDefinitions);
+    private void generateAccountingEntries(ClientTransaction clientTransaction) {
+        Map<String, Object> accountingBridgeData = clientTransaction.toMapData();
         journalEntryWritePlatformService.createJournalEntriesForClientTransactions(accountingBridgeData);
     }
 
