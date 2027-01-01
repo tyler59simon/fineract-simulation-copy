@@ -101,19 +101,15 @@ public class FileContentStoreService implements ContentStoreService {
 
         final var relativePath = getRelativePath(target);
 
-        // The detector deliberately leaves the stream open so that a caller can keep reading it, so closing the one
-        // opened here is this method's job. The TikaInputStream wrapped around it, and any temporary file Tika
-        // spooled while sniffing, are released with it.
-        try (var content = getInputStream(target)) {
-            postUploadContentPolicy.check(ContentPolicyContext.builder().path(path).inputStream(content).mimeType(mimeType).build());
+        try {
+            postUploadContentPolicy
+                    .check(ContentPolicyContext.builder().path(path).inputStream(getInputStream(target)).mimeType(mimeType).build());
         } catch (ContentPolicyException e) {
             log.warn("Delete file because it didn't comply with the post-upload policy check: {} - {}", target, e.getMessage());
 
             delete(relativePath.toString());
 
             throw e;
-        } catch (IOException e) {
-            throw new ContentStoreException(e);
         }
 
         return relativePath.toString();
@@ -155,7 +151,7 @@ public class FileContentStoreService implements ContentStoreService {
             var tail = Path.of(path);
             var file = tail.getFileName();
 
-            p = resolveInRoot(tail.getParent().resolve(pathRandomizer.randomize()).resolve(file));
+            p = getRootPath().resolve(tail.getParent()).resolve(pathRandomizer.randomize()).resolve(file);
 
             try {
                 if (Files.notExists(p.getParent())) {
@@ -165,21 +161,10 @@ public class FileContentStoreService implements ContentStoreService {
                 throw new ContentStoreException(e);
             }
         } else {
-            p = resolveInRoot(Path.of(path));
+            p = getRootPath().resolve(path);
         }
 
         return p;
-    }
-
-    private Path resolveInRoot(Path path) {
-        final var root = getRootPath();
-        final var target = root.resolve(path).normalize();
-
-        if (!target.startsWith(root) || target.equals(root)) {
-            throw new ContentPolicyException("The file path is outside of the content folder");
-        }
-
-        return target;
     }
 
     private Path getRelativePath(Path fullPath) {
@@ -188,7 +173,7 @@ public class FileContentStoreService implements ContentStoreService {
 
     private Path getRootPath() {
         return Path.of(properties.getContent().getFilesystem().getRootFolder(),
-                ThreadLocalContextUtil.getTenant().getName().replaceAll(" ", "").trim()).toAbsolutePath().normalize();
+                ThreadLocalContextUtil.getTenant().getName().replaceAll(" ", "").trim());
     }
 
     private InputStream getInputStream(Path path) {

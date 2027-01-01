@@ -25,15 +25,4 @@ import org.apache.fineract.portfolio.client.data.ClientIdentifierCreateRequest;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class ClientIdentifierCreateCommand extends Command<ClientIdentifierCreateRequest> {
-
-    @Override
-    public String entityName() {
-        return "CLIENTIDENTIFIER";
-    }
-
-    @Override
-    public String actionName() {
-        return "CREATE";
-    }
-}
+public class ClientIdentifierCreateCommand extends Command<ClientIdentifierCreateRequest> {}

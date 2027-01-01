@@ -123,13 +123,12 @@ public class FromJsonHelper {
     }
 
     /**
-     * Checks a nested json object for parameters that are not supported. The unsupported parameters are reported with
-     * the parent property name as a prefix.
-     *
      * @param parentPropertyName
      *            The full json path to this property,the value is appended to the parameter name while generating an
      *            error message <br>
      *            Ex: property "name" in Object "person" would be named as "person.name"
+     * @param object
+     * @param supportedParams
      */
     @SuppressWarnings("AvoidHidingCauseException")
     public void checkForUnsupportedNestedParameters(final String parentPropertyName, final JsonObject object,
