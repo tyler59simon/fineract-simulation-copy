@@ -35,7 +35,6 @@ import org.apache.fineract.accounting.glaccount.domain.GLAccount;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntry;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryRepository;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryType;
-import org.apache.fineract.accounting.journalentry.service.JournalEntryTransactionIdGenerator;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
@@ -209,7 +208,8 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
         }
 
         log.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.teller.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.teller.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     @Override
@@ -385,6 +385,9 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
 
     @Override
     public CommandProcessingResult settleCashFromCashier(final Long cashierId, JsonCommand command) {
+        findCashierOfTellerInUserScope(command.entityId(), cashierId);
+        this.cashierTransactionDataValidator.validateSettleCashAndCashOutTransactions(cashierId, command);
+
         return doTransactionForCashier(command.entityId(), cashierId, CashierTxnType.SETTLE, command);
     }
 
@@ -396,9 +399,6 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
             final Cashier cashier = findCashierOfTellerInUserScope(tellerId, cashierId);
 
             this.fromApiJsonDeserializer.validateForCashTxnForCashier(command.json());
-            if (txnType.equals(CashierTxnType.SETTLE)) {
-                this.cashierTransactionDataValidator.validateSettleCashAndCashOutTransactions(cashierId, command);
-            }
 
             final BigDecimal txnAmount = command.bigDecimalValueOfParameterNamed("txnAmount");
             final LocalDate txnDate = command.localDateValueOfParameterNamed("txnDate");
@@ -431,7 +431,9 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
 
             final Office cashierOffice = cashier.getTeller().getOffice();
 
-            final String transactionId = JournalEntryTransactionIdGenerator.generate(currentUser.getId(), cashierOffice.getId());
+            final Long time = System.currentTimeMillis();
+            final String uniqueVal = String.valueOf(time) + currentUser.getId() + cashierOffice.getId();
+            final String transactionId = Long.toHexString(Long.parseLong(uniqueVal));
 
             final JournalEntry debitJournalEntry = JournalEntry.createNew(cashierOffice, null, // payment
                                                                                                // detail

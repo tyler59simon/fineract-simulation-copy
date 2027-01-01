@@ -34,7 +34,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.api.ApiFacingEnum;
 import org.apache.fineract.infrastructure.core.data.StringEnumOptionData;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
-import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
@@ -42,11 +41,7 @@ import org.apache.fineract.organisation.monetary.domain.ApplicationCurrencyRepos
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.portfolio.accountdetails.data.WorkingCapitalLoanAccountSummaryData;
 import org.apache.fineract.portfolio.client.service.ClientReadPlatformService;
-import org.apache.fineract.portfolio.delinquency.data.DelinquencyBucketData;
-import org.apache.fineract.portfolio.delinquency.domain.DelinquencyMinimumPaymentPeriodAndRuleRepository;
 import org.apache.fineract.portfolio.delinquency.domain.DelinquencyMinimumPaymentType;
-import org.apache.fineract.portfolio.delinquency.mapper.DelinquencyBucketMapper;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.fineract.portfolio.loanorigination.data.LoanOriginatorData;
 import org.apache.fineract.portfolio.workingcapitalloan.data.WorkingCapitalLoanCollectionData;
 import org.apache.fineract.portfolio.workingcapitalloan.data.WorkingCapitalLoanData;
@@ -101,8 +96,6 @@ public class WorkingCapitalLoanApplicationReadPlatformServiceImpl implements Wor
     private final AppUserRepository appUserRepository;
     private final WorkingCapitalLoanPeriodPaymentRateChangeReadService rateChangeReadService;
     private final WorkingCapitalLoanTransactionFinder transactionFinder;
-    private final DelinquencyMinimumPaymentPeriodAndRuleRepository minimumPaymentPeriodAndRuleRepository;
-    private final DelinquencyBucketMapper delinquencyBucketMapper;
 
     @Override
     public WorkingCapitalLoanTemplateData retrieveTemplate(final Long productId, final Long clientId) {
@@ -133,9 +126,7 @@ public class WorkingCapitalLoanApplicationReadPlatformServiceImpl implements Wor
                         .creditAllocation(product.getCreditAllocation()) //
                         .breach(product.getBreach()) //
                         .nearBreach(product.getNearBreach()) //
-                        .breachGraceDays(product.getBreachGraceDays()) //
-                        .chargebackRaisesDelinquencyMinimumPayment(product.getChargebackRaisesDelinquencyMinimumPayment()) //
-                        .chargebackRaisesBreachMinimumPayment(product.getChargebackRaisesBreachMinimumPayment()); //
+                        .breachGraceDays(product.getBreachGraceDays()); //
             }
         }
         if (clientId != null) {
@@ -159,17 +150,16 @@ public class WorkingCapitalLoanApplicationReadPlatformServiceImpl implements Wor
     @Override
     public Page<WorkingCapitalLoanData> retrieveAllPaged(final Pageable pageable, final Long clientId, final String externalId,
             final String status, final String accountNo) {
-        final LoanStatus loanStatus = StringUtils.isBlank(status) ? null : parseLoanStatus(status);
         final Specification<WorkingCapitalLoan> spec = (root, query, cb) -> {
             final List<Predicate> predicates = new ArrayList<>();
             if (clientId != null) {
                 predicates.add(cb.equal(root.get("client").get("id"), clientId));
             }
             if (StringUtils.isNotBlank(externalId)) {
-                predicates.add(cb.equal(root.get("externalId"), new ExternalId(externalId)));
+                predicates.add(cb.equal(root.get("externalId").get("value"), externalId));
             }
-            if (loanStatus != null) {
-                predicates.add(cb.equal(root.get("loanStatus"), loanStatus));
+            if (StringUtils.isNotBlank(status)) {
+                predicates.add(cb.equal(root.get("loanStatus").as(String.class), status.toUpperCase(Locale.ROOT)));
             }
             if (StringUtils.isNotBlank(accountNo)) {
                 predicates.add(cb.equal(root.get("accountNumber"), accountNo));
@@ -187,15 +177,6 @@ public class WorkingCapitalLoanApplicationReadPlatformServiceImpl implements Wor
         final List<WorkingCapitalLoan> loansInPageOrder = loanIds.stream().map(loansById::get).filter(Objects::nonNull).toList();
         final List<WorkingCapitalLoanData> content = this.mapper.toDataList(loansInPageOrder);
         return new PageImpl<>(content, pageable, loanPage.getTotalElements());
-    }
-
-    private static LoanStatus parseLoanStatus(final String status) {
-        try {
-            return LoanStatus.valueOf(status.trim().toUpperCase(Locale.ROOT));
-        } catch (final IllegalArgumentException e) {
-            throw new PlatformApiDataValidationException("validation.msg.wc.loan.status.invalid",
-                    "Unknown working capital loan status: " + status, "status", e, status);
-        }
     }
 
     @Override
@@ -217,22 +198,12 @@ public class WorkingCapitalLoanApplicationReadPlatformServiceImpl implements Wor
                 rateChangeReadService.retrieveEffectivePaymentRate(loan, ThreadLocalContextUtil.getBusinessDate(), rateChangeHistory));
         enrichWithStartDates(loan, data);
         enrichWithOriginators(loanId, data);
-        enrichWithDelinquencyMinimumPaymentRule(data);
         return data;
     }
 
     @Override
     public WorkingCapitalLoanData retrieveOne(final ExternalId externalId) {
         return retrieveOne(repository.findIdByExternalId(externalId));
-    }
-
-    private void enrichWithDelinquencyMinimumPaymentRule(final WorkingCapitalLoanData data) {
-        final DelinquencyBucketData bucket = data.getDelinquencyBucket();
-        if (bucket == null || bucket.getId() == null) {
-            return;
-        }
-        minimumPaymentPeriodAndRuleRepository.findByBucketId(bucket.getId())
-                .ifPresent(rule -> bucket.setMinimumPaymentPeriodAndRule(delinquencyBucketMapper.map(rule)));
     }
 
     private void enrichWithFullCurrency(final WorkingCapitalLoanData data) {
