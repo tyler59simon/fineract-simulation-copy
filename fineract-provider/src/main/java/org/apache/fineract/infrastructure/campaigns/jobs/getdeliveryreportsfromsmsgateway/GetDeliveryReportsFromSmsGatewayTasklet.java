@@ -49,7 +49,7 @@ public class GetDeliveryReportsFromSmsGatewayTasklet implements Tasklet {
     private final SmsReadPlatformService smsReadPlatformService;
     private final SmsConfigUtils smsConfigUtils;
     private final SmsMessageRepository smsMessageRepository;
-    private final RestTemplate restTemplate = SmsConfigUtils.createGatewayRestTemplate();
+    private final RestTemplate restTemplate = new RestTemplate();
 
     @Override
     public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) throws Exception {

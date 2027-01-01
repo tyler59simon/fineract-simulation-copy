@@ -79,13 +79,13 @@ public class DisruptorCommandDispatcherBenchmark {
     }
 
     @Benchmark
-    public DummyResponse processCommand() {
+    public void processCommand() {
         var command = new DummyCommand();
         command.setPayload(DummyRequest.builder().content("hello").build());
 
         Supplier<DummyResponse> result = dispatcher.dispatch(command);
 
         // NOTE: force yield
-        return result.get();
+        result.get();
     }
 }

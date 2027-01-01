@@ -22,14 +22,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.configuration.service.TemporaryConfigurationServiceContainer;
@@ -40,7 +38,6 @@ import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.portfolio.charge.domain.Charge;
-import org.apache.fineract.portfolio.charge.domain.ChargeAmortizationPeriodType;
 import org.apache.fineract.portfolio.charge.domain.ChargeCalculationType;
 import org.apache.fineract.portfolio.charge.domain.ChargePaymentMode;
 import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
@@ -72,12 +69,12 @@ import org.apache.fineract.portfolio.tax.service.TaxUtils;
 @RequiredArgsConstructor
 public class LoanChargeService {
 
-    protected final LoanChargeValidator loanChargeValidator;
-    protected final LoanTransactionProcessingService loanTransactionProcessingService;
-    protected final LoanLifecycleStateMachine loanLifecycleStateMachine;
-    protected final LoanBalanceService loanBalanceService;
-    protected final LoanScheduleGeneratorService loanScheduleGeneratorService;
-    protected final ChargeTaxApplicationService chargeTaxApplicationService;
+    private final LoanChargeValidator loanChargeValidator;
+    private final LoanTransactionProcessingService loanTransactionProcessingService;
+    private final LoanLifecycleStateMachine loanLifecycleStateMachine;
+    private final LoanBalanceService loanBalanceService;
+    private final LoanScheduleGeneratorService loanScheduleGeneratorService;
+    private final ChargeTaxApplicationService chargeTaxApplicationService;
 
     public void recalculateAllCharges(final Loan loan) {
         Set<LoanCharge> charges = loan.getActiveCharges();
@@ -417,9 +414,9 @@ public class LoanChargeService {
             actualChanges.put(amountParamName, newValue);
             actualChanges.put("locale", localeAsInput);
             switch (loanCharge.getChargeCalculation()) {
-                case INVALID -> {
-                }
-                case FLAT -> {
+                case INVALID:
+                break;
+                case FLAT:
                     if (loanCharge.isInstalmentFee()) {
                         loanCharge.setAmount(
                                 newValue.multiply(BigDecimal.valueOf(loanCharge.getLoan().fetchNumberOfInstallmentsAfterExceptions())));
@@ -427,8 +424,12 @@ public class LoanChargeService {
                         loanCharge.setAmount(newValue);
                     }
                     loanCharge.setAmountOutstanding(loanCharge.calculateOutstanding());
-                }
-                case PERCENT_OF_AMOUNT, PERCENT_OF_AMOUNT_AND_INTEREST, PERCENT_OF_INTEREST, PERCENT_OF_DISBURSEMENT_AMOUNT -> {
+                break;
+                case PERCENT_OF_AMOUNT:
+                case PERCENT_OF_AMOUNT_AND_INTEREST:
+                case PERCENT_OF_INTEREST:
+                case PERCENT_OF_DISBURSEMENT_AMOUNT:
+
                     loanCharge.setPercentage(newValue);
                     loanCharge.setAmountPercentageAppliedTo(amount);
                     loanChargeAmount = BigDecimal.ZERO;
@@ -441,7 +442,7 @@ public class LoanChargeService {
                     }
                     loanCharge.setAmount(loanCharge.minimumAndMaximumCap(loanChargeAmount));
                     loanCharge.setAmountOutstanding(loanCharge.calculateOutstanding());
-                }
+                break;
             }
             loanCharge.setAmountOrPercentage(newValue);
             applyTaxIfConfigured(loanCharge);
@@ -455,7 +456,7 @@ public class LoanChargeService {
     public void populateDerivedFields(final LoanCharge loanCharge, final BigDecimal amountPercentageAppliedTo,
             final BigDecimal chargeAmount, Integer numberOfRepayments, BigDecimal loanChargeAmount) {
         switch (loanCharge.getChargeCalculation()) {
-            case INVALID -> {
+            case INVALID:
                 loanCharge.setPercentage(null);
                 loanCharge.setAmount(null);
                 loanCharge.setAmountPercentageAppliedTo(null);
@@ -463,8 +464,8 @@ public class LoanChargeService {
                 loanCharge.setAmountOutstanding(BigDecimal.ZERO);
                 loanCharge.setAmountWaived(null);
                 loanCharge.setAmountWrittenOff(null);
-            }
-            case FLAT -> {
+            break;
+            case FLAT:
                 loanCharge.setPercentage(null);
                 loanCharge.setAmountPercentageAppliedTo(null);
                 loanCharge.setAmountPaid(null);
@@ -479,8 +480,11 @@ public class LoanChargeService {
                 loanCharge.setAmountOutstanding(loanCharge.getAmount());
                 loanCharge.setAmountWaived(null);
                 loanCharge.setAmountWrittenOff(null);
-            }
-            case PERCENT_OF_AMOUNT, PERCENT_OF_AMOUNT_AND_INTEREST, PERCENT_OF_INTEREST, PERCENT_OF_DISBURSEMENT_AMOUNT -> {
+            break;
+            case PERCENT_OF_AMOUNT:
+            case PERCENT_OF_AMOUNT_AND_INTEREST:
+            case PERCENT_OF_INTEREST:
+            case PERCENT_OF_DISBURSEMENT_AMOUNT:
                 loanCharge.setPercentage(chargeAmount);
                 loanCharge.setAmountPercentageAppliedTo(amountPercentageAppliedTo);
                 if (loanChargeAmount.compareTo(BigDecimal.ZERO) == 0) {
@@ -491,7 +495,7 @@ public class LoanChargeService {
                 loanCharge.setAmountOutstanding(loanCharge.calculateOutstanding());
                 loanCharge.setAmountWaived(null);
                 loanCharge.setAmountWrittenOff(null);
-            }
+            break;
         }
         loanCharge.setAmountOrPercentage(chargeAmount);
         applyTaxIfConfigured(loanCharge);
@@ -522,7 +526,7 @@ public class LoanChargeService {
         BigDecimal amountPercentageAppliedTo = BigDecimal.ZERO;
         if (loanCharge.getLoan() != null) {
             switch (loanCharge.getChargeCalculation()) {
-                case PERCENT_OF_AMOUNT -> {
+                case PERCENT_OF_AMOUNT:
                     // If charge type is specified due date and loan is multi disburment loan.
                     // Then we need to get as of this loan charge due date how much amount disbursed.
                     if (loanCharge.isDueAtDownPayment()) {
@@ -536,16 +540,20 @@ public class LoanChargeService {
                     } else {
                         amountPercentageAppliedTo = loanCharge.getLoan().getPrincipal().getAmount();
                     }
-                }
-                case PERCENT_OF_AMOUNT_AND_INTEREST -> amountPercentageAppliedTo = loanCharge.getLoan().getPrincipal().getAmount()
-                        .add(loanCharge.getLoan().getTotalInterest());
-                case PERCENT_OF_INTEREST -> amountPercentageAppliedTo = loanCharge.getLoan().getTotalInterest();
-                case PERCENT_OF_DISBURSEMENT_AMOUNT -> {
+                break;
+                case PERCENT_OF_AMOUNT_AND_INTEREST:
+                    amountPercentageAppliedTo = loanCharge.getLoan().getPrincipal().getAmount()
+                            .add(loanCharge.getLoan().getTotalInterest());
+                break;
+                case PERCENT_OF_INTEREST:
+                    amountPercentageAppliedTo = loanCharge.getLoan().getTotalInterest();
+                break;
+                case PERCENT_OF_DISBURSEMENT_AMOUNT:
                     LoanTrancheDisbursementCharge loanTrancheDisbursementCharge = loanCharge.getLoanTrancheDisbursementCharge();
                     amountPercentageAppliedTo = loanTrancheDisbursementCharge.getloanDisbursementDetails().getPrincipal();
-                }
-                default -> {
-                }
+                break;
+                default:
+                break;
             }
         }
         update(loanCharge, amount, dueDate, amountPercentageAppliedTo, numberOfRepayments, BigDecimal.ZERO);
@@ -593,33 +601,7 @@ public class LoanChargeService {
         loanCharge.setPaid(loanCharge.determineIfFullyPaid());
         loanCharge.setExternalId(externalId);
 
-        applyAmortizationConfiguration(loanCharge, loan, chargeDefinition);
-
         return loanCharge;
-    }
-
-    private void applyAmortizationConfiguration(final LoanCharge loanCharge, final Loan loan, final Charge chargeDefinition) {
-        final LoanCharge siblingTrancheCharge = findExistingTrancheLoanCharge(loan, chargeDefinition.getId(), loanCharge);
-        if (siblingTrancheCharge != null) {
-            loanCharge.setAmortizationPeriodType(siblingTrancheCharge.getAmortizationPeriodType());
-            loanCharge.setAmortizationDays(siblingTrancheCharge.getAmortizationDays());
-            loanCharge.setAmortizationCalculationType(siblingTrancheCharge.getAmortizationCalculationType());
-            loanCharge.setAmortizationIncomeType(siblingTrancheCharge.getAmortizationIncomeType());
-            return;
-        }
-        loanCharge.setAmortizationPeriodType(chargeDefinition.getAmortizationPeriodType() == null ? ChargeAmortizationPeriodType.NONE
-                : chargeDefinition.getAmortizationPeriodType());
-        loanCharge.setAmortizationDays(chargeDefinition.getAmortizationDays());
-        loanCharge.setAmortizationCalculationType(chargeDefinition.getAmortizationCalculationType());
-        loanCharge.setAmortizationIncomeType(chargeDefinition.getAmortizationIncomeType());
-    }
-
-    private LoanCharge findExistingTrancheLoanCharge(final Loan loan, final Long chargeId, final LoanCharge created) {
-        if (loan == null || chargeId == null || !created.isTrancheDisbursementCharge()) {
-            return null;
-        }
-        return loan.getCharges().stream().filter(LoanCharge::isActive).filter(LoanCharge::isTrancheDisbursementCharge)
-                .filter(existing -> existing.getCharge() != null && chargeId.equals(existing.getCharge().getId())).findFirst().orElse(null);
     }
 
     public LoanCharge fetchLoanChargesById(final Loan loan, final Long id) {
@@ -745,70 +727,12 @@ public class LoanChargeService {
             loanCharge.getLoanInstallmentCharge().removeAll(chargesToRemoveFromLoanCharge);
             loanCharge.getLoanInstallmentCharge().addAll(chargesToAddIntoLoanCharge);
         }
-        if (loanCharge.getLoan().isProgressiveSchedule()) {
-            waiveInstallmentChargesAgain(loanCharge, newChargeInstallments);
-        }
 
         Money totalAmount = Money.zero(loanCharge.getLoan().getCurrency());
         for (LoanInstallmentCharge charge : loanCharge.getLoanInstallmentCharge()) {
             totalAmount = totalAmount.plus(charge.getAmount());
         }
         loanCharge.setAmount(totalAmount.getAmount());
-    }
-
-    /**
-     * Waives the installment charges, which were made anew, again as the installment fee waivers on the regular
-     * installments waived them: the waivers are not reprocessed. A waiver made after a re-age was made on an
-     * installment of that re-age, which the transaction processor waives again when it replays the re-age.
-     * <p>
-     * A waiver is waived again on the installment it was made on. When that installment is gone, because the re-age
-     * that made it was undone, or cannot take the whole waiver, the rest is waived on the other installment charges
-     * made anew, from the first, so that the schedule keeps what the loan charge keeps waived.
-     */
-    private static void waiveInstallmentChargesAgain(final LoanCharge loanCharge, final List<LoanInstallmentCharge> newInstallmentCharges) {
-        if (loanCharge.getId() == null) {
-            return;
-        }
-        final List<LoanTransaction> transactions = loanCharge.getLoan().getLoanTransactions();
-        final Optional<LoanTransaction> firstReAge = transactions.stream()
-                .filter(transaction -> transaction.isReAge() && transaction.getId() != null)
-                .min(Comparator.comparing(LoanTransaction::getTransactionDate).thenComparing(LoanTransaction::getId));
-        final Map<Integer, BigDecimal> waivers = new HashMap<>();
-        transactions.stream()
-                .filter(transaction -> transaction.isWaiveCharge() && transaction.isNotReversed()
-                        && firstReAge.map(reAge -> !transaction.isMadeAfter(reAge)).orElse(true))
-                .flatMap(transaction -> transaction.getLoanChargesPaid().stream())
-                .filter(paidBy -> paidBy.getInstallmentNumber() != null && paidBy.getLoanCharge() != null
-                        && loanCharge.getId().equals(paidBy.getLoanCharge().getId()))
-                .forEach(paidBy -> waivers.merge(paidBy.getInstallmentNumber(), paidBy.getAmount(), BigDecimal::add));
-        final List<LoanInstallmentCharge> madeAnew = newInstallmentCharges.stream()
-                .filter(installmentCharge -> installmentCharge.getInstallment() != null
-                        && installmentCharge.getInstallment().getInstallmentNumber() != null)
-                .sorted(Comparator.comparing(installmentCharge -> installmentCharge.getInstallment().getInstallmentNumber())).toList();
-        BigDecimal notWaivedOnItsInstallment = BigDecimal.ZERO;
-        for (final Map.Entry<Integer, BigDecimal> waiver : waivers.entrySet()) {
-            final Optional<LoanInstallmentCharge> onItsInstallment = madeAnew.stream()
-                    .filter(installmentCharge -> waiver.getKey().equals(installmentCharge.getInstallment().getInstallmentNumber()))
-                    .findFirst();
-            if (onItsInstallment.isPresent()) {
-                notWaivedOnItsInstallment = notWaivedOnItsInstallment
-                        .add(waiver.getValue().subtract(onItsInstallment.get().waive(waiver.getValue())));
-            } else if (!hasInstallmentCharge(loanCharge, waiver.getKey())) {
-                // an installment charge that was not made anew keeps its waiver
-                notWaivedOnItsInstallment = notWaivedOnItsInstallment.add(waiver.getValue());
-            }
-        }
-        for (final LoanInstallmentCharge installmentCharge : madeAnew) {
-            if (notWaivedOnItsInstallment.signum() <= 0) {
-                break;
-            }
-            notWaivedOnItsInstallment = notWaivedOnItsInstallment.subtract(installmentCharge.waive(notWaivedOnItsInstallment));
-        }
-    }
-
-    private static boolean hasInstallmentCharge(final LoanCharge loanCharge, final Integer installmentNumber) {
-        return loanCharge.getLoanInstallmentCharge().stream().anyMatch(installmentCharge -> installmentCharge.getInstallment() != null
-                && installmentNumber.equals(installmentCharge.getInstallment().getInstallmentNumber()));
     }
 
     private List<LoanInstallmentCharge> generateInstallmentLoanCharges(final Loan loan, final LoanCharge loanCharge) {
@@ -896,9 +820,6 @@ public class LoanChargeService {
             loanCharge.getLoanInstallmentCharge().removeAll(chargesToRemoveFromLoanCharge);
             loanCharge.getLoanInstallmentCharge().addAll(chargesToAddIntoLoanCharge);
         }
-        if (loanCharge.getLoan().isProgressiveSchedule()) {
-            waiveInstallmentChargesAgain(loanCharge, newChargeInstallments);
-        }
 
         Money totalAmount = Money.zero(loanCharge.getLoan().getCurrency());
         for (LoanInstallmentCharge charge : loanCharge.getLoanInstallmentCharge()) {
@@ -943,9 +864,9 @@ public class LoanChargeService {
 
         if (amount != null) {
             switch (loanCharge.getChargeCalculation()) {
-                case INVALID -> {
-                }
-                case FLAT -> {
+                case INVALID:
+                break;
+                case FLAT:
                     BigDecimal roundedAmount;
                     if (loanCharge.isInstalmentFee()) {
                         if (numberOfRepayments == null) {
@@ -959,15 +880,18 @@ public class LoanChargeService {
                         roundedAmount = Money.of(loanCharge.getLoan().getCurrency(), amount).getAmount();
                         loanCharge.setAmount(roundedAmount);
                     }
-                }
-                case PERCENT_OF_AMOUNT, PERCENT_OF_AMOUNT_AND_INTEREST, PERCENT_OF_INTEREST, PERCENT_OF_DISBURSEMENT_AMOUNT -> {
+                break;
+                case PERCENT_OF_AMOUNT:
+                case PERCENT_OF_AMOUNT_AND_INTEREST:
+                case PERCENT_OF_INTEREST:
+                case PERCENT_OF_DISBURSEMENT_AMOUNT:
                     loanCharge.setPercentage(amount);
                     loanCharge.setAmountPercentageAppliedTo(loanPrincipal);
                     if (loanChargeAmount.compareTo(BigDecimal.ZERO) == 0) {
                         loanChargeAmount = loanCharge.percentageOf(loanCharge.getAmountPercentageAppliedTo());
                     }
                     loanCharge.setAmount(loanCharge.minimumAndMaximumCap(loanChargeAmount));
-                }
+                break;
             }
             loanCharge.setAmountOrPercentage(amount);
             applyTaxIfConfigured(loanCharge);
@@ -986,9 +910,9 @@ public class LoanChargeService {
 
         if (amount != null) {
             switch (loanCharge.getChargeCalculation()) {
-                case INVALID -> {
-                }
-                case FLAT -> {
+                case INVALID:
+                break;
+                case FLAT:
                     if (loanCharge.isInstalmentFee()) {
                         if (numberOfRepayments == null) {
                             numberOfRepayments = loanCharge.getLoan().fetchNumberOfInstallmentsAfterExceptions();
@@ -997,15 +921,18 @@ public class LoanChargeService {
                     } else {
                         loanCharge.setAmount(amount);
                     }
-                }
-                case PERCENT_OF_AMOUNT, PERCENT_OF_AMOUNT_AND_INTEREST, PERCENT_OF_INTEREST, PERCENT_OF_DISBURSEMENT_AMOUNT -> {
+                break;
+                case PERCENT_OF_AMOUNT:
+                case PERCENT_OF_AMOUNT_AND_INTEREST:
+                case PERCENT_OF_INTEREST:
+                case PERCENT_OF_DISBURSEMENT_AMOUNT:
                     loanCharge.setPercentage(amount);
                     loanCharge.setAmountPercentageAppliedTo(loanPrincipal);
                     if (loanChargeAmount.compareTo(BigDecimal.ZERO) == 0) {
                         loanChargeAmount = loanCharge.percentageOf(loanCharge.getAmountPercentageAppliedTo());
                     }
                     loanCharge.setAmount(loanCharge.minimumAndMaximumCap(loanChargeAmount));
-                }
+                break;
             }
             loanCharge.setAmountOrPercentage(amount);
             applyTaxIfConfigured(loanCharge);
@@ -1037,23 +964,15 @@ public class LoanChargeService {
 
     private Money calculateInstallmentChargeAmount(final Loan loan, final ChargeCalculationType calculationType,
             final BigDecimal percentage, final LoanRepaymentScheduleInstallment installment) {
-        return calculateInstallmentChargeAmount(loan.getCurrency(), calculationType, percentage,
-                installment.getPrincipal(loan.getCurrency()), installment.getInterestCharged(loan.getCurrency()));
-    }
-
-    /**
-     * The amount of a percentage-based installment fee on an installment with the given principal and interest.
-     */
-    public static Money calculateInstallmentChargeAmount(final MonetaryCurrency currency, final ChargeCalculationType calculationType,
-            final BigDecimal percentage, final Money principal, final Money interest) {
         Money percentOf = switch (calculationType) {
-            case PERCENT_OF_AMOUNT -> principal;
-            case PERCENT_OF_AMOUNT_AND_INTEREST -> principal.plus(interest);
-            case PERCENT_OF_INTEREST -> interest;
-            case PERCENT_OF_DISBURSEMENT_AMOUNT, INVALID, FLAT -> Money.zero(currency);
+            case PERCENT_OF_AMOUNT -> installment.getPrincipal(loan.getCurrency());
+            case PERCENT_OF_AMOUNT_AND_INTEREST ->
+                installment.getPrincipal(loan.getCurrency()).plus(installment.getInterestCharged(loan.getCurrency()));
+            case PERCENT_OF_INTEREST -> installment.getInterestCharged(loan.getCurrency());
+            case PERCENT_OF_DISBURSEMENT_AMOUNT, INVALID, FLAT -> Money.zero(loan.getCurrency());
 
         };
-        return Money.zero(currency) //
+        return Money.zero(loan.getCurrency()) //
                 .plus(LoanCharge.percentageOf(percentOf.getAmount(), percentage));
     }
 
