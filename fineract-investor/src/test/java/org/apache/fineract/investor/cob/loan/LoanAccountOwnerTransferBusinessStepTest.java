@@ -65,10 +65,8 @@ import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanSummary;
 import org.apache.fineract.portfolio.loanaccount.service.LoanBuyDownFeeAmortizationProcessingService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanCapitalizedIncomeAmortizationProcessingService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeAmortizationProcessingService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanJournalEntryPoster;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProduct;
-import org.apache.fineract.portfolio.loanproduct.domain.LoanProductRelatedDetail;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -123,9 +121,6 @@ public class LoanAccountOwnerTransferBusinessStepTest {
     private LoanBuyDownFeeAmortizationProcessingService loanBuyDownFeeAmortizationProcessingService;
 
     @Mock
-    private LoanDeferredChargeAmortizationProcessingService loanDeferredChargeAmortizationProcessingService;
-
-    @Mock
     private ExternalAssetOwnerLoanAttributesWriteService externalAssetOwnerLoanAttributesWriteService;
 
     private LoanAccountOwnerTransferBusinessStep underTest;
@@ -150,7 +145,7 @@ public class LoanAccountOwnerTransferBusinessStepTest {
                 externalAssetOwnerTransferLoanMappingRepository, loanJournalEntryPoster, businessEventNotifierService,
                 loanTransferabilityService, delayedSettlementAttributeService, externalAssetOwnerTransferOutstandingInterestCalculation,
                 loanCapitalizedIncomeAmortizationProcessingService, loanBuyDownFeeAmortizationProcessingService,
-                loanDeferredChargeAmortizationProcessingService, externalAssetOwnerLoanAttributesWriteService);
+                externalAssetOwnerLoanAttributesWriteService);
     }
 
     @AfterEach
@@ -301,7 +296,6 @@ public class LoanAccountOwnerTransferBusinessStepTest {
         assertEquals(processedLoan, loanForProcessing);
 
         verifyNoInteractions(loanTransferabilityService, loanJournalEntryPoster);
-        verifyNoInteractions(loanDeferredChargeAmortizationProcessingService);
 
         ArgumentCaptor<BusinessEvent<?>> businessEventArgumentCaptor = verifyBusinessEvents(2);
         verifyLoanTransferBusinessEvent(businessEventArgumentCaptor, 0, loanForProcessing, secondSaveResult);
@@ -349,7 +343,6 @@ public class LoanAccountOwnerTransferBusinessStepTest {
         verify(loanJournalEntryPoster).postJournalEntriesForExternalOwnerTransfer(loanForProcessing, firstResponseItem, null);
         verifyNoMoreInteractions(loanJournalEntryPoster);
         verifyNoInteractions(externalAssetOwnerLoanAttributesWriteService);
-        verifyNoInteractions(loanDeferredChargeAmortizationProcessingService);
 
         ArgumentCaptor<BusinessEvent<?>> businessEventArgumentCaptor = verifyBusinessEvents(2);
         verifyLoanTransferBusinessEvent(businessEventArgumentCaptor, 0, loanForProcessing, firstResponseItem);
@@ -419,71 +412,10 @@ public class LoanAccountOwnerTransferBusinessStepTest {
 
         verify(loanJournalEntryPoster).postJournalEntriesForExternalOwnerTransfer(loanForProcessing, savedNewTransfer, null);
         verifyNoMoreInteractions(loanJournalEntryPoster);
-        verifyNoInteractions(loanDeferredChargeAmortizationProcessingService);
 
         ArgumentCaptor<BusinessEvent<?>> businessEventArgumentCaptor = verifyBusinessEvents(2);
         verifyLoanTransferBusinessEvent(businessEventArgumentCaptor, 0, loanForProcessing, savedNewTransfer);
         verifyLoanAccountSnapshotBusinessEvent(businessEventArgumentCaptor, 1, loanForProcessing);
-    }
-
-    @ParameterizedTest
-    @MethodSource("loanSaleTransferableDataProvider")
-    public void givenChargeAmortizationEnabledSuccessfulSaleReleasesRemainingDeferredCharge(final boolean isDelayedSettlementEnabled,
-            final ExternalTransferStatus pendingStatus, final ExternalTransferStatus expectedActiveStatus) {
-        final Loan loanForProcessing = Mockito.mock(Loan.class);
-        when(loanForProcessing.getId()).thenReturn(LOAN_ID);
-        when(delayedSettlementAttributeService.isSaleUnderDelayedSettlement(any())).thenReturn(isDelayedSettlementEnabled);
-
-        final LoanProductRelatedDetail loanProductRelatedDetail = Mockito.mock(LoanProductRelatedDetail.class);
-        when(loanForProcessing.getLoanProductRelatedDetail()).thenReturn(loanProductRelatedDetail);
-        when(loanProductRelatedDetail.isEnableChargeAmortization()).thenReturn(true);
-
-        LoanSummary loanSummary = Mockito.mock(LoanSummary.class);
-        when(loanForProcessing.getSummary()).thenReturn(loanSummary);
-
-        ExternalAssetOwnerTransfer pendingTransfer = new ExternalAssetOwnerTransfer();
-        pendingTransfer.setStatus(pendingStatus);
-        when(externalAssetOwnerTransferRepository.findAllByLoanIdAndSettlementDateAndStatusInAndEffectiveDateToGreaterThanEqual(eq(1L),
-                eq(actualDate), any(), eq(FUTURE_DATE_9999_12_31))).thenReturn(List.of(pendingTransfer));
-        when(loanTransferabilityService.isTransferable(loanForProcessing, pendingTransfer)).thenReturn(true);
-
-        ExternalAssetOwnerTransfer savedNewTransfer = new ExternalAssetOwnerTransfer();
-        savedNewTransfer.setStatus(expectedActiveStatus);
-        when(externalAssetOwnerTransferRepository.save(any())).thenReturn(pendingTransfer).thenReturn(savedNewTransfer);
-
-        underTest.execute(loanForProcessing);
-
-        verify(loanDeferredChargeAmortizationProcessingService).processDeferredChargeAmortizationOnLoanSale(loanForProcessing, actualDate,
-                true);
-        verify(externalAssetOwnerTransferLoanMappingRepository).save(any(ExternalAssetOwnerTransferLoanMapping.class));
-    }
-
-    @Test
-    public void givenChargeAmortizationDisabledSuccessfulSaleDoesNotReleaseDeferredCharge() {
-        final Loan loanForProcessing = Mockito.mock(Loan.class);
-        when(loanForProcessing.getId()).thenReturn(LOAN_ID);
-        when(delayedSettlementAttributeService.isSaleUnderDelayedSettlement(any())).thenReturn(false);
-
-        final LoanProductRelatedDetail loanProductRelatedDetail = Mockito.mock(LoanProductRelatedDetail.class);
-        when(loanForProcessing.getLoanProductRelatedDetail()).thenReturn(loanProductRelatedDetail);
-        when(loanProductRelatedDetail.isEnableChargeAmortization()).thenReturn(false);
-
-        LoanSummary loanSummary = Mockito.mock(LoanSummary.class);
-        when(loanForProcessing.getSummary()).thenReturn(loanSummary);
-
-        ExternalAssetOwnerTransfer pendingTransfer = new ExternalAssetOwnerTransfer();
-        pendingTransfer.setStatus(ExternalTransferStatus.PENDING);
-        when(externalAssetOwnerTransferRepository.findAllByLoanIdAndSettlementDateAndStatusInAndEffectiveDateToGreaterThanEqual(eq(1L),
-                eq(actualDate), any(), eq(FUTURE_DATE_9999_12_31))).thenReturn(List.of(pendingTransfer));
-        when(loanTransferabilityService.isTransferable(loanForProcessing, pendingTransfer)).thenReturn(true);
-
-        ExternalAssetOwnerTransfer savedNewTransfer = new ExternalAssetOwnerTransfer();
-        savedNewTransfer.setStatus(ExternalTransferStatus.ACTIVE);
-        when(externalAssetOwnerTransferRepository.save(any())).thenReturn(pendingTransfer).thenReturn(savedNewTransfer);
-
-        underTest.execute(loanForProcessing);
-
-        verifyNoInteractions(loanDeferredChargeAmortizationProcessingService);
     }
 
     private static Stream<Arguments> loanSaleNotTransferableDataProvider() {
@@ -540,7 +472,6 @@ public class LoanAccountOwnerTransferBusinessStepTest {
         assertEquals(processedLoan, loanForProcessing);
 
         verifyNoInteractions(loanJournalEntryPoster);
-        verifyNoInteractions(loanDeferredChargeAmortizationProcessingService);
 
         ArgumentCaptor<BusinessEvent<?>> businessEventArgumentCaptor = verifyBusinessEvents(1);
         verifyLoanTransferBusinessEvent(businessEventArgumentCaptor, 0, loanForProcessing, savedNewTransfer);
