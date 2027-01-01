@@ -154,6 +154,7 @@ public class FeignTrialBalanceSummaryReportTest extends FeignIntegrationTest {
                             .financialActivityId(Long.valueOf(mapping.getFinancialActivityData().getId()))
                             .glAccountId(mapping.getGlAccountData().getId())));
         }
+        schedulerHelper.startScheduler();
     }
 
     @Test

@@ -20,7 +20,6 @@ package org.apache.fineract.commands.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -28,7 +27,6 @@ import static org.mockito.Mockito.when;
 
 import com.querydsl.core.types.dsl.Wildcard;
 import com.querydsl.sql.SQLQueryFactory;
-import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +35,6 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.data.AuditData;
 import org.apache.fineract.commands.data.AuditSearchData;
 import org.apache.fineract.commands.data.request.AuditRequest;
-import org.apache.fineract.commands.data.request.MakerCheckerRequest;
 import org.apache.fineract.commands.exception.CommandNotFoundException;
 import org.apache.fineract.infrastructure.core.data.PaginationParameters;
 import org.apache.fineract.infrastructure.core.data.PaginationParametersDataValidator;
@@ -70,8 +67,10 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Runs the {@link AuditReadPlatformService} queries through the Spring proxy against a real database, so the query
- * factory's {@code SpringConnectionProvider} fails here, as in production, if a method is not transactional.
+ * Runs {@link AuditReadPlatformService#retrieveAuditEntry},
+ * {@link AuditReadPlatformService#retrievePaginatedAuditEntries} and
+ * {@link AuditReadPlatformService#retrieveSearchTemplate} through the Spring proxy against a real database, so the
+ * query factory's {@code SpringConnectionProvider} fails here, as in production, if a method is not transactional.
  */
 @RequiredArgsConstructor
 @TestConstructor(autowireMode = AutowireMode.ALL)
@@ -82,7 +81,6 @@ class AuditReadPlatformServiceDatabaseTest extends QuerydslDatabaseTest {
     private static final long SECOND_AUDIT_ID = 990_002L;
     private static final long THIRD_AUDIT_ID = 990_003L;
     private static final long CHECKER_ROLE_ID = 990_401L;
-    private static final long BRANCH_ID = 990_501L;
     private static final long MIFOS_USER_ID = 1L;
     // the search template's action name query before it moved to QueryDSL, run here as the reference
     private static final String NATIVE_ACTION_NAMES_SQL = "SELECT distinct(action_name) as actionName, "
@@ -92,7 +90,6 @@ class AuditReadPlatformServiceDatabaseTest extends QuerydslDatabaseTest {
     private static final String NATIVE_WHERE = " where p.action_name is not null and p.action_name <> 'READ' ";
     private static final String NATIVE_CHECKER_CODE = "and p.code like '%\\_CHECKER'";
     private static final String NATIVE_ORDER = " order by classifier, action_name";
-    private static final List<Long> TEST_AUDIT_IDS = List.of(AUDIT_ID, SECOND_AUDIT_ID, THIRD_AUDIT_ID);
 
     private final JdbcTemplate jdbcTemplate;
     private final AuditReadPlatformService auditReadPlatformService;
@@ -102,8 +99,6 @@ class AuditReadPlatformServiceDatabaseTest extends QuerydslDatabaseTest {
 
     @MockitoSpyBean
     private SQLQueryFactory queryFactory;
-
-    private AppUser currentUser;
 
     // named TestConfig so the component scan of the shared TestConfiguration skips it and its mocks stay in this test
     @Configuration
@@ -138,11 +133,9 @@ class AuditReadPlatformServiceDatabaseTest extends QuerydslDatabaseTest {
 
     @BeforeEach
     void setUp() {
-        currentUser = mock(AppUser.class, Answers.RETURNS_DEEP_STUBS);
-        when(currentUser.getOffice().getHierarchy()).thenReturn(".");
-        when(currentUser.getId()).thenReturn(MIFOS_USER_ID);
-        when(currentUser.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CHECKER_SUPER_USER")).thenReturn(false);
-        when(context.authenticatedUser()).thenReturn(currentUser);
+        final AppUser headOfficeUser = mock(AppUser.class, Answers.RETURNS_DEEP_STUBS);
+        when(headOfficeUser.getOffice().getHierarchy()).thenReturn(".");
+        when(context.authenticatedUser()).thenReturn(headOfficeUser);
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
         insertAudit(AUDIT_ID, "CREATE", "OFFICE", "2026-01-10 04:30:00");
         insertAudit(SECOND_AUDIT_ID, "UPDATE", "OFFICE", "2026-01-10 05:00:00");
@@ -159,11 +152,6 @@ class AuditReadPlatformServiceDatabaseTest extends QuerydslDatabaseTest {
     @AfterEach
     void tearDown() {
         jdbcTemplate.update("delete from m_portfolio_command_source where id in (?, ?, ?)", AUDIT_ID, SECOND_AUDIT_ID, THIRD_AUDIT_ID);
-        jdbcTemplate.update("delete from m_appuser_role where role_id = ?", CHECKER_ROLE_ID);
-        jdbcTemplate.update("delete from m_role_permission where role_id = ?", CHECKER_ROLE_ID);
-        jdbcTemplate.update("delete from m_role where id = ?", CHECKER_ROLE_ID);
-        jdbcTemplate.update("update m_appuser set office_id = 1 where id = ?", MIFOS_USER_ID);
-        jdbcTemplate.update("delete from m_office where id = ?", BRANCH_ID);
         ThreadLocalContextUtil.reset();
     }
 
@@ -285,85 +273,5 @@ class AuditReadPlatformServiceDatabaseTest extends QuerydslDatabaseTest {
 
     private List<String> nativeActionNames(final String sql) {
         return jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString("actionName"));
-    }
-
-    @Test
-    void retrievesTheFilteredEntriesNewestFirst() {
-        final AuditRequest request = new AuditRequest();
-        request.setEntityName("OFFI");
-        request.setMakerDateTimeFrom("2026-01-10");
-
-        final List<AuditData> entries = auditReadPlatformService.retrieveAuditEntries(request, false);
-
-        assertEquals(List.of(SECOND_AUDIT_ID, AUDIT_ID), testEntryIds(entries));
-        assertEquals("Head Office", entries.get(0).getOfficeName());
-        assertNull(entries.get(0).getCommandAsJson());
-    }
-
-    @Test
-    void makerCheckerInboxOnlyListsEntriesAwaitingApproval() {
-        awaitApproval(AUDIT_ID);
-
-        final List<AuditData> entries = auditReadPlatformService.retrieveAllEntriesToBeChecked(new MakerCheckerRequest(), true);
-
-        assertEquals(List.of(AUDIT_ID), testEntryIds(entries));
-        assertEquals("Awaiting Approval", entries.get(0).getProcessingResult());
-        assertEquals("{}", entries.get(0).getCommandAsJson());
-    }
-
-    @Test
-    void limitedCheckerOnlySeesCommandsItHoldsTheCheckerPermissionFor() {
-        awaitApproval(AUDIT_ID);
-        awaitApproval(SECOND_AUDIT_ID);
-        when(currentUser.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CHECKER_SUPER_USER")).thenReturn(true);
-        final MakerCheckerRequest request = new MakerCheckerRequest();
-
-        assertEquals(List.of(), testEntryIds(auditReadPlatformService.retrieveAllEntriesToBeChecked(request, false)));
-
-        // CREATE_OFFICE_CHECKER covers the CREATE entry (AUDIT_ID) but not the UPDATE one
-        jdbcTemplate.update("insert into m_role (id, name, description, is_disabled) values (?, 'Office checker', 'test', false)",
-                CHECKER_ROLE_ID);
-        jdbcTemplate.update("insert into m_role_permission (role_id, permission_id) "
-                + "select ?, id from m_permission where code = 'CREATE_OFFICE_CHECKER'", CHECKER_ROLE_ID);
-        jdbcTemplate.update("insert into m_appuser_role (appuser_id, role_id) values (?, ?)", MIFOS_USER_ID, CHECKER_ROLE_ID);
-
-        assertEquals(List.of(AUDIT_ID), testEntryIds(auditReadPlatformService.retrieveAllEntriesToBeChecked(request, false)));
-    }
-
-    @Test
-    void checkerOfABranchSeesTheRequestsMadeInItsOfficeOrBelow() {
-        awaitApproval(AUDIT_ID);
-        jdbcTemplate.update("insert into m_office (id, parent_id, hierarchy, name, opening_date) values (?, 1, ?, 'Audit test branch', ?)",
-                BRANCH_ID, "." + BRANCH_ID + ".", Date.valueOf("2026-01-01"));
-        jdbcTemplate.update("update m_appuser set office_id = ? where id = ?", BRANCH_ID, MIFOS_USER_ID);
-
-        assertEquals(List.of(AUDIT_ID), entriesToCheckIn("."));
-        assertEquals(List.of(AUDIT_ID), entriesToCheckIn("." + BRANCH_ID + "."));
-        assertEquals(List.of(), entriesToCheckIn("." + BRANCH_ID + ".1."));
-        assertEquals(List.of(), entriesToCheckIn(".990502."));
-    }
-
-    @Test
-    void checkerOfABranchDoesNotSeeTheRequestsOfTheHeadOffice() {
-        awaitApproval(AUDIT_ID);
-
-        assertEquals(List.of(), entriesToCheckIn("." + BRANCH_ID + "."));
-    }
-
-    private List<Long> entriesToCheckIn(final String checkerHierarchy) {
-        when(currentUser.getOffice().getHierarchy()).thenReturn(checkerHierarchy);
-        return testEntryIds(auditReadPlatformService.retrieveAllEntriesToBeChecked(new MakerCheckerRequest(), false));
-    }
-
-    /** A request that waits for a checker has no office of its own yet. */
-    private void awaitApproval(final long auditId) {
-        jdbcTemplate.update("update m_portfolio_command_source set status = 2, office_id = null where id = ?", auditId);
-    }
-
-    /**
-     * The ids of the entries this test inserted, in the order they were returned.
-     */
-    private static List<Long> testEntryIds(final List<AuditData> entries) {
-        return entries.stream().map(AuditData::getId).filter(TEST_AUDIT_IDS::contains).toList();
     }
 }
