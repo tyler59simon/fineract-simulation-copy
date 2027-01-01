@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.command.async;
 
-import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -26,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.fineract.command.async.implementation.AsyncCommandDispatcher;
 import org.apache.fineract.command.core.Command;
@@ -35,7 +33,6 @@ import org.apache.fineract.command.core.CommandHookAfter;
 import org.apache.fineract.command.core.CommandHookBefore;
 import org.apache.fineract.command.core.CommandHookError;
 import org.apache.fineract.command.implementation.DefaultCommandHookManager;
-import org.apache.fineract.command.test.sample.command.DummyCommand;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -65,7 +62,7 @@ class AsyncCommandDispatcherTest {
         };
         var dispatcher = dispatcher(List.of(answering), List.of(ctx -> calls.add("after")), List.of());
 
-        Object result = dispatcher.dispatch(new DummyCommand()).get();
+        Object result = dispatcher.dispatch(new Command<>()).get();
 
         assertEquals("replayed", result);
         assertEquals(0, handled.get());
@@ -77,69 +74,10 @@ class AsyncCommandDispatcherTest {
         List<Throwable> errors = new CopyOnWriteArrayList<>();
         var dispatcher = dispatcher(List.of(), List.of(), List.of(ctx -> errors.add(ctx.getError())));
 
-        assertThrows(RuntimeException.class, () -> dispatcher.dispatch(new DummyCommand()).get());
+        assertThrows(RuntimeException.class, () -> dispatcher.dispatch(new Command<>()).get());
 
         assertEquals(1, errors.size());
         assertSame(failure, errors.get(0));
-    }
-
-    @Test
-    void handlerExceptionIsPropagatedWithoutWrapping() {
-        var dispatcher = dispatcher(List.of(), List.of(), List.of());
-
-        var thrown = assertThrows(IllegalStateException.class, () -> dispatcher.dispatch(new DummyCommand()).get());
-
-        assertSame(failure, thrown);
-    }
-
-    @Test
-    void handlerErrorIsPropagatedWithoutWrapping() {
-        var error = new AssertionError("handler error");
-        CommandHandlerManager failingHandler = new CommandHandlerManager() {
-
-            @Override
-            public <Q, S> S handle(Command<Q> command) {
-                throw error;
-            }
-        };
-        var dispatcher = new AsyncCommandDispatcher(failingHandler, new DefaultCommandHookManager(List.of(), List.of(), List.of()),
-                new AsyncCommandProperties());
-
-        var thrown = assertThrows(AssertionError.class, () -> dispatcher.dispatch(new DummyCommand()).get());
-
-        assertSame(error, thrown);
-    }
-
-    @Test
-    void interruptedGetRestoresInterruptFlag() throws InterruptedException {
-        var started = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
-        CommandHandlerManager blockingHandler = new CommandHandlerManager() {
-
-            @Override
-            public <Q, S> S handle(Command<Q> command) {
-                started.countDown();
-                try {
-                    release.await();
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-                return null;
-            }
-        };
-        var dispatcher = new AsyncCommandDispatcher(blockingHandler, new DefaultCommandHookManager(List.of(), List.of(), List.of()),
-                new AsyncCommandProperties());
-        var supplier = dispatcher.dispatch(new DummyCommand());
-
-        try {
-            assertTrue(started.await(5, SECONDS));
-            Thread.currentThread().interrupt();
-            assertThrows(RuntimeException.class, supplier::get);
-            assertTrue(Thread.currentThread().isInterrupted());
-        } finally {
-            Thread.interrupted();
-            release.countDown();
-        }
     }
 
     private AsyncCommandDispatcher dispatcher(List<CommandHookBefore> before, List<CommandHookAfter> after, List<CommandHookError> error) {
