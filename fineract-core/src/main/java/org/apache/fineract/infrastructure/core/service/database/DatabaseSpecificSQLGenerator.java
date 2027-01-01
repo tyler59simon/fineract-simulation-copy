@@ -20,19 +20,13 @@ package org.apache.fineract.infrastructure.core.service.database;
 
 import static java.lang.String.format;
 
-import com.querydsl.sql.MySQLTemplates;
-import com.querydsl.sql.PostgreSQLTemplates;
-import com.querydsl.sql.SQLTemplates;
 import java.math.BigInteger;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
@@ -48,12 +42,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class DatabaseSpecificSQLGenerator {
 
-    private static final String SELECT_PREFIX = SQLTemplates.DEFAULT.getSelect().toUpperCase(Locale.ROOT);
-    private static final SQLTemplates QUOTED_MYSQL_TEMPLATES = MySQLTemplates.builder().quote().build();
-    private static final SQLTemplates QUOTED_POSTGRESQL_TEMPLATES = PostgreSQLTemplates.builder().quote().build();
-
     private final DatabaseTypeResolver databaseTypeResolver;
     private final RoutingDataSource dataSource;
+    public static final String SELECT_CLAUSE = "SELECT %s";
     public static final int IN_CLAUSE_MAX_PARAMS = 10_000;
 
     public DatabaseType getDialect() {
@@ -62,9 +53,9 @@ public class DatabaseSpecificSQLGenerator {
 
     public String escape(String arg) {
         if (databaseTypeResolver.isMySQL()) {
-            return format("`%s`", arg.replace("`", "``"));
+            return format("`%s`", arg);
         } else if (databaseTypeResolver.isPostgreSQL()) {
-            return format("\"%s\"", arg.replace("\"", "\"\""));
+            return format("\"%s\"", arg);
         }
         return arg;
     }
@@ -142,27 +133,9 @@ public class DatabaseSpecificSQLGenerator {
 
     public String currentTenantDateTime() {
         if (databaseTypeResolver.isMySQL()) {
-            return format("TIMESTAMP('%s')", DateUtils.getLocalDateTimeOfTenant().format(DateUtils.DEFAULT_DATETIME_FORMATTER));
+            return format("TIMESTAMP('%s')", DateUtils.getLocalDateTimeOfSystem().format(DateUtils.DEFAULT_DATETIME_FORMATTER));
         } else if (databaseTypeResolver.isPostgreSQL()) {
-            return format("TIMESTAMP '%s'", DateUtils.getLocalDateTimeOfTenant().format(DateUtils.DEFAULT_DATETIME_FORMATTER));
-        } else {
-            throw new IllegalStateException("Database type is not supported for current date time" + databaseTypeResolver.databaseType());
-        }
-    }
-
-    /**
-     * Now, as a report reads it: the business date at the tenant's current time of day. Where the business date has not
-     * been moved away from the tenant's own date, which is the usual case, this is the tenant date and time. Where it
-     * has been moved, the date part still agrees with {@link #currentBusinessDate()}, so SQL that asks for today twice
-     * - once as a date and once as a timestamp - is answered from one day.
-     */
-    public String currentBusinessDateTime() {
-        final LocalDateTime businessDateTime = LocalDateTime.of(DateUtils.getBusinessLocalDate(),
-                DateUtils.getLocalDateTimeOfTenant().toLocalTime());
-        if (databaseTypeResolver.isMySQL()) {
-            return format("TIMESTAMP('%s')", businessDateTime.format(DateUtils.DEFAULT_DATETIME_FORMATTER));
-        } else if (databaseTypeResolver.isPostgreSQL()) {
-            return format("TIMESTAMP '%s'", businessDateTime.format(DateUtils.DEFAULT_DATETIME_FORMATTER));
+            return format("TIMESTAMP '%s'", DateUtils.getLocalDateTimeOfSystem().format(DateUtils.DEFAULT_DATETIME_FORMATTER));
         } else {
             throw new IllegalStateException("Database type is not supported for current date time" + databaseTypeResolver.databaseType());
         }
@@ -238,13 +211,11 @@ public class DatabaseSpecificSQLGenerator {
         if (fields == null || fields.isEmpty()) {
             return "";
         }
-        final UnaryOperator<String> quoteField = switch (getDialect()) {
-            case MYSQL -> QUOTED_MYSQL_TEMPLATES::quoteIdentifier;
-            case POSTGRESQL -> QUOTED_POSTGRESQL_TEMPLATES::quoteIdentifier;
-            case null -> UnaryOperator.identity();
-        };
-        final String select = embedded ? "" : SELECT_PREFIX;
-        return select + fields.stream().map(quoteField).map(field -> alias(field, alias)).collect(Collectors.joining(", "));
+        String select = "";
+        if (!embedded) {
+            select = "SELECT ";
+        }
+        return select + fields.stream().map(e -> alias(escape(e), alias)).collect(Collectors.joining(", "));
     }
 
     public String buildFrom(String definition, String alias, boolean embedded) {

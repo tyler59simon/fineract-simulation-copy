@@ -48,7 +48,7 @@ import org.apache.fineract.portfolio.interestratechart.domain.InterestRateChartS
 @RequiredArgsConstructor
 public class InterestIncentiveAssembler {
 
-    protected final FromJsonHelper fromApiJsonHelper;
+    private final FromJsonHelper fromApiJsonHelper;
 
     public Collection<InterestIncentives> assembleIncentivesFrom(final JsonElement element, InterestRateChartSlab interestRateChartSlab,
             final Locale locale) {

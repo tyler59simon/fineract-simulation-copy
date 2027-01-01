@@ -114,7 +114,7 @@ public class ShareAccountDividendReadPlatformServiceImpl implements ShareAccount
             sql = sb.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.sql;
         }
 

@@ -56,7 +56,7 @@ class DatatableWriteServiceImplDeleteEntityEntriesTest {
     private BusinessEventNotifierService businessEventNotifierService;
 
     @InjectMocks
-    private DatatableEntryWriteServiceImpl underTest;
+    private DatatableWriteServiceImpl underTest;
 
     @Test
     void deletesTheEntityRowsFromEveryRegisteredDatatable() {

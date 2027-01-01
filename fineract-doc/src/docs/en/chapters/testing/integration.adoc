@@ -43,8 +43,8 @@ There is a separate task per database engine: `createPGDB` for PostgreSQL, `crea
 
 === Fineract Instance
 
-The build never starts a server. `:integration-tests:test`, `:twofactor-tests:test`, `:oauth2-tests:test` and
-`:oauth2-twofactor-tests:test` all run against whatever is already answering at the address in <<Default Connection Settings>>, so you have to bring
+The build never starts a server. `:integration-tests:test`, `:twofactor-tests:test` and `:oauth2-tests:test` all
+run against whatever is already answering at the address in <<Default Connection Settings>>, so you have to bring
 an instance up yourself first. Start it any of these three ways.
 
 ==== Docker Compose (recommended)
@@ -118,7 +118,7 @@ Boot jar through the jib image, so this is the only place a WAR-specific regress
 
 ==== Authentication modes
 
-`twofactor-tests`, `oauth2-tests` and `oauth2-twofactor-tests` need the server started with a different authentication mode than the default,
+`twofactor-tests` and `oauth2-tests` need the server started with a different authentication mode than the default,
 so they cannot run against the same instance as `integration-tests`. Layer the matching compose override on top and
 recreate the `fineract` service:
 
@@ -133,16 +133,7 @@ docker compose -f docker-compose-postgresql-test.yml -f docker-compose-twofactor
 docker compose -f docker-compose-postgresql-test.yml -f docker-compose-oauth2-test.yml \
   up -d --force-recreate fineract
 ./gradlew :oauth2-tests:test
-
-# OAuth2 with two-factor authentication
-docker compose -f docker-compose-postgresql-test.yml -f docker-compose-oauth2-twofactor-test.yml \
-  up -d --force-recreate fineract
-./gradlew :oauth2-twofactor-tests:test
 ----
-
-Both two-factor suites read the one-time password from an e-mail that the server sends to an SMTP server the test
-starts on the host. CI points the `SMTP_Email_Account` external service at `host.docker.internal` before running them
-(`configure_twofactor_smtp_host` in `.github/workflows/build-postgresql.yml`); do the same when you run them locally.
 
 == Configuration
 
@@ -431,26 +422,6 @@ runAsNonByPass(() -> {
 });
 ----
 
-==== Scheduler Jobs
-
-The scheduler of the server is stopped before each test class. The seeded cron jobs follow the real clock, not the business date of the test. If they run, they can add transactions to the data that a test examines.
-
-A test can run a job manually while the scheduler is stopped. If a test needs a cron trigger, start the scheduler in the test and stop it again in a `finally` block:
-
-[source,java]
-----
-// Run a job manually. The scheduler stays stopped.
-SchedulerJobHelper.executeAndAwaitJob("Add Accrual Transactions");
-
-// Use a cron trigger
-try {
-    SchedulerJobHelper.startSchedulerWithoutMissedJobs();
-    // Test operations that need the cron trigger
-} finally {
-    SchedulerJobHelper.stopSchedulerAndAwaitRunningJobs();
-}
-----
-
 ==== Verification Methods
 
 [source,java]
@@ -653,7 +624,7 @@ public void testLoanWithMultipleDisbursements() {
 [source,bash]
 ----
 # Verify Fineract is running
-curl -k https://localhost:8443/fineract-provider/actuator/health
+curl -k https://localhost:8443/actuator/health
 
 # Check if port is available
 netstat -tulpn | grep 8443
