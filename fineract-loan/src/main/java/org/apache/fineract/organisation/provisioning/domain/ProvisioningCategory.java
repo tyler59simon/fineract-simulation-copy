@@ -86,9 +86,10 @@ public class ProvisioningCategory extends AbstractPersistableCustom<Long> {
         if (obj == this) {
             return true;
         }
-        if (!(obj instanceof ProvisioningCategory pc)) {
+        if (!(obj instanceof ProvisioningCategory)) {
             return false;
         }
+        ProvisioningCategory pc = (ProvisioningCategory) obj;
         return pc.getCategoryName().equals(this.categoryName);
     }
 

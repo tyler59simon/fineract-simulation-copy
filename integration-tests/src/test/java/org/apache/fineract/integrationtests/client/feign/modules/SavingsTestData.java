@@ -86,7 +86,6 @@ public final class SavingsTestData {
         public static final int QUARTERLY = 5;
         public static final int BI_ANNUAL = 6;
         public static final int ANNUAL = 7;
-        public static final int ANNIVERSARY_MONTHLY = 8;
 
         private InterestPostingPeriodType() {}
     }

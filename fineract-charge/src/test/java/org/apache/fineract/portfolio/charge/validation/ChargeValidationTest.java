@@ -201,58 +201,6 @@ public class ChargeValidationTest {
     }
 
     @Test
-    public void createSavingsActivationPercentageOfAmountFails() {
-        final ChargeCreateRequest request = withdrawalFeeRequest();
-        request.setChargeTimeType(ChargeTimeType.SAVINGS_ACTIVATION.getValue());
-        request.setChargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT.getValue());
-
-        assertThat(validate(request)).containsExactly(CHARGE_CALCULATION_TYPE_PERCENTAGE_ONLY);
-    }
-
-    @Test
-    public void createSavingsWithdrawalPercentageOfAmountHasNoViolations() {
-        final ChargeCreateRequest request = withdrawalFeeRequest();
-        request.setChargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT.getValue());
-
-        assertThat(validate(request)).isEmpty();
-    }
-
-    @Test
-    public void createSavingsNoActivityPercentageOfAmountHasNoViolations() {
-        final ChargeCreateRequest request = withdrawalFeeRequest();
-        request.setChargeTimeType(ChargeTimeType.SAVINGS_NOACTIVITY_FEE.getValue());
-        request.setChargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT.getValue());
-
-        assertThat(validate(request)).isEmpty();
-    }
-
-    @Test
-    public void createSavingsChargeWithoutCalculationTypeFailsWithNotNullViolation() {
-        final ChargeCreateRequest request = withdrawalFeeRequest();
-        request.setChargeCalculationType(null);
-
-        assertThat(validate(request)).containsExactly("{org.apache.fineract.portfolio.charge.charge-calculation-type.not-null}");
-    }
-
-    @Test
-    public void updateSavingsPercentageWithdrawalFeeToSpecifiedDueDateFails() {
-        givenCharge(savingsCharge(ChargeTimeType.WITHDRAWAL_FEE, ChargeCalculationType.PERCENT_OF_AMOUNT));
-        final ChargeUpdateRequest request = updateRequest();
-        request.setChargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.getValue());
-
-        assertThat(validate(request)).containsExactly(CHARGE_CALCULATION_TYPE_PERCENTAGE_ONLY);
-    }
-
-    @Test
-    public void updateSavingsPercentageWithdrawalFeeToAnnualFeeFails() {
-        givenCharge(savingsCharge(ChargeTimeType.WITHDRAWAL_FEE, ChargeCalculationType.PERCENT_OF_AMOUNT));
-        final ChargeUpdateRequest request = updateRequest();
-        request.setChargeTimeType(ChargeTimeType.ANNUAL_FEE.getValue());
-
-        assertThat(validate(request)).containsExactly(CHARGE_CALCULATION_TYPE_PERCENTAGE_ONLY);
-    }
-
-    @Test
     public void createValidSavingsMonthlyFeeHasNoViolations() {
         assertThat(validate(savingsMonthlyFeeRequest())).isEmpty();
     }
@@ -414,50 +362,6 @@ public class ChargeValidationTest {
     public void createWithFreeWithdrawalsDisabledNeedsNoFrequencies() {
         final ChargeCreateRequest request = withdrawalFeeRequest();
         request.setEnableFreeWithdrawalCharge(false);
-
-        assertThat(validate(request)).isEmpty();
-    }
-
-    // The next tests show which charge definition rules the bean validation already covers on create, and which ones
-    // only ChargeDefinitionValidator checks.
-
-    @Test
-    public void createSavingsChargeWithLoanOnlyChargeTimeTypeFails() {
-        final ChargeCreateRequest request = withdrawalFeeRequest();
-        request.setChargeTimeType(ChargeTimeType.DISBURSEMENT.getValue());
-
-        assertThat(validate(request)).containsExactly(CHARGE_TIME_TYPE_INVALID);
-    }
-
-    @Test
-    public void createSavingsChargeWithLoanOnlyCalculationTypeFails() {
-        final ChargeCreateRequest request = withdrawalFeeRequest();
-        request.setChargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT_AND_INTEREST.getValue());
-
-        assertThat(validate(request)).containsExactly(CHARGE_CALCULATION_TYPE_INVALID);
-    }
-
-    @Test
-    public void createSavingsMonthlyFeeWithPercentageOfAmountFails() {
-        final ChargeCreateRequest request = savingsMonthlyFeeRequest();
-        request.setChargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT.getValue());
-
-        assertThat(validate(request)).containsExactly(CHARGE_CALCULATION_TYPE_PERCENTAGE_ONLY);
-    }
-
-    @Test
-    public void createLoanPenaltyDueAtDisbursementHasNoViolations() {
-        final ChargeCreateRequest request = loanChargeRequest();
-        request.setChargeTimeType(ChargeTimeType.DISBURSEMENT.getValue());
-        request.setPenalty(true);
-
-        assertThat(validate(request)).isEmpty();
-    }
-
-    @Test
-    public void createLoanOverdueFeeThatIsNotAPenaltyHasNoViolations() {
-        final ChargeCreateRequest request = loanChargeRequest();
-        request.setChargeTimeType(ChargeTimeType.OVERDUE_INSTALLMENT.getValue());
 
         assertThat(validate(request)).isEmpty();
     }

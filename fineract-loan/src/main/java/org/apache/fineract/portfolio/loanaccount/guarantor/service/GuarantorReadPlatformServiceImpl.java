@@ -208,11 +208,12 @@ public class GuarantorReadPlatformServiceImpl implements GuarantorReadPlatformSe
 
         GuarantorFundingMapper(final GuarantorTransactionMapper guarantorTransactionMapper) {
             this.guarantorTransactionMapper = guarantorTransactionMapper;
-            String sb = " gfd.id as gfdId," + " gfd.amount as amount, gfd.amount_released_derived as amountReleased, "
-                    + " gfd.amount_remaining_derived as amountRemaining, "
-                    + " gfd.amount_transfered_derived as amountTransfered, gfd.status_enum as statusEnum, "
-                    + " sa.id as savingsId, sa.account_no as accountNumber ";
-            sql = sb;
+            StringBuilder sb = new StringBuilder(" gfd.id as gfdId,");
+            sb.append(" gfd.amount as amount, gfd.amount_released_derived as amountReleased, ");
+            sb.append(" gfd.amount_remaining_derived as amountRemaining, ");
+            sb.append(" gfd.amount_transfered_derived as amountTransfered, gfd.status_enum as statusEnum, ");
+            sb.append(" sa.id as savingsId, sa.account_no as accountNumber ");
+            sql = sb.toString();
         }
 
         private String schema() {
@@ -262,10 +263,12 @@ public class GuarantorReadPlatformServiceImpl implements GuarantorReadPlatformSe
         private final String sql;
 
         GuarantorTransactionMapper() {
-            String sb = " gt.id as gtId," + "gt.is_reversed as reversed," + " oht.id as ohtId, oht.amount as transactionAmount, "
-                    + " oht.transaction_type_enum as transactionType, "
-                    + " oht.transaction_date as transactionDate, oht.is_reversed as transactionReversed ";
-            sql = sb;
+            StringBuilder sb = new StringBuilder(" gt.id as gtId,");
+            sb.append("gt.is_reversed as reversed,");
+            sb.append(" oht.id as ohtId, oht.amount as transactionAmount, ");
+            sb.append(" oht.transaction_type_enum as transactionType, ");
+            sb.append(" oht.transaction_date as transactionDate, oht.is_reversed as transactionReversed ");
+            sql = sb.toString();
         }
 
         private String schema() {
@@ -293,6 +296,9 @@ public class GuarantorReadPlatformServiceImpl implements GuarantorReadPlatformSe
 
     }
 
+    /**
+     * @param guarantorData
+     */
     private GuarantorData mergeDetailsForClientOrStaffGuarantor(final GuarantorData guarantorData) {
         if (guarantorData.isExistingClient()) {
             if (isClientVisibleToCurrentUser(guarantorData.getEntityId())) {
@@ -339,12 +345,14 @@ public class GuarantorReadPlatformServiceImpl implements GuarantorReadPlatformSe
         private final String sql;
 
         ObligeeMapper() {
-            String sb = "SELECT cl.firstname, cl.lastname,cl.display_name as displayName, loan.account_no as loanAccountNumber, loan.principal_amount as loanAmount, gfd.amount as guaranteedAmount, "
-                    + "gfd.amount_released_derived as amountReleased, gfd.amount_transfered_derived as amountTransferred FROM m_guarantor mg"
-                    + " JOIN m_guarantor_funding_details gfd on mg.id = gfd.guarantor_id "
-                    + " JOIN m_client mc ON mg.entity_id = mc.id AND mc.id = ? JOIN m_loan loan ON mg.loan_id = loan.id "
-                    + " JOIN m_client cl ON loan.client_id = cl.id ";
-            sql = sb;
+            StringBuilder sb = new StringBuilder(
+                    "SELECT cl.firstname, cl.lastname,cl.display_name as displayName, loan.account_no as loanAccountNumber, loan.principal_amount as loanAmount, gfd.amount as guaranteedAmount, ");
+            sb.append(
+                    "gfd.amount_released_derived as amountReleased, gfd.amount_transfered_derived as amountTransferred FROM m_guarantor mg");
+            sb.append(" JOIN m_guarantor_funding_details gfd on mg.id = gfd.guarantor_id ");
+            sb.append(" JOIN m_client mc ON mg.entity_id = mc.id AND mc.id = ? JOIN m_loan loan ON mg.loan_id = loan.id ");
+            sb.append(" JOIN m_client cl ON loan.client_id = cl.id ");
+            sql = sb.toString();
         }
 
         private String schema() {
