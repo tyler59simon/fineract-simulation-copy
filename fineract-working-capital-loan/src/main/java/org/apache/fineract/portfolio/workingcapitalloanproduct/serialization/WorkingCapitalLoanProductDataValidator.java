@@ -116,8 +116,6 @@ public class WorkingCapitalLoanProductDataValidator {
                     WorkingCapitalLoanProductConstants.allowAttributeOverridesParamName, //
                     WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, //
                     WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, //
-                    WorkingCapitalLoanProductConstants.chargebackRaisesDelinquencyMinimumPaymentParamName, //
-                    WorkingCapitalLoanProductConstants.chargebackRaisesBreachMinimumPaymentParamName, //
                     WorkingCapitalLoanProductConstants.breachGraceDaysParamName, //
                     WorkingCapitalLoanProductConstants.breachStartTypeParamName, //
                     WorkingCapitalLoanProductConstants.accountingRuleParamName, //
@@ -497,19 +495,6 @@ public class WorkingCapitalLoanProductDataValidator {
                         WorkingCapitalDependentSettingsValidator.isSet(breachStartTypeValue), effectiveBreachId,
                         WorkingCapitalLoanProductConstants.cannotEnableBreachStartTypeWithoutBreach);
             }
-        }
-
-        validateBooleanIfPresent(element, baseDataValidator,
-                WorkingCapitalLoanProductConstants.chargebackRaisesDelinquencyMinimumPaymentParamName);
-        validateBooleanIfPresent(element, baseDataValidator,
-                WorkingCapitalLoanProductConstants.chargebackRaisesBreachMinimumPaymentParamName);
-    }
-
-    private void validateBooleanIfPresent(final JsonElement element, final DataValidatorBuilder baseDataValidator, final String paramName) {
-        if (this.fromApiJsonHelper.parameterExists(paramName, element)) {
-            // Read as text: the boolean parser turns any other text into false.
-            baseDataValidator.reset().parameter(paramName).value(this.fromApiJsonHelper.extractStringNamed(paramName, element)).notBlank()
-                    .validateForBooleanValue();
         }
     }
 

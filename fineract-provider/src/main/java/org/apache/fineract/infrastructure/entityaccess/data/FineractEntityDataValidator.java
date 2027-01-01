@@ -158,15 +158,11 @@ public class FineractEntityDataValidator {
     }
 
     public void checkForLoanProducts(final Long id) {
-        if (!this.loanProductRepository.existsById(id)) {
-            throw new LoanProductNotFoundException(id);
-        }
+        this.loanProductRepository.findById(id).orElseThrow(() -> new LoanProductNotFoundException(id));
     }
 
     public void checkForSavingsProducts(final Long id) {
-        if (!this.savingsProductRepository.existsById(id)) {
-            throw new SavingsProductNotFoundException(id);
-        }
+        this.savingsProductRepository.findById(id).orElseThrow(() -> new SavingsProductNotFoundException(id));
     }
 
     public void checkForCharges(final Long id) {
@@ -174,9 +170,7 @@ public class FineractEntityDataValidator {
     }
 
     public void checkForRoles(final Long id) {
-        if (!this.roleRepository.existsById(id)) {
-            throw new RoleNotFoundException(id);
-        }
+        this.roleRepository.findById(id).orElseThrow(() -> new RoleNotFoundException(id));
     }
 
     public void validateForUpdate(final String json) {
