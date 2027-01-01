@@ -50,7 +50,8 @@ final class ClientDataIntegrityIssueHandler {
         }
 
         logAsErrorUnexpectedDataIntegrityException(dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.client.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.client.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private static void logAsErrorUnexpectedDataIntegrityException(final Exception dve) {
