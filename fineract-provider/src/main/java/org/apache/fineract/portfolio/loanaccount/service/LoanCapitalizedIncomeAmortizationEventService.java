@@ -47,9 +47,7 @@ public class LoanCapitalizedIncomeAmortizationEventService {
 
     @PostConstruct
     public void addListeners() {
-        // The close command changes the loan status between the pre event and the post event.
-        // Only the post event sees the closed status.
-        businessEventNotifierService.addPostBusinessEventListener(LoanCloseBusinessEvent.class, new LoanCloseListener());
+        businessEventNotifierService.addPreBusinessEventListener(LoanCloseBusinessEvent.class, new LoanCloseListener());
         businessEventNotifierService.addPostBusinessEventListener(LoanCapitalizedIncomeTransactionCreatedBusinessEvent.class,
                 new LoanCapitalizedIncomeTransactionListener());
         businessEventNotifierService.addPostBusinessEventListener(LoanCapitalizedIncomeAdjustmentTransactionCreatedBusinessEvent.class,
@@ -72,7 +70,7 @@ public class LoanCapitalizedIncomeAmortizationEventService {
             if (loan.getLoanProductRelatedDetail().isEnableIncomeCapitalization()
                     && (status.isClosedObligationsMet() || status.isClosedWrittenOff() || status.isOverpaid())) {
                 log.debug("Loan closure on capitalized income amortization for loan {}", loan.getId());
-                loanCapitalizedIncomeAmortizationProcessingService.processCapitalizedIncomeAmortizationOnLoanClosure(loan, true);
+                loanCapitalizedIncomeAmortizationProcessingService.processCapitalizedIncomeAmortizationOnLoanClosure(loan, false);
             }
         }
     }
