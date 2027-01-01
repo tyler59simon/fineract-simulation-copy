@@ -136,6 +136,7 @@ public class RateWriteServiceImpl implements RateWriteService {
         }
 
         log.error("Error due to Exception", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.fund.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.fund.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

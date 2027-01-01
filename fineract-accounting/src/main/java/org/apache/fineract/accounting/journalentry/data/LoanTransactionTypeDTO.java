@@ -40,12 +40,6 @@ public interface LoanTransactionTypeDTO {
 
     boolean isBuyDownFeeAmortizationAdjustment();
 
-    boolean isDeferredCharge();
-
-    boolean isDeferredChargeAmortization();
-
-    boolean isDeferredChargeAmortizationAdjustment();
-
     boolean isCapitalizedIncome();
 
     boolean isCapitalizedIncomeAdjustment();
@@ -75,8 +69,6 @@ public interface LoanTransactionTypeDTO {
     boolean isInterestPaymentWaiver();
 
     boolean isInterestRefund();
-
-    boolean isFeeRefund();
 
     boolean isMerchantIssuedRefund();
 

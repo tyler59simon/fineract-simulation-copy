@@ -19,7 +19,7 @@
 package org.apache.fineract.command.core;
 
 @FunctionalInterface
-public interface CommandHookBefore<REQ, RES> {
+public interface CommandHookBefore<REQ> {
 
-    void onBefore(CommandContext<REQ, RES> ctx);
+    void onBefore(Command<REQ> command);
 }

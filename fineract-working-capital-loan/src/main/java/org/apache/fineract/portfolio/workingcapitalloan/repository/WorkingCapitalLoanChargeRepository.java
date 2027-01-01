@@ -23,7 +23,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.portfolio.workingcapitalloan.data.WorkingCapitalLoanChargeData;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanCharge;
@@ -41,22 +40,11 @@ public interface WorkingCapitalLoanChargeRepository
 
     List<WorkingCapitalLoanCharge> findByLoanIdAndActiveTrueOrderByDueDateAscIdAsc(Long loanId);
 
-    /** The active charges of the loan that a chargeback made due again. */
-    @Query("select lc from WorkingCapitalLoanCharge lc where lc.loan.id = :loanId and lc.active = true and lc.amountChargedBack > 0")
-    List<WorkingCapitalLoanCharge> findChargedBackCharges(@Param("loanId") Long loanId);
-
-    /**
-     * Returns the latest date an active charge was added to the loan, if it has any. A charge is added on the business
-     * date it is created on, so this is the last day the loan's obligations changed through a charge.
-     */
-    @Query("select max(lc.submittedOnDate) from WorkingCapitalLoanCharge lc where lc.loan.id = :loanId and lc.active = true")
-    Optional<LocalDate> findLatestSubmittedOnDateOfActiveCharges(@Param("loanId") Long loanId);
-
     @Query("""
             select new org.apache.fineract.portfolio.workingcapitalloan.data.WorkingCapitalLoanChargeData(
                 lc.id, c.id, c.name, lc.chargeTimeType, lc.submittedOnDate, lc.dueDate, lc.chargeCalculationType,
                 oc.code, oc.name, oc.decimalPlaces, oc.inMultiplesOf, oc.displaySymbol, oc.nameCode,
-                lc.amount, lc.amountPaid, lc.amountWrittenOff, lc.amountWaived, lc.amountChargedBack,
+                lc.amount, lc.amountPaid, lc.amountWrittenOff, lc.amountWaived,
                 lc.penaltyCharge, lc.chargePaymentMode, lc.paid, l.id, lc.externalId, l.externalId)
             from WorkingCapitalLoanCharge lc
             join fetch lc.charge c
@@ -71,7 +59,7 @@ public interface WorkingCapitalLoanChargeRepository
             select new org.apache.fineract.portfolio.workingcapitalloan.data.WorkingCapitalLoanChargeData(
                 lc.id, c.id, c.name, lc.chargeTimeType, lc.submittedOnDate, lc.dueDate, lc.chargeCalculationType,
                 oc.code, oc.name, oc.decimalPlaces, oc.inMultiplesOf, oc.displaySymbol, oc.nameCode,
-                lc.amount, lc.amountPaid, lc.amountWrittenOff, lc.amountWaived, lc.amountChargedBack,
+                lc.amount, lc.amountPaid, lc.amountWrittenOff, lc.amountWaived,
                 lc.penaltyCharge, lc.chargePaymentMode, lc.paid, l.id, lc.externalId, l.externalId)
             from WorkingCapitalLoanCharge lc
             join fetch lc.charge c
