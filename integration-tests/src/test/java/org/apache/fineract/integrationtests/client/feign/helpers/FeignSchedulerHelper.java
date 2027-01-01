@@ -20,12 +20,10 @@ package org.apache.fineract.integrationtests.client.feign.helpers;
 
 import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.function.Consumer;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.client.feign.services.SchedulerJobApi.RetrieveHistoryQueryParams;
 import org.apache.fineract.client.feign.util.FeignCalls;
@@ -65,30 +63,24 @@ public class FeignSchedulerHelper {
         }
     }
 
-    public void executeAndAwaitJob(final String jobDisplayName) {
-        executeAndAwaitJob(jobDisplayName, job -> FeignCalls
-                .executeVoid(() -> fineractClient.schedulerJob().executeJob(job.getJobId(), "executeJob", new JobExecuteRequest())));
-    }
-
-    public void executeAndAwaitJob(final String jobDisplayName, final Consumer<GetJobsResponse> triggerJob) {
+    public void executeAndAwaitJob(String jobDisplayName) {
         stopScheduler();
 
-        final List<GetJobsResponse> allJobs = ok(() -> fineractClient.schedulerJob().retrieveAllSchedulerJobs());
-        final GetJobsResponse targetJob = allJobs.stream().filter(j -> jobDisplayName.equals(j.getDisplayName())).findFirst()
+        List<GetJobsResponse> allJobs = ok(() -> fineractClient.schedulerJob().retrieveAllSchedulerJobs());
+        GetJobsResponse targetJob = allJobs.stream().filter(j -> jobDisplayName.equals(j.getDisplayName())).findFirst()
                 .orElseThrow(() -> new RuntimeException("Job not found: " + jobDisplayName));
-        final Long jobId = targetJob.getJobId();
-        assertNotNull(jobId);
+        Long jobId = targetJob.getJobId();
 
-        final Long previousRunHistoryId = getRunHistoryId(getLatestJobRunHistory(jobId));
-        triggerJob.accept(targetJob);
+        Long previousRunHistoryId = getRunHistoryId(getLatestJobRunHistory(jobId));
+        FeignCalls.executeVoid(() -> fineractClient.schedulerJob().executeJob(jobId, "executeJob", new JobExecuteRequest()));
 
-        final JobDetailHistoryDataSwagger finalRunHistory = Awaitility.await().atMost(Duration.ofMinutes(2))
-                .pollInterval(Duration.ofSeconds(1)).pollDelay(Duration.ofSeconds(1))
+        JobDetailHistoryDataSwagger finalRunHistory = Awaitility.await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(1))
+                .pollDelay(Duration.ofSeconds(1))
                 .until(() -> getLatestJobRunHistory(jobId), runHistory -> isNewCompletedRunHistory(runHistory, previousRunHistoryId));
 
         assertEquals("application", finalRunHistory.getTriggerType(),
                 "Job was not triggered by the test for jobId=" + jobId + ": " + finalRunHistory);
-        final String status = finalRunHistory.getStatus();
+        String status = finalRunHistory.getStatus();
         if (!"success".equals(status)) {
             fail("Job status is not success for jobId=" + jobId + ": " + finalRunHistory);
         }

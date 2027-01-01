@@ -26,7 +26,6 @@ import static org.mockito.Mockito.when;
 import org.apache.fineract.portfolio.group.command.GroupActivateCommand;
 import org.apache.fineract.portfolio.group.data.GroupActivateRequest;
 import org.apache.fineract.portfolio.group.data.GroupActivateResponse;
-import org.apache.fineract.portfolio.group.service.GroupMakerCheckerGuard;
 import org.apache.fineract.portfolio.group.service.GroupingTypesWritePlatformService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,9 +38,6 @@ class GroupActivateCommandHandlerTest {
 
     @Mock
     private GroupingTypesWritePlatformService service;
-
-    @Mock
-    private GroupMakerCheckerGuard makerCheckerGuard;
 
     @InjectMocks
     private GroupActivateCommandHandler handler;

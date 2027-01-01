@@ -33,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class InterestPauseReadPlatformServiceImpl implements InterestPauseReadPlatformService {
 
-    protected final LoanTermVariationsRepository loanTermVariationsRepository;
+    private final LoanTermVariationsRepository loanTermVariationsRepository;
 
     @Override
     public List<InterestPauseResponseDto> retrieveInterestPauses(Long loanId) {

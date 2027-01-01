@@ -392,11 +392,11 @@ public class DefaultLoanLifecycleStateMachine implements LoanLifecycleStateMachi
 
     private record LoanStatusTransition(LoanStatus targetStatus, LoanEvent event, boolean transitionNeeded) {
 
-        private static LoanStatusTransition to(final LoanStatus targetStatus, final LoanEvent event) {
+        public static LoanStatusTransition to(final LoanStatus targetStatus, final LoanEvent event) {
             return new LoanStatusTransition(targetStatus, event, true);
         }
 
-        private static LoanStatusTransition noTransition(final LoanStatus currentStatus) {
+        public static LoanStatusTransition noTransition(final LoanStatus currentStatus) {
             return new LoanStatusTransition(currentStatus, null, false);
         }
 

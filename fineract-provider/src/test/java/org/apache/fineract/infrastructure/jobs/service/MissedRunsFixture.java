@@ -194,7 +194,7 @@ final class MissedRunsFixture implements AutoCloseable {
         job.setSchedulerGroup((short) schedulerGroup);
         job.setNodeId(0);
         job.setActiveSchedular(true);
-        job.setNextRunTime(nextRunTime.toInstant());
+        job.setNextRunTime(nextRunTime);
         jobs.add(job);
         return job;
     }

@@ -18,6 +18,8 @@
  */
 package org.apache.fineract.portfolio.transfer.service;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -47,10 +49,6 @@ import org.apache.fineract.portfolio.client.domain.ClientStatus;
 import org.apache.fineract.portfolio.client.domain.ClientTransferDetails;
 import org.apache.fineract.portfolio.client.domain.ClientTransferDetailsRepositoryWrapper;
 import org.apache.fineract.portfolio.client.exception.ClientHasBeenClosedException;
-import org.apache.fineract.portfolio.client.exception.ClientNotActiveException;
-import org.apache.fineract.portfolio.group.data.GroupCommandResponse;
-import org.apache.fineract.portfolio.group.data.GroupTransferClientItem;
-import org.apache.fineract.portfolio.group.data.GroupTransferClientsRequest;
 import org.apache.fineract.portfolio.group.domain.Group;
 import org.apache.fineract.portfolio.group.domain.GroupRepositoryWrapper;
 import org.apache.fineract.portfolio.group.exception.ClientNotInGroupException;
@@ -93,19 +91,22 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
 
     @Override
     @Transactional
-    public GroupCommandResponse transferClientsBetweenGroups(final GroupTransferClientsRequest request) {
-        final Long sourceGroupId = request.getGroupId();
+    public CommandProcessingResult transferClientsBetweenGroups(final Long sourceGroupId, final JsonCommand jsonCommand) {
+        this.transfersDataValidator.validateForClientsTransferBetweenGroups(jsonCommand.json());
+
         final Group sourceGroup = this.groupRepository.findOneWithNotFoundDetection(sourceGroupId);
-        final Long destinationGroupId = request.getDestinationGroupId();
+        final Long destinationGroupId = jsonCommand.longValueOfParameterNamed(TransferApiConstants.destinationGroupIdParamName);
         final Group destinationGroup = this.groupRepository.findOneWithNotFoundDetection(destinationGroupId);
+        final Long staffId = jsonCommand.longValueOfParameterNamed(TransferApiConstants.newStaffIdParamName);
+        final Boolean inheritDestinationGroupLoanOfficer = jsonCommand
+                .booleanObjectValueOfParameterNamed(TransferApiConstants.inheritDestinationGroupLoanOfficer);
         Staff staff = null;
         final Office sourceOffice = sourceGroup.getOffice();
-        if (request.getStaffId() != null) {
-            staff = this.staffRepositoryWrapper.findByOfficeHierarchyWithNotFoundDetection(request.getStaffId(),
-                    sourceOffice.getHierarchy());
+        if (staffId != null) {
+            staff = this.staffRepositoryWrapper.findByOfficeHierarchyWithNotFoundDetection(staffId, sourceOffice.getHierarchy());
         }
 
-        final List<Client> clients = assembleListOfClients(request.getClients());
+        final List<Client> clients = assembleListOfClients(jsonCommand);
 
         if (sourceGroupId.equals(destinationGroupId)) {
             throw new TransferNotSupportedException(TransferNotSupportedReason.SOURCE_AND_DESTINATION_GROUP_CANNOT_BE_SAME, sourceGroupId,
@@ -119,10 +120,12 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
         }
 
         for (final Client client : clients) {
-            transferClientBetweenGroups(sourceGroup, client, destinationGroup, request.getInheritDestinationGroupLoanOfficer(), staff);
+            transferClientBetweenGroups(sourceGroup, client, destinationGroup, inheritDestinationGroupLoanOfficer, staff);
         }
 
-        return GroupCommandResponse.builder().resourceId(sourceGroupId).build();
+        return new CommandProcessingResultBuilder() //
+                .withEntityId(sourceGroupId) //
+                .build();
     }
 
     /****
@@ -231,6 +234,10 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
     /**
      * This API is meant for transferring clients between branches mainly by Organizations following an Individual
      * lending Model <br>
+     *
+     * @param clientId
+     * @param jsonCommand
+     * @return
      **/
     @Transactional
     @Override
@@ -241,7 +248,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
         final Long destinationOfficeId = jsonCommand.longValueOfParameterNamed(TransferApiConstants.destinationOfficeIdParamName);
         final Office office = this.officeRepository.findOneWithNotFoundDetection(destinationOfficeId);
         final Client client = this.clientRepositoryWrapper.findOneWithNotFoundDetection(clientId, true);
-        validateClientCanBeTransferred(client);
         handleClientTransferLifecycleEvent(client, office, TransferEventType.PROPOSAL, jsonCommand);
         this.clientRepositoryWrapper.saveAndFlush(client);
         handleClientTransferLifecycleEvent(client, client.getTransferToOffice(), TransferEventType.ACCEPTANCE, jsonCommand);
@@ -258,6 +264,10 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
      * lending Model <br>
      * If the Client is linked to any Groups, we can optionally choose to have all the linkages broken and all JLG Loans
      * are converted into Individual Loans
+     *
+     * @param clientId
+     * @param jsonCommand
+     * @return
      **/
     @Transactional
     @Override
@@ -273,7 +283,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
                     TransferApiConstants.transferClientToSameOfficeExceptionMessage, office.getName());
 
         }
-        validateClientCanBeTransferred(client);
         handleClientTransferLifecycleEvent(client, office, TransferEventType.PROPOSAL, jsonCommand);
         this.clientRepositoryWrapper.saveAndFlush(client);
         return new CommandProcessingResultBuilder() //
@@ -287,6 +296,10 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
      * lending Model <br>
      * If the Client is linked to any Groups, we can optionally choose to have all the linkages broken and all JLG Loans
      * are converted into Individual Loans
+     *
+     * @param clientId
+     * @param jsonCommand
+     * @return
      **/
     @Transactional
     @Override
@@ -325,7 +338,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
         // validation
         this.transfersDataValidator.validateForRejectClientTransfer(jsonCommand.json());
         final Client client = this.clientRepositoryWrapper.findOneWithNotFoundDetection(clientId);
-        validateClientAwaitingTransferAcceptance(client);
         handleClientTransferLifecycleEvent(client, client.getOffice(), TransferEventType.REJECTION, jsonCommand);
         this.clientRepositoryWrapper.saveAndFlush(client);
 
@@ -449,12 +461,21 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
                         transferEventType.getValue(), DateUtils.getBusinessLocalDate(), this.context.authenticatedUser().getId()));
     }
 
-    private List<Client> assembleListOfClients(final List<GroupTransferClientItem> requestedClients) {
+    private List<Client> assembleListOfClients(final JsonCommand command) {
+
         final List<Client> clients = new ArrayList<>();
-        if (requestedClients != null) {
-            for (final GroupTransferClientItem item : requestedClients) {
-                if (item != null && item.getId() != null) {
-                    clients.add(this.clientRepositoryWrapper.findOneWithNotFoundDetection(item.getId()));
+
+        if (command.parameterExists(TransferApiConstants.clients)) {
+            final JsonArray clientsArray = command.arrayOfParameterNamed(TransferApiConstants.clients);
+            if (clientsArray != null) {
+                for (int i = 0; i < clientsArray.size(); i++) {
+
+                    final JsonObject jsonObject = clientsArray.get(i).getAsJsonObject();
+                    if (jsonObject.has(TransferApiConstants.idParamName)) {
+                        final Long id = jsonObject.get(TransferApiConstants.idParamName).getAsLong();
+                        final Client client = this.clientRepositoryWrapper.findOneWithNotFoundDetection(id);
+                        clients.add(client);
+                    }
                 }
             }
         }
@@ -471,13 +492,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
      * private void validateGroupAwaitingTransferAcceptance(final Group group) { if (!group.isTransferInProgress()) {
      * throw new ClientNotAwaitingTransferApprovalException(group.getId()); } }
      **/
-    /** A rejected transfer leaves the client on hold, and can be proposed again. */
-    private void validateClientCanBeTransferred(final Client client) {
-        if (!client.isActive() && !client.isTransferOnHold()) {
-            throw new ClientNotActiveException(client.getId());
-        }
-    }
-
     private void validateClientAwaitingTransferAcceptanceOnHold(final Client client) {
         if (!client.isTransferInProgressOrOnHold()) {
             throw new ClientNotAwaitingTransferApprovalOrOnHoldException(client.getId());
