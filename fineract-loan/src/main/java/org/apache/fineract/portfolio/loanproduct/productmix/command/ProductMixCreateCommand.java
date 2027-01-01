@@ -25,15 +25,4 @@ import org.apache.fineract.portfolio.loanproduct.productmix.data.ProductMixCreat
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class ProductMixCreateCommand extends Command<ProductMixCreateRequest> {
-
-    @Override
-    public String entityName() {
-        return "PRODUCTMIX";
-    }
-
-    @Override
-    public String actionName() {
-        return "CREATE";
-    }
-}
+public class ProductMixCreateCommand extends Command<ProductMixCreateRequest> {}

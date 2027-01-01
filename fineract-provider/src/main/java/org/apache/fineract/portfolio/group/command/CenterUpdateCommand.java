@@ -26,15 +26,4 @@ import org.apache.fineract.portfolio.group.data.CenterUpdateRequest;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class CenterUpdateCommand extends Command<CenterUpdateRequest> {
-
-    @Override
-    public String entityName() {
-        return "CENTER";
-    }
-
-    @Override
-    public String actionName() {
-        return "UPDATE";
-    }
-}
+public class CenterUpdateCommand extends Command<CenterUpdateRequest> {}

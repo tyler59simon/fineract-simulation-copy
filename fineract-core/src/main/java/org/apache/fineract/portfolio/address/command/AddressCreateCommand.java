@@ -25,15 +25,4 @@ import org.apache.fineract.portfolio.address.data.AddressCreateRequest;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class AddressCreateCommand extends Command<AddressCreateRequest> {
-
-    @Override
-    public String entityName() {
-        return "ADDRESS";
-    }
-
-    @Override
-    public String actionName() {
-        return "CREATE";
-    }
-}
+public class AddressCreateCommand extends Command<AddressCreateRequest> {}
