@@ -19,24 +19,17 @@
 package org.apache.fineract.infrastructure.core.service;
 
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.infrastructure.core.data.OffsetValidator;
-import org.apache.fineract.infrastructure.security.utils.SqlIdentifierValidator;
 
+@Builder
 @Getter
-public final class SearchParameters {
+@AllArgsConstructor
+public class SearchParameters {
 
-    /**
-     * The number of rows that a list API returns when the request has no limit.
-     */
-    public static final int DEFAULT_PAGE_LIMIT = 10;
-
-    /**
-     * The maximum number of rows that a list API returns in one page.
-     */
-    public static final int MAX_PAGE_LIMIT = 100;
+    public static final int DEFAULT_MAX_LIMIT = 200;
 
     private Long officeId;
     private String externalId;
@@ -48,9 +41,7 @@ public final class SearchParameters {
     private Integer offset;
     @Getter(AccessLevel.NONE)
     private Integer limit;
-    @Getter(AccessLevel.NONE)
     private String orderBy;
-    @Getter(AccessLevel.NONE)
     private String sortOrder;
     private String accountNo;
     private String currencyCode;
@@ -65,79 +56,9 @@ public final class SearchParameters {
     private Long categoryId;
     private Integer legalForm;
 
-    @Builder
-    private SearchParameters(final Long officeId, final String externalId, final String name, final String hierarchy,
-            final String firstname, final String lastname, final String status, final Integer offset, final Integer limit,
-            final String orderBy, final String sortOrder, final String accountNo, final String currencyCode, final Long staffId,
-            final Long loanId, final Long clientId, final Long savingsId, final Boolean orphansOnly, final Long provisioningEntryId,
-            final Long productId, final Long categoryId, final Integer legalForm) {
-        OffsetValidator.validate(offset);
-        this.officeId = officeId;
-        this.externalId = externalId;
-        this.name = name;
-        this.hierarchy = hierarchy;
-        this.firstname = firstname;
-        this.lastname = lastname;
-        this.status = status;
-        this.offset = offset;
-        this.limit = limit;
-        this.orderBy = orderBy;
-        this.sortOrder = sortOrder;
-        this.accountNo = accountNo;
-        this.currencyCode = currencyCode;
-        this.staffId = staffId;
-        this.loanId = loanId;
-        this.clientId = clientId;
-        this.savingsId = savingsId;
-        this.orphansOnly = orphansOnly;
-        this.provisioningEntryId = provisioningEntryId;
-        this.productId = productId;
-        this.categoryId = categoryId;
-        this.legalForm = legalForm;
-    }
-
-    /**
-     * The orderBy is concatenated into SQL by many read services, so only plain column identifiers are returned.
-     */
-    public String getOrderBy() {
-        return SqlIdentifierValidator.validateOrderBy(orderBy);
-    }
-
-    /**
-     * The sortOrder is concatenated into SQL by many read services, so only ASC or DESC is returned.
-     */
-    public String getSortOrder() {
-        return SqlIdentifierValidator.validateSortOrder(sortOrder);
-    }
-
-    /**
-     * Gives the page limit of a list API request.
-     * <ul>
-     * <li>If the request has no limit, this method gives {@link #DEFAULT_PAGE_LIMIT}.</li>
-     * <li>If the limit is more than {@link #MAX_PAGE_LIMIT}, this method gives {@link #MAX_PAGE_LIMIT}.</li>
-     * <li>If the limit is 0 or less, this method gives {@link #MAX_PAGE_LIMIT}. Thus a request cannot get all the rows
-     * in one page.</li>
-     * </ul>
-     * Use this method only in the API layer. Internal callers of the read services must get all the rows when they set
-     * no limit.
-     *
-     * @param limit
-     *            the limit of the request, or null
-     * @return the limit to use, from 1 to {@link #MAX_PAGE_LIMIT}
-     */
-    public static int pageLimit(final Integer limit) {
-        if (limit == null) {
-            return DEFAULT_PAGE_LIMIT;
-        }
-        if (limit <= 0 || limit > MAX_PAGE_LIMIT) {
-            return MAX_PAGE_LIMIT;
-        }
-        return limit;
-    }
-
     public Integer getLimit() {
         if (limit == null) {
-            return DEFAULT_PAGE_LIMIT;
+            return DEFAULT_MAX_LIMIT;
         }
 
         if (limit > 0) {

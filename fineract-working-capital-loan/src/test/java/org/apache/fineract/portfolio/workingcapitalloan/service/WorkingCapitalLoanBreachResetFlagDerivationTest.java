@@ -28,6 +28,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -70,12 +71,7 @@ import org.mockito.quality.Strictness;
 class WorkingCapitalLoanBreachResetFlagDerivationTest {
 
     private static final Long LOAN_ID = 1L;
-    private static final int HALF_UP_ROUNDING_MODE = 4;
 
-    @Mock
-    private WorkingCapitalLoanChargebackAfterMaturityResolver chargebackAfterMaturityResolver;
-    @Mock
-    private WorkingCapitalLoanChargedBackChargeTracker chargedBackChargeTracker;
     @Mock
     private WorkingCapitalLoanBreachScheduleRepository repository;
     @Mock
@@ -106,13 +102,12 @@ class WorkingCapitalLoanBreachResetFlagDerivationTest {
     void setUp() {
         originalTenant = ThreadLocalContextUtil.getTenant();
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
-        MoneyHelper.initializeTenantRoundingMode("default", HALF_UP_ROUNDING_MODE);
+        MoneyHelper.initializeTenantRoundingMode("default", RoundingMode.HALF_UP.ordinal());
         final WorkingCapitalLoanActiveBreachResetResolver resolver = new WorkingCapitalLoanActiveBreachResetResolver(
                 breachActionRepository);
         scheduleService = new WorkingCapitalLoanBreachScheduleServiceImpl(repository, mapper, loanRepository, breachActionRepository,
                 nearBreachActionRepository, transactionRepository, balanceRepository, businessEventNotifierService, resolver,
-                new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService),
-                chargebackAfterMaturityResolver, chargedBackChargeTracker);
+                new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService));
         resetService = new WorkingCapitalLoanBreachResetServiceImpl(scheduleService, resolver);
         loan = new WorkingCapitalLoan();
         loan.setId(LOAN_ID);

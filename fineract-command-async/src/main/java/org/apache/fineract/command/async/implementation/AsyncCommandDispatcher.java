@@ -63,8 +63,6 @@ public class AsyncCommandDispatcher implements CommandDispatcher {
                 return ctx.getResponse();
             }
 
-            ctx.setHandlerInvoked(true);
-
             RES response = handlerManager.handle(command);
 
             ctx.setResponse(response);
@@ -86,24 +84,9 @@ public class AsyncCommandDispatcher implements CommandDispatcher {
         return () -> {
             try {
                 return future.get(properties.getTimeout().toMillis(), MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(e);
-            } catch (ExecutionException e) {
-                throw unwrap(e);
-            } catch (TimeoutException e) {
+            } catch (InterruptedException | ExecutionException | TimeoutException e) {
                 throw new RuntimeException(e);
             }
         };
-    }
-
-    private static RuntimeException unwrap(ExecutionException e) {
-        if (e.getCause() instanceof RuntimeException runtimeException) {
-            return runtimeException;
-        }
-        if (e.getCause() instanceof Error error) {
-            throw error;
-        }
-        return new RuntimeException(e.getCause() != null ? e.getCause() : e);
     }
 }
