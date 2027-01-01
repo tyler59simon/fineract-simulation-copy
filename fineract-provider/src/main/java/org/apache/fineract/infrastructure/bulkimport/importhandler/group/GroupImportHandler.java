@@ -18,41 +18,32 @@
  */
 package org.apache.fineract.infrastructure.bulkimport.importhandler.group;
 
+import com.google.common.reflect.TypeToken;
+import com.google.gson.GsonBuilder;
+import java.lang.reflect.Type;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.command.core.CommandDispatcher;
+import org.apache.fineract.commands.domain.CommandWrapper;
+import org.apache.fineract.commands.service.CommandWrapperBuilder;
+import org.apache.fineract.commands.service.IdempotencyKeyGenerator;
+import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.bulkimport.constants.GroupConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandlerUtils;
+import org.apache.fineract.infrastructure.bulkimport.importhandler.helper.ClientIdSerializer;
+import org.apache.fineract.infrastructure.bulkimport.importhandler.helper.DateSerializer;
+import org.apache.fineract.infrastructure.bulkimport.importhandler.helper.EnumOptionDataValueSerializer;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
-import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
-import org.apache.fineract.infrastructure.core.serialization.JsonParserHelper;
-import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
-import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
-import org.apache.fineract.portfolio.calendar.command.CalendarCreateCommand;
-import org.apache.fineract.portfolio.calendar.data.CalendarCreateRequest;
-import org.apache.fineract.portfolio.calendar.data.CalendarCreateResponse;
+import org.apache.fineract.infrastructure.core.serialization.GoogleGsonSerializerHelper;
 import org.apache.fineract.portfolio.calendar.data.CalendarData;
-import org.apache.fineract.portfolio.calendar.domain.CalendarEntityType;
 import org.apache.fineract.portfolio.client.data.ClientData;
-import org.apache.fineract.portfolio.group.command.GroupCreateCommand;
-import org.apache.fineract.portfolio.group.data.GroupCreateRequest;
-import org.apache.fineract.portfolio.group.data.GroupCreateResponse;
 import org.apache.fineract.portfolio.group.data.GroupGeneralData;
-import org.apache.fineract.useradministration.domain.AppUser;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
@@ -67,62 +58,43 @@ import org.springframework.stereotype.Service;
 public class GroupImportHandler implements ImportHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(GroupImportHandler.class);
-    static final String NO_AUTHORITY_TO_CREATE_GROUPS = "User has no authority to create groups";
-    static final String NO_AUTHORITY_TO_CREATE_CALENDARS = "User has no authority to create calendars";
 
-    private final CommandDispatcher dispatcher;
-    private final PlatformSecurityContext context;
+    private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
+    private final IdempotencyKeyGenerator idempotencyKeyGenerator;
 
     @Autowired
-    public GroupImportHandler(final CommandDispatcher dispatcher, final PlatformSecurityContext context) {
-        this.dispatcher = dispatcher;
-        this.context = context;
+    public GroupImportHandler(final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService,
+            IdempotencyKeyGenerator idempotencyKeyGenerator) {
+        this.commandsSourceWritePlatformService = commandsSourceWritePlatformService;
+        this.idempotencyKeyGenerator = idempotencyKeyGenerator;
     }
 
     @Override
     public Count process(final Workbook workbook, final String locale, final String dateFormat) {
-        final AppUser user = this.context.authenticatedUser();
-        if (user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CREATE_GROUP")) {
-            final Sheet groupSheet = workbook.getSheet(TemplatePopulateImportConstants.GROUP_SHEET_NAME);
-            final Count count = ImportHandlerUtils.rejectUnauthorizedRows(groupSheet, GroupConstants.STATUS_COL, GroupConstants.FAILURE_COL,
-                    NO_AUTHORITY_TO_CREATE_GROUPS, GlobalEntityType.GROUPS);
-            setReportHeaders(groupSheet);
-            return count;
-        }
-        final boolean canCreateMeetings = !user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CREATE_CALENDAR");
 
         List<GroupGeneralData> groups = new ArrayList<>();
         List<CalendarData> meetings = new ArrayList<>();
         List<String> statuses = new ArrayList<>();
-        AtomicInteger errorCount = new AtomicInteger();
-        readExcelFile(workbook, groups, meetings, statuses, locale, dateFormat, errorCount);
-        return importEntity(workbook, groups, meetings, statuses, dateFormat, errorCount.get(), canCreateMeetings);
+        readExcelFile(workbook, groups, meetings, statuses, locale, dateFormat);
+        return importEntity(workbook, groups, meetings, statuses, dateFormat);
     }
 
     private void readExcelFile(final Workbook workbook, final List<GroupGeneralData> groups, final List<CalendarData> meetings,
-            final List<String> statuses, final String locale, final String dateFormat, final AtomicInteger errorCount) {
+            final List<String> statuses, final String locale, final String dateFormat) {
         Sheet groupsSheet = workbook.getSheet(TemplatePopulateImportConstants.GROUP_SHEET_NAME);
-        Integer noOfEntries = BulkImportTemplateLayout.of(GlobalEntityType.GROUPS).countRows(groupsSheet);
+        Integer noOfEntries = ImportHandlerUtils.getNumberOfRows(groupsSheet, TemplatePopulateImportConstants.FIRST_COLUMN_INDEX);
         for (int rowIndex = 1; rowIndex <= noOfEntries; rowIndex++) {
             Row row;
             row = groupsSheet.getRow(rowIndex);
             if (ImportHandlerUtils.isNotImported(row, GroupConstants.STATUS_COL)) {
-                try {
-                    String status = ImportHandlerUtils.readAsString(GroupConstants.STATUS_COL, row);
-                    GroupGeneralData group = readGroup(workbook, row, locale, dateFormat);
-                    CalendarData meeting = readMeeting(row, locale, dateFormat);
-                    statuses.add(status);
-                    groups.add(group);
-                    meetings.add(meeting);
-                } catch (RuntimeException re) {
-                    ImportHandlerUtils.logReadExcelError(re, groupsSheet, rowIndex, GroupConstants.STATUS_COL, errorCount);
-                }
+                groups.add(readGroup(workbook, row, statuses, locale, dateFormat));
+                meetings.add(readMeeting(row, locale, dateFormat));
             }
         }
     }
 
     private CalendarData readMeeting(Row row, String locale, String dateFormat) {
-        LocalDate meetingStartDate = ImportHandlerUtils.readAsDate(GroupConstants.MEETING_START_DATE_COL, row, dateFormat, locale);
+        LocalDate meetingStartDate = ImportHandlerUtils.readAsDate(GroupConstants.MEETING_START_DATE_COL, row);
         Boolean isRepeating = ImportHandlerUtils.readAsBoolean(GroupConstants.IS_REPEATING_COL, row);
         String frequency = ImportHandlerUtils.readAsString(GroupConstants.FREQUENCY_COL, row);
         EnumOptionData frequencyEnum = new EnumOptionData(null, null, ImportHandlerUtils.getFrequencyId(frequency));
@@ -142,7 +114,9 @@ public class GroupImportHandler implements ImportHandler {
         }
     }
 
-    private GroupGeneralData readGroup(final Workbook workbook, final Row row, final String locale, final String dateFormat) {
+    private GroupGeneralData readGroup(final Workbook workbook, final Row row, final List<String> statuses, final String locale,
+            final String dateFormat) {
+        String status = ImportHandlerUtils.readAsString(GroupConstants.STATUS_COL, row);
         String officeName = ImportHandlerUtils.readAsString(GroupConstants.OFFICE_NAME_COL, row);
         Long officeId = ImportHandlerUtils.getIdByName(workbook.getSheet(TemplatePopulateImportConstants.OFFICE_SHEET_NAME), officeName);
         String staffName = ImportHandlerUtils.readAsString(GroupConstants.STAFF_NAME_COL, row);
@@ -154,10 +128,10 @@ public class GroupImportHandler implements ImportHandler {
         }
         String externalId = ImportHandlerUtils.readAsString(GroupConstants.EXTERNAL_ID_COL, row);
         Boolean active = ImportHandlerUtils.readAsBoolean(GroupConstants.ACTIVE_COL, row);
-        LocalDate submittedOnDate = ImportHandlerUtils.readAsDate(GroupConstants.SUBMITTED_ON_DATE_COL, row, dateFormat, locale);
+        LocalDate submittedOnDate = ImportHandlerUtils.readAsDate(GroupConstants.SUBMITTED_ON_DATE_COL, row);
         LocalDate activationDate = null;
         if (active) {
-            activationDate = ImportHandlerUtils.readAsDate(GroupConstants.ACTIVATION_DATE_COL, row, dateFormat, locale);
+            activationDate = ImportHandlerUtils.readAsDate(GroupConstants.ACTIVATION_DATE_COL, row);
         } else {
             activationDate = submittedOnDate;
         }
@@ -178,6 +152,7 @@ public class GroupImportHandler implements ImportHandler {
                 clientMembers.add(clientData);
             }
         }
+        statuses.add(status);
         return GroupGeneralData.importInstance(groupName, clientMembers, activationDate, submittedOnDate, active, externalId, officeId,
                 staffId, centerId, row.getRowNum(), locale, dateFormat);
     }
@@ -192,10 +167,10 @@ public class GroupImportHandler implements ImportHandler {
     }
 
     private Count importEntity(final Workbook workbook, final List<GroupGeneralData> groups, final List<CalendarData> meetings,
-            final List<String> statuses, final String dateFormat, final int readErrorCount, final boolean canCreateMeetings) {
-        int errorCount = readErrorCount;
+            final List<String> statuses, final String dateFormat) {
         Sheet groupSheet = workbook.getSheet(TemplatePopulateImportConstants.GROUP_SHEET_NAME);
         int successCount = 0;
+        int errorCount = 0;
         int progressLevel = 0;
         String groupId = "";
         String errorMessage = "";
@@ -219,9 +194,6 @@ public class GroupImportHandler implements ImportHandler {
                 }
 
                 if (meetings.get(i) != null && groups.get(i).getCenterId() == null) {
-                    if (!canCreateMeetings) {
-                        throw new NoAuthorizationException(NO_AUTHORITY_TO_CREATE_CALENDARS);
-                    }
                     progressLevel = importGroupMeeting(meetings, Objects.requireNonNull(result), i, dateFormat);
                 }
 
@@ -268,54 +240,49 @@ public class GroupImportHandler implements ImportHandler {
     private Integer importGroupMeeting(final List<CalendarData> meetings, CommandProcessingResult result, int rowIndex, String dateFormat) {
         CalendarData calendarData = meetings.get(rowIndex);
         calendarData.setTitle("group_" + result.getGroupId().toString() + "_CollectionMeeting");
+        GsonBuilder gsonBuilder = GoogleGsonSerializerHelper.createGsonBuilder();
+        gsonBuilder.registerTypeAdapter(LocalDate.class, new DateSerializer(dateFormat, meetings.get(rowIndex).getLocale()));
+        gsonBuilder.registerTypeAdapter(EnumOptionData.class, new EnumOptionDataValueSerializer());
 
-        final CalendarCreateCommand command = new CalendarCreateCommand();
-        command.setPayload(
-                ImportHandlerUtils.toCalendarCreateRequest(calendarData, CalendarEntityType.GROUPS, result.getGroupId(), dateFormat));
-        final CalendarCreateResponse response = dispatcher.<CalendarCreateRequest, CalendarCreateResponse>dispatch(command).get();
-        LOG.debug("Imported calendar {}", response.getResourceId());
+        String payload;
+        CalendarData modifiedCalendarData;
+        if (calendarData.isRepeating() == false) {
+            modifiedCalendarData = new CalendarData(calendarData.getTitle(), calendarData.getDescription(), calendarData.getStartDate(),
+                    calendarData.isRepeating(), null, calendarData.getInterval(), calendarData.getRepeatsOnDay(),
+                    calendarData.getDateFormat(), calendarData.getLocale(), calendarData.getTypeId());
+
+        } else {
+            modifiedCalendarData = new CalendarData(calendarData.getTitle(), calendarData.getDescription(), calendarData.getStartDate(),
+                    calendarData.isRepeating(), calendarData.getFrequency(), calendarData.getInterval(), calendarData.getRepeatsOnDay(),
+                    calendarData.getDateFormat(), calendarData.getLocale(), calendarData.getTypeId());
+
+        }
+        payload = gsonBuilder.create().toJson(modifiedCalendarData);
+
+        CommandWrapper commandWrapper = new CommandWrapper(result.getOfficeId(), result.getGroupId(), result.getClientId(),
+                result.getLoanId(), result.getSavingsId(), null, null, null, null, null, payload, result.getTransactionId(),
+                result.getProductId(), null, null, null, null, idempotencyKeyGenerator.create(), null, null);
+        final CommandWrapper commandRequest = new CommandWrapperBuilder() //
+                .createCalendar(commandWrapper, TemplatePopulateImportConstants.CENTER_ENTITY_TYPE, result.getGroupId()) //
+                .withJson(payload) //
+                .build(); //
+        commandsSourceWritePlatformService.logCommandSource(commandRequest);
         return 2;
     }
 
     private CommandProcessingResult importGroup(final List<GroupGeneralData> groups, final int rowIndex, final String dateFormat) {
-        GroupGeneralData groupData = groups.get(rowIndex);
+        GsonBuilder gsonBuilder = GoogleGsonSerializerHelper.createGsonBuilder();
+        gsonBuilder.registerTypeAdapter(LocalDate.class, new DateSerializer(dateFormat, groups.get(rowIndex).getLocale()));
+        Type clientCollectionType = new TypeToken<Collection<ClientData>>() {
 
-        Set<Long> clientMemberIds = new HashSet<>();
-        if (groupData.getClientMembers() != null) {
-            for (ClientData client : groupData.getClientMembers()) {
-                if (client.getId() != null) {
-                    clientMemberIds.add(client.getId());
-                }
-            }
-        }
-
-        final Locale locale = StringUtils.isBlank(groupData.getLocale()) ? null : JsonParserHelper.localeFromString(groupData.getLocale());
-        String activationDateStr = DateUtils.format(groupData.getActivationDate(), dateFormat, locale);
-        String submittedOnDateStr = DateUtils.format(groupData.getSubmittedOnDate(), dateFormat, locale);
-
-        GroupCreateRequest request = GroupCreateRequest.builder() //
-                .name(groupData.getName()) //
-                .officeId(groupData.getOfficeId()) //
-                .staffId(groupData.getStaffId()) //
-                .centerId(groupData.getCenterId()) //
-                .externalId(groupData.getExternalId()) //
-                .active(groupData.getActive()) //
-                .activationDate(activationDateStr) //
-                .submittedOnDate(submittedOnDateStr) //
-                .clientMembers(clientMemberIds.isEmpty() ? null : clientMemberIds) //
-                .locale(groupData.getLocale()) //
-                .dateFormat(dateFormat) //
-                .build();
-
-        GroupCreateCommand command = new GroupCreateCommand();
-        command.setPayload(request);
-        GroupCreateResponse response = dispatcher.<GroupCreateRequest, GroupCreateResponse>dispatch(command).get();
-
-        return new CommandProcessingResultBuilder() //
-                .withOfficeId(response.getOfficeId()) //
-                .withGroupId(response.getGroupId()) //
-                .withEntityId(response.getResourceId()) //
-                .build();
+        }.getType();
+        gsonBuilder.registerTypeAdapter(clientCollectionType, new ClientIdSerializer());
+        String payload = gsonBuilder.create().toJson(groups.get(rowIndex));
+        final CommandWrapper commandRequest = new CommandWrapperBuilder() //
+                .createGroup() //
+                .withJson(payload) //
+                .build(); //
+        return commandsSourceWritePlatformService.logCommandSource(commandRequest);
     }
 
     private int getProgressLevel(String status) {
@@ -326,4 +293,5 @@ public class GroupImportHandler implements ImportHandler {
         }
         return 0;
     }
+
 }

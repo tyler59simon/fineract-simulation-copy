@@ -18,15 +18,13 @@
  */
 package org.apache.fineract.command.audit.hook;
 
-import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_AUDIT_HOOK_BEFORE;
-import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_AUDIT_HOOK_BEFORE_BEAN_NAME;
-import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_AUDIT_PROPERTY_HOOK_PRE_ENABLED;
+import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_HOOK_AUDIT_BEFORE;
 import static org.apache.fineract.command.core.CommandState.UNDER_PROCESSING;
 
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.fineract.command.core.CommandContext;
+import org.apache.fineract.command.core.Command;
 import org.apache.fineract.command.core.CommandHookBefore;
 import org.apache.fineract.command.core.CommandStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -35,33 +33,21 @@ import org.springframework.stereotype.Component;
 
 @Slf4j
 @RequiredArgsConstructor
-@Component(COMMAND_AUDIT_HOOK_BEFORE_BEAN_NAME)
-@Order(COMMAND_AUDIT_HOOK_BEFORE)
-@ConditionalOnProperty(value = COMMAND_AUDIT_PROPERTY_HOOK_PRE_ENABLED, havingValue = "true", matchIfMissing = true)
-final class AuditCommandHookBefore implements CommandHookBefore<Object, Object> {
+@Component
+@Order(COMMAND_HOOK_AUDIT_BEFORE)
+@ConditionalOnProperty(value = "fineract.command.hooks.audit-pre", havingValue = "true")
+final class AuditCommandHookBefore implements CommandHookBefore<Object> {
 
     private final CommandStore store;
 
     @Override
-    public void onBefore(CommandContext<Object, Object> ctx) {
-        if (ctx.isSkipExecution()) {
-            // an earlier hook has answered the command itself, so it is not executed and there is no execution to
-            // audit. Storing it here would also collide with the record that already owns this command's idempotency
-            // key.
-            log.debug("Skipping audit for a command that will not be executed");
-            return;
-        }
-
+    public void onBefore(Command<Object> command) {
         final var now = Instant.now();
-
-        var command = ctx.getCommand();
 
         command.setExecutedByUsername(command.getInitiatedByUsername());
         command.setUpdatedAt(now);
         command.setExecutedAt(now);
 
-        ctx.setState(UNDER_PROCESSING);
-
-        store.store(ctx);
+        store.store(command, null, UNDER_PROCESSING);
     }
 }

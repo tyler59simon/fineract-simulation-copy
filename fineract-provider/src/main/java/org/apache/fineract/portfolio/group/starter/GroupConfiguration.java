@@ -41,10 +41,11 @@ import org.apache.fineract.portfolio.account.service.AccountNumberGenerator;
 import org.apache.fineract.portfolio.calendar.domain.CalendarInstanceRepository;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.client.service.ClientReadPlatformService;
-import org.apache.fineract.portfolio.group.data.GroupDataValidator;
 import org.apache.fineract.portfolio.group.domain.GroupLevelRepository;
 import org.apache.fineract.portfolio.group.domain.GroupRepositoryWrapper;
 import org.apache.fineract.portfolio.group.domain.GroupRoleRepositoryWrapper;
+import org.apache.fineract.portfolio.group.serialization.GroupRolesDataValidator;
+import org.apache.fineract.portfolio.group.serialization.GroupingTypesDataValidator;
 import org.apache.fineract.portfolio.group.service.CenterReadPlatformService;
 import org.apache.fineract.portfolio.group.service.CenterReadPlatformServiceImpl;
 import org.apache.fineract.portfolio.group.service.GroupLevelReadPlatformService;
@@ -86,19 +87,23 @@ public class GroupConfiguration {
     public GroupingTypesWritePlatformService groupingTypesWritePlatformService(PlatformSecurityContext context,
             GroupRepositoryWrapper groupRepository, ClientRepositoryWrapper clientRepositoryWrapper,
             OfficeRepositoryWrapper officeRepositoryWrapper, StaffRepositoryWrapper staffRepository, NoteRepository noteRepository,
-            GroupLevelRepository groupLevelRepository, LoanRepositoryWrapper loanRepositoryWrapper,
-            CodeValueRepositoryWrapper codeValueRepository, CommandProcessingService commandProcessingService,
-            CalendarInstanceRepository calendarInstanceRepository, ConfigurationDomainService configurationDomainService,
-            SavingsAccountRepositoryWrapper savingsAccountRepositoryWrapper,
+            GroupLevelRepository groupLevelRepository, GroupingTypesDataValidator fromApiJsonDeserializer,
+            LoanRepositoryWrapper loanRepositoryWrapper, CodeValueRepositoryWrapper codeValueRepository,
+            CommandProcessingService commandProcessingService, CalendarInstanceRepository calendarInstanceRepository,
+            ConfigurationDomainService configurationDomainService, SavingsAccountRepositoryWrapper savingsAccountRepositoryWrapper,
             AccountNumberFormatRepositoryWrapper accountNumberFormatRepository, AccountNumberGenerator accountNumberGenerator,
             EntityDatatableChecksWritePlatformService entityDatatableChecksWritePlatformService,
             BusinessEventNotifierService businessEventNotifierService, LoanOfficerService loanOfficerService,
-            ExternalIdFactory externalIdFactory, GroupDataValidator groupDataValidator) {
+            ExternalIdFactory externalIdFactory
+
+    ) {
         return new GroupingTypesWritePlatformServiceJpaRepositoryImpl(context, groupRepository, clientRepositoryWrapper,
-                officeRepositoryWrapper, staffRepository, noteRepository, groupLevelRepository, loanRepositoryWrapper, codeValueRepository,
-                commandProcessingService, calendarInstanceRepository, configurationDomainService, savingsAccountRepositoryWrapper,
-                accountNumberFormatRepository, accountNumberGenerator, entityDatatableChecksWritePlatformService,
-                businessEventNotifierService, loanOfficerService, externalIdFactory, groupDataValidator);
+                officeRepositoryWrapper, staffRepository, noteRepository, groupLevelRepository, fromApiJsonDeserializer,
+                loanRepositoryWrapper, codeValueRepository, commandProcessingService, calendarInstanceRepository,
+                configurationDomainService, savingsAccountRepositoryWrapper, accountNumberFormatRepository, accountNumberGenerator,
+                entityDatatableChecksWritePlatformService, businessEventNotifierService, loanOfficerService, externalIdFactory
+
+        );
     }
 
     @Bean
@@ -129,9 +134,10 @@ public class GroupConfiguration {
     @Bean
     @ConditionalOnMissingBean(GroupRolesWritePlatformService.class)
     public GroupRolesWritePlatformService groupRolesWritePlatformService(PlatformSecurityContext context,
-            GroupRepositoryWrapper groupRepository, CodeValueRepositoryWrapper codeValueRepository,
-            ClientRepositoryWrapper clientRepository, GroupRoleRepositoryWrapper groupRoleRepository) {
-        return new GroupRolesWritePlatformServiceJpaRepositoryImpl(context, groupRepository, codeValueRepository, clientRepository,
-                groupRoleRepository);
+            GroupRepositoryWrapper groupRepository, GroupRolesDataValidator fromApiJsonDeserializer,
+            CodeValueRepositoryWrapper codeValueRepository, ClientRepositoryWrapper clientRepository,
+            GroupRoleRepositoryWrapper groupRoleRepository) {
+        return new GroupRolesWritePlatformServiceJpaRepositoryImpl(context, groupRepository, fromApiJsonDeserializer, codeValueRepository,
+                clientRepository, groupRoleRepository);
     }
 }
