@@ -29,52 +29,10 @@ import org.springframework.data.repository.query.Param;
 public interface LoanDeferredChargeBalanceRepository
         extends JpaRepository<LoanDeferredChargeBalance, Long>, JpaSpecificationExecutor<LoanDeferredChargeBalance> {
 
-    @Query("SELECT b FROM LoanDeferredChargeBalance b WHERE b.loan.id = :loanId AND b.closed = FALSE ORDER BY b.date, b.createdDate")
-    List<LoanDeferredChargeBalance> findAllByLoanIdAndClosedFalse(@Param("loanId") Long loanId);
-
     @Query("SELECT b FROM LoanDeferredChargeBalance b WHERE b.loan.id = :loanId AND b.closed = FALSE AND b.deleted = FALSE ORDER BY b.date, b.createdDate")
     List<LoanDeferredChargeBalance> findAllByLoanIdAndDeletedFalseAndClosedFalse(@Param("loanId") Long loanId);
 
     Optional<LoanDeferredChargeBalance> findByLoanChargeIdAndDeletedFalseAndClosedFalse(Long loanChargeId);
 
-    Optional<LoanDeferredChargeBalance> findByLoanIdAndLoanChargeIdAndDeletedFalseAndClosedFalse(Long loanId, Long loanChargeId);
-
-    /**
-     * Any non-deleted balance for the charge, open or closed. Used when creating or reversing a deferral so a closed
-     * balance (fully amortized) still blocks a second DEFERRED_CHARGE and can still be reversed on undo.
-     */
-    Optional<LoanDeferredChargeBalance> findByLoanChargeIdAndDeletedFalse(Long loanChargeId);
-
     Optional<LoanDeferredChargeBalance> findByLoanIdAndLoanTransactionIdAndDeletedFalseAndClosedFalse(Long loanId, Long loanTransactionId);
-
-    Optional<LoanDeferredChargeBalance> findByLoanTransactionId(Long loanTransactionId);
-
-    @Query("SELECT b FROM LoanDeferredChargeBalance b WHERE b.loan.id = :loanId AND b.deleted = FALSE ORDER BY b.date, b.createdDate")
-    List<LoanDeferredChargeBalance> findAllByLoanIdAndDeletedFalse(@Param("loanId") Long loanId);
-
-    /**
-     * Open deferred charge balance whose DEFERRED_CHARGE base transaction is linked from {@code transactionId} (waive
-     * or charge-adjustment). Mirrors capitalized-income {@code findBalanceForAdjustment}.
-     */
-    @Query("""
-            SELECT b FROM LoanDeferredChargeBalance b, LoanTransaction lt, LoanTransactionRelation ltr
-            WHERE lt.loan.id = b.loan.id
-              AND ltr.fromTransaction.id = :transactionId
-              AND ltr.toTransaction.id = lt.id
-              AND b.loanTransaction.id = lt.id
-              AND b.deleted = false
-              AND b.closed = false
-            """)
-    LoanDeferredChargeBalance findBalanceForAdjustment(@Param("transactionId") Long transactionId);
-
-    @Query("""
-            SELECT b FROM LoanDeferredChargeBalance b, LoanTransaction lt, LoanTransactionRelation ltr
-            WHERE lt.loan.id = b.loan.id
-              AND ltr.fromTransaction.id = :transactionId
-              AND ltr.toTransaction.id = lt.id
-              AND b.loanTransaction.id = lt.id
-              AND b.deleted = false
-              AND b.closed = false
-            """)
-    List<LoanDeferredChargeBalance> findBalancesForAdjustment(@Param("transactionId") Long transactionId);
 }

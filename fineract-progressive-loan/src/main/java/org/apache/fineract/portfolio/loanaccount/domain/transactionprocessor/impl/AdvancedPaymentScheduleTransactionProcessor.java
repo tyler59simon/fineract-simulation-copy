@@ -39,14 +39,13 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
@@ -219,14 +218,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
     public Pair<ChangedTransactionDetail, ProgressiveLoanInterestScheduleModel> reprocessProgressiveLoanTransactions(
             LocalDate disbursementDate, LocalDate targetDate, List<LoanTransaction> loanTransactions, MonetaryCurrency currency,
             List<LoanRepaymentScheduleInstallment> installments, Set<LoanCharge> charges) {
-        return reprocessProgressiveLoanTransactions(disbursementDate, targetDate, loanTransactions, currency, installments, charges,
-                Money.zero(currency));
-    }
-
-    // only for progressive loans
-    public Pair<ChangedTransactionDetail, ProgressiveLoanInterestScheduleModel> reprocessProgressiveLoanTransactions(
-            LocalDate disbursementDate, LocalDate targetDate, List<LoanTransaction> loanTransactions, MonetaryCurrency currency,
-            List<LoanRepaymentScheduleInstallment> installments, Set<LoanCharge> charges, Money amortizablePrincipalReduction) {
         final ChangedTransactionDetail changedTransactionDetail = new ChangedTransactionDetail();
         if (loanTransactions.isEmpty()) {
             return Pair.of(changedTransactionDetail, null);
@@ -240,8 +231,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         }
         // Remove re-aged and additional (N+1) installments (if applicable), those will be recreated during the
         // reprocessing
-        InstallmentProcessingHelper.removeInstallmentsIf(installments, LoanRepaymentScheduleInstallment::isReAged);
-        InstallmentProcessingHelper.removeInstallmentsIf(installments, LoanRepaymentScheduleInstallment::isAdditional);
+        installments.removeIf(LoanRepaymentScheduleInstallment::isReAged);
+        installments.removeIf(LoanRepaymentScheduleInstallment::isAdditional);
 
         for (final LoanRepaymentScheduleInstallment currentInstallment : installments) {
             currentInstallment.resetBalances();
@@ -261,7 +252,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
 
         ProgressiveTransactionCtx ctx = new ProgressiveTransactionCtx(currency, installments, charges, overpaymentHolder,
                 changedTransactionDetail, scheduleModel, Money.zero(currency), loan.getActiveLoanTermVariations(), loanChargeIdProcessed);
-        ctx.setAmortizablePrincipalReduction(amortizablePrincipalReduction);
 
         List<ChangeOperation> changeOperations = createSortedChangeList(loanTermVariations, loanTransactions, charges);
 
@@ -622,15 +612,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             case CHARGEBACK -> handleChargeback(loanTransaction, ctx);
             case CREDIT_BALANCE_REFUND -> handleCreditBalanceRefund(loanTransaction, ctx);
             case REPAYMENT, MERCHANT_ISSUED_REFUND, PAYOUT_REFUND, GOODWILL_CREDIT, CHARGE_REFUND, CHARGE_ADJUSTMENT, DOWN_PAYMENT,
-                    WAIVE_INTEREST, RECOVERY_REPAYMENT, INTEREST_PAYMENT_WAIVER, CAPITALIZED_INCOME_ADJUSTMENT -> {
-                if (loanTransaction.isForeclosure() && loanTransaction.isNotReversed()) {
-                    // A foreclosure ends the loan on its date like a contract termination, then pays off what is due.
-                    // Foreclosure is only allowed without interest recalculation.
-                    handleAccelerateMaturityDate(loanTransaction, ctx);
-                    recalculateInstallmentFeeCharges(loanTransaction, true);
-                }
+                    WAIVE_INTEREST, RECOVERY_REPAYMENT, INTEREST_PAYMENT_WAIVER, CAPITALIZED_INCOME_ADJUSTMENT ->
                 handleRepayment(loanTransaction, ctx);
-            }
             case INTEREST_REFUND -> handleInterestRefund(loanTransaction, ctx);
             case FEE_REFUND -> handleFeeRefund(loanTransaction, ctx);
             case CHARGE_OFF -> handleChargeOff(loanTransaction, ctx);
@@ -674,7 +657,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             }
 
             if (!loanTransaction.getLoan().isInterestBearingAndInterestRecalculationEnabled()) {
-                recalculateInstallmentFeeCharges(loanTransaction, true);
+                recalculateInstallmentFeeCharges(loanTransaction);
             }
 
             loanTransaction.resetDerivedComponents();
@@ -1560,10 +1543,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 processTransaction = transaction.copyTransactionPropertiesAndMappings();
                 ctx.getChangedTransactionDetail().addTransactionChange(new TransactionChangeData(transaction, processTransaction));
             }
-            overpayment = MathUtil.minus(overpayment, processAmount);
-            processTransaction.setOverPayments(overpayment);
-            ctxOverpayment = MathUtil.minus(ctxOverpayment, processAmount);
-            overpaymentHolder.setMoneyObject(ctxOverpayment);
+            processTransaction.setOverPayments(overpayment = MathUtil.minus(overpayment, processAmount));
+            overpaymentHolder.setMoneyObject(ctxOverpayment = MathUtil.minus(ctxOverpayment, processAmount));
 
             List<LoanTransactionToRepaymentScheduleMapping> transactionMappings = new ArrayList<>();
             Balances balances = new Balances(zero, zero, zero, zero);
@@ -1764,26 +1745,10 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         }
     }
 
-    // LoanTransactionProcessingService.fetchEarlyTerminationDetail computes the result of this for the contract
-    // termination and foreclosure templates without running it: keep the two in sync
     private void recalculateInstallmentFeeCharges(final LoanTransaction loanTransaction) {
-        recalculateInstallmentFeeCharges(loanTransaction, false);
-    }
-
-    /**
-     * @param keepOtherFees
-     *            whether the installments already hold their other fees, such as a charge due within them, as they do
-     *            after an acceleration: only the installment fees are replaced then
-     */
-    private void recalculateInstallmentFeeCharges(final LoanTransaction loanTransaction, final boolean keepOtherFees) {
         final Loan loan = loanTransaction.getLoan();
         final List<LoanCharge> loanInstallmentFeeCharges = loan.getActiveCharges().stream()
                 .filter(c -> c.isInstalmentFee() && c.getSubmittedOnDate().isBefore(loanTransaction.getTransactionDate())).toList();
-        final Map<Integer, BigDecimal> otherFees = new HashMap<>();
-        if (keepOtherFees) {
-            loan.getRepaymentScheduleInstallments().forEach(installment -> otherFees.put(installment.getInstallmentNumber(),
-                    MathUtil.nullToZero(installment.getFeeChargesCharged()).subtract(installmentChargesOf(installment))));
-        }
         loanChargeService.recalculateParticularChargesAfterTransactionOccurs(loan, loanInstallmentFeeCharges,
                 loanTransaction.getTransactionDate());
         if (!loanInstallmentFeeCharges.isEmpty()) {
@@ -1793,8 +1758,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 if (installment.isDownPayment()) {
                     continue;
                 }
-                final BigDecimal newFee = installmentChargesOf(installment)
-                        .add(otherFees.getOrDefault(installment.getInstallmentNumber(), ZERO));
+                final BigDecimal newFee = installment.getInstallmentCharges().stream().map(LoanInstallmentCharge::getAmount).reduce(ZERO,
+                        BigDecimal::add);
                 if (newFee.compareTo(ZERO) != 0) {
                     installment.setFeeChargesCharged(newFee);
                 }
@@ -1829,11 +1794,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         }
 
         Money amortizableAmount = disbursementTransaction.getAmount(currency).minus(downPaymentAmount);
-        if (transactionCtx instanceof ProgressiveTransactionCtx progressiveTransactionCtx) {
-            // Interest Refund simulation: shrink only the amortizable part, keeping the down-payment installment
-            // matched to the real DOWN_PAYMENT transaction amount (see FINERACT-3014).
-            amortizableAmount = amortizableAmount.minus(progressiveTransactionCtx.consumeAmortizablePrincipalReduction(amortizableAmount));
-        }
         emiCalculator.addDisbursement(model, transactionDate, amortizableAmount);
         alignModelWithPaidAmounts(transactionCtx, loan, model, installments, transactionDate);
 
@@ -1903,11 +1863,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         }
 
         Money amortizableAmount = disbursementTransaction.getAmount(currency).minus(downPaymentAmount);
-        if (transactionCtx instanceof ProgressiveTransactionCtx progressiveTransactionCtx) {
-            // Interest Refund simulation: shrink only the amortizable part, keeping the down-payment installment
-            // matched to the real DOWN_PAYMENT transaction amount (see FINERACT-3014).
-            amortizableAmount = amortizableAmount.minus(progressiveTransactionCtx.consumeAmortizablePrincipalReduction(amortizableAmount));
-        }
 
         recalculateRepaymentInstallmentsWithoutEMICalculation(disbursementTransaction, amortizableAmount, candidateRepaymentInstallments,
                 currency, installmentAmountInMultiplesOf);
@@ -1977,7 +1932,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             final AtomicInteger installmentCounter = new AtomicInteger();
             final ILoanConfigurationDetails loanProductRelatedDetail = model.loanProductRelatedDetail();
 
-            List<LoanRepaymentScheduleInstallment> newInstallments = new ArrayList<>();
+            List<LoanRepaymentScheduleInstallment> newInstallments = new LinkedList<>();
 
             model.repaymentPeriods().forEach(rm -> {
                 LoanRepaymentScheduleInstallment installment = null;
@@ -2099,7 +2054,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
 
     protected void handleWriteOff(final LoanTransaction transaction, TransactionCtx ctx) {
         if (ctx instanceof ProgressiveTransactionCtx progressiveTransactionCtx) {
-            updateInstallmentsPrincipalAndInterestByModel(progressiveTransactionCtx, transaction.getTransactionDate());
+            updateInstallmentsPrincipalAndInterestByModel(progressiveTransactionCtx);
             progressiveTransactionCtx.setChargedOff(true);
         }
         super.handleWriteOff(transaction, ctx.getCurrency(), ctx.getInstallments());
@@ -2110,40 +2065,21 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
     }
 
     public void recalculateInterestForDate(LocalDate targetDate, ProgressiveTransactionCtx ctx, boolean updateInstallments) {
-        if (isOverdueInterestRecalculated(ctx)) {
-            boolean modelHasUpdates = emiCalculator.recalculateModelOverdueAmountsTillDate(ctx.getModel(), targetDate,
-                    ctx.isPrepayAttempt());
-            if (modelHasUpdates && updateInstallments) {
-                updateInstallmentsPrincipalAndInterestByModel(ctx, targetDate);
+        if (ctx.getInstallments() != null && !ctx.getInstallments().isEmpty()) {
+            Loan loan = ctx.getInstallments().getFirst().getLoan();
+            if (isInterestRecalculationSupported(ctx, loan) && !loan.isNpa()
+                    && !loan.getLoanInterestRecalculationDetails().disallowInterestCalculationOnPastDue()) {
+
+                boolean modelHasUpdates = emiCalculator.recalculateModelOverdueAmountsTillDate(ctx.getModel(), targetDate,
+                        ctx.isPrepayAttempt());
+                if (modelHasUpdates && updateInstallments) {
+                    updateInstallmentsPrincipalAndInterestByModel(ctx);
+                }
             }
         }
     }
 
-    /**
-     * Updates the installments of an unpaid loan with the amounts of the model when the target date is on or after the
-     * maturity date. From the maturity date, the recalculation of a current model finds no change. Installments that
-     * are behind the model would keep too little interest.
-     */
-    public void updateOverdueInstallmentsAtMaturity(LocalDate targetDate, ProgressiveTransactionCtx ctx) {
-        if (!DateUtils.isBefore(targetDate, ctx.getModel().getMaturityDate()) && isOverdueInterestRecalculated(ctx)
-                && ctx.getInstallments().stream().anyMatch(this::isNotObligationsMet)) {
-            updateInstallmentsPrincipalAndInterestByModel(ctx, targetDate);
-        }
-    }
-
-    private boolean isOverdueInterestRecalculated(ProgressiveTransactionCtx ctx) {
-        if (ctx.getInstallments() == null || ctx.getInstallments().isEmpty()) {
-            return false;
-        }
-        Loan loan = ctx.getInstallments().getFirst().getLoan();
-        return isInterestRecalculationSupported(ctx, loan) && !loan.isNpa()
-                && !loan.getLoanInterestRecalculationDetails().disallowInterestCalculationOnPastDue();
-    }
-
-    private void updateInstallmentsPrincipalAndInterestByModel(ProgressiveTransactionCtx ctx, LocalDate calculationDate) {
-        // A prepayment calculation can use a future date
-        final LocalDate businessDate = DateUtils.getBusinessLocalDate();
-        final LocalDate completionDate = DateUtils.isAfter(calculationDate, businessDate) ? businessDate : calculationDate;
+    private void updateInstallmentsPrincipalAndInterestByModel(ProgressiveTransactionCtx ctx) {
         ctx.getModel().repaymentPeriods().forEach(repayment -> {
             LoanRepaymentScheduleInstallment installment = ctx.getInstallments().stream()
                     .filter(ri -> !ri.isDownPayment() && Objects.equals(ri.getFromDate(), repayment.getFromDate()) //
@@ -2153,11 +2089,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 installment.updatePrincipal(repayment.getDuePrincipal().getAmount());
                 installment.updateInterestCharged(repayment.getDueInterest().getAmount());
                 installment.setRecalculatedInterestComponent(true);
-                // The model can lower the due amount to the amount that is already paid. Then no payment completes the
-                // installment.
-                if (!installment.isObligationsMet() && installment.getTotalOutstanding(ctx.getCurrency()).isZero()) {
-                    installment.checkIfRepaymentPeriodObligationsAreMet(completionDate, ctx.getCurrency());
-                }
             }
         });
     }
@@ -2381,24 +2312,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         return Arrays.stream(components).allMatch(Money::isZero);
     }
 
-    private static BigDecimal installmentChargesOf(final LoanRepaymentScheduleInstallment installment) {
-        return installment.getInstallmentCharges().stream().map(LoanInstallmentCharge::getAmount).filter(Objects::nonNull).reduce(ZERO,
-                BigDecimal::add);
-    }
-
-    /**
-     * Installment charges that end with the installment when the maturity is accelerated: installment fees and every
-     * penalty installment charge. Re-aged specified-due-date fee slices are not counted: they are carried over.
-     */
-    private static BigDecimal activeInstallmentChargesOf(final LoanRepaymentScheduleInstallment installment, final boolean penalty) {
-        return installment.getInstallmentCharges().stream()
-                .filter(charge -> charge.getLoanCharge().isActive() && charge.getLoanCharge().isPenaltyCharge() == penalty
-                        && (penalty || charge.getLoanCharge().isInstalmentFee()))
-                .map(LoanInstallmentCharge::getAmount).filter(Objects::nonNull).reduce(ZERO, BigDecimal::add);
-    }
-
-    // LoanTransactionProcessingService.fetchEarlyTerminationDetail computes the result of this for the contract
-    // termination and foreclosure templates without running it: keep the two in sync
     private void handleAccelerateMaturityDate(final LoanTransaction loanTransaction, final TransactionCtx transactionCtx) {
         final LocalDate transactionDate = loanTransaction.getTransactionDate();
         final List<LoanRepaymentScheduleInstallment> installments = transactionCtx.getInstallments();
@@ -2436,15 +2349,11 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             final BigDecimal futurePrincipal = futureInstallments.stream().map(LoanRepaymentScheduleInstallment::getPrincipal)
                     .filter(Objects::nonNull).reduce(ZERO, BigDecimal::add);
 
-            // The installment fees and penalties of the removed installments end with them. Specified-due-date fees
-            // (including equal-amortization re-age slices that sit in installmentCharges) are carried over.
-            final BigDecimal futureFee = futureInstallments.stream().map(installment -> MathUtil
-                    .nullToZero(installment.getFeeChargesCharged()).subtract(activeInstallmentChargesOf(installment, false)).max(ZERO))
-                    .reduce(ZERO, BigDecimal::add);
+            final BigDecimal futureFee = futureInstallments.stream().map(LoanRepaymentScheduleInstallment::getFeeChargesCharged)
+                    .filter(Objects::nonNull).reduce(ZERO, BigDecimal::add);
 
-            final BigDecimal futurePenalty = futureInstallments.stream().map(installment -> MathUtil
-                    .nullToZero(installment.getPenaltyCharges()).subtract(activeInstallmentChargesOf(installment, true)).max(ZERO))
-                    .reduce(ZERO, BigDecimal::add);
+            final BigDecimal futurePenalty = futureInstallments.stream().map(LoanRepaymentScheduleInstallment::getPenaltyCharges)
+                    .filter(Objects::nonNull).reduce(ZERO, BigDecimal::add);
 
             currentInstallment.updatePrincipal(MathUtil.nullToZero(currentInstallment.getPrincipal()).add(futurePrincipal));
 
@@ -2483,31 +2392,14 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 final Optional<LocalDate> latestDueDate = loan.getCharges().stream()
                         .filter(loanCharge -> loanCharge.isActive() && loanCharge.isNotFullyPaid() && loanCharge.getDueDate() != null)
                         .map(LoanCharge::getDueDate).max(LocalDate::compareTo);
-                final LoanRepaymentScheduleInstallment lastInstallment = installmentsUpToTransactionDate.getLast();
-                if (latestDueDate.isPresent() && DateUtils.isAfter(latestDueDate.get(), currentInstallment.getDueDate())) {
-                    // Future-dated charges keep a trailing additional installment after acceleration.
+
+                if (latestDueDate.isPresent()) {
+                    final LoanRepaymentScheduleInstallment lastInstallment = installmentsUpToTransactionDate.getLast();
+
                     final LoanRepaymentScheduleInstallment installmentForCharges = new LoanRepaymentScheduleInstallment(loan,
                             lastInstallment.getInstallmentNumber() + 1, currentInstallment.getDueDate(), latestDueDate.get(), ZERO, ZERO,
                             futureFee, futurePenalty, null, null, null, null, true, false, false);
                     installmentsUpToTransactionDate.add(installmentForCharges);
-                } else {
-                    // Re-aged specified-due-date slices often keep their original (already past) due date. Carry them
-                    // onto the accelerated installment instead of creating an additional period that ends before it
-                    // starts. Re-link the installment charges so Accrual Activity can still tell amortized from
-                    // non-amortized by explicit charge→installment links (not only by schedule fee totals).
-                    for (final LoanRepaymentScheduleInstallment futureInstallment : futureInstallments) {
-                        for (final LoanInstallmentCharge installmentCharge : List.copyOf(futureInstallment.getInstallmentCharges())) {
-                            final LoanCharge loanCharge = installmentCharge.getLoanCharge();
-                            if (loanCharge == null || loanCharge.isInstalmentFee() || loanCharge.isPenaltyCharge()) {
-                                continue;
-                            }
-                            futureInstallment.getInstallmentCharges().remove(installmentCharge);
-                            installmentCharge.setInstallment(lastInstallment);
-                            lastInstallment.getInstallmentCharges().add(installmentCharge);
-                        }
-                    }
-                    lastInstallment.setFeeChargesCharged(MathUtil.nullToZero(lastInstallment.getFeeChargesCharged()).add(futureFee));
-                    lastInstallment.setPenaltyCharges(MathUtil.nullToZero(lastInstallment.getPenaltyCharges()).add(futurePenalty));
                 }
             }
 
@@ -2598,12 +2490,10 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
     }
 
     // The replay pays the charges again, so what the transaction paid has to be taken off them first.
-    // The deferred share of a fee refund did not pay the charge, so it is left out.
     private void undoChargePayments(final LoanTransaction transaction, final MonetaryCurrency currency) {
-        transaction.getLoanChargesPaid().stream().filter(chargePaidBy -> MathUtil.isGreaterThanZero(chargePaidBy.getAmount()))
-                .filter(chargePaidBy -> !transaction.isFeeRefund() || !LoanTransaction.isDeferredShareOfFeeRefund(chargePaidBy))
-                .forEach(chargePaidBy -> chargePaidBy.getLoanCharge().undoPaidOrPartiallyAmountBy(
-                        Money.of(currency, chargePaidBy.getAmount()), chargePaidBy.getInstallmentNumber(), Money.zero(currency)));
+        transaction.getLoanChargesPaid().stream().filter(chargePaidBy -> MathUtil.isGreaterThanZero(chargePaidBy.getAmount())).forEach(
+                chargePaidBy -> chargePaidBy.getLoanCharge().undoPaidOrPartiallyAmountBy(Money.of(currency, chargePaidBy.getAmount()),
+                        chargePaidBy.getInstallmentNumber(), Money.zero(currency)));
     }
 
     // The removed installments are merged into the current one, so their allocations belong to it.
@@ -2677,11 +2567,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                         .forEach(installment -> {
                             final BigDecimal interestOutstanding = installment.getInterestOutstanding(currency).getAmount();
 
-                            // The later installments stay and contain the interest that is already paid there
-                            final BigDecimal newInterest = MathUtil.subtractToZero(
-                                    emiCalculator.getPeriodInterestTillDate(progressiveTransactionCtx.getModel(), installment.getFromDate(),
-                                            installment.getDueDate(), transactionDate, true, false).getAmount(),
-                                    getInterestMovedToLaterPeriods(progressiveTransactionCtx.getModel(), installment));
+                            final BigDecimal newInterest = emiCalculator.getPeriodInterestTillDate(progressiveTransactionCtx.getModel(),
+                                    installment.getFromDate(), installment.getDueDate(), transactionDate, true, false).getAmount();
                             if (MathUtil.isGreaterThanZero(interestOutstanding) || MathUtil.isGreaterThanZero(newInterest)) {
                                 final BigDecimal interestRemoved = MathUtil.subtract(MathUtil.nullToZero(installment.getInterestCharged()),
                                         newInterest);
@@ -2788,11 +2675,13 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             amountToBePaid = loanCharge.getAmountOutstanding(transactionCtx.getCurrency());
         }
 
+        LocalDate startDate = loanTransaction.getLoan().getDisbursementDate();
+
         Money unprocessed = loanTransaction.getAmount(transactionCtx.getCurrency());
         int firstNormalInstallmentNumber = LoanRepaymentScheduleProcessingWrapper
                 .fetchFirstNormalInstallmentNumber(transactionCtx.getInstallments());
         for (final LoanRepaymentScheduleInstallment installment : transactionCtx.getInstallments()) {
-            boolean isDue = loanCharge.isDueInPeriod(installment.getFromDate(), installment.getDueDate(),
+            boolean isDue = loanCharge.isDueInPeriod(startDate, installment.getDueDate(),
                     installment.getInstallmentNumber().equals(firstNormalInstallmentNumber));
             if (isDue) {
                 Integer installmentNumber = installment.getInstallmentNumber();
@@ -2853,7 +2742,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                         switch (paymentAllocationType.getDueType()) {
                             case PAST_DUE -> {
                                 if (latestPastDueInstallment != null) {
-                                    Set<LoanCharge> oldestPastDueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                    Set<LoanCharge> oldestPastDueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                             latestPastDueInstallment, firstNormalInstallmentNumber);
                                     LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                             context.getTransactionMappings(), context.getLoanTransaction(), latestPastDueInstallment,
@@ -2870,8 +2759,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                             }
                             case DUE -> {
                                 if (dueInstallment != null) {
-                                    Set<LoanCharge> dueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
-                                            dueInstallment, firstNormalInstallmentNumber);
+                                    Set<LoanCharge> dueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(), dueInstallment,
+                                            firstNormalInstallmentNumber);
                                     LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                             context.getTransactionMappings(), context.getLoanTransaction(), dueInstallment,
                                             context.getCtx().getCurrency());
@@ -2893,7 +2782,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                                     Money balanceAdjustment = context.getTransactionAmountUnprocessed()
                                             .minus(evenPortion.multipliedBy(numberOfInstallments));
                                     for (LoanRepaymentScheduleInstallment inAdvanceInstallment : inAdvanceInstallments) {
-                                        Set<LoanCharge> inAdvanceInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                        Set<LoanCharge> inAdvanceInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                                 inAdvanceInstallment, firstNormalInstallmentNumber);
                                         if (inAdvanceInstallment.equals(inAdvanceInstallments.get(numberOfInstallments - 1))) {
                                             evenPortion = evenPortion.add(balanceAdjustment);
@@ -2937,7 +2826,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                             context.setInstallment(getLatestPastDueInstallmentForRefund(context.getLoanTransaction(),
                                     context.getCtx().getCurrency(), context.getCtx().getInstallments()));
                             if (context.getInstallment() != null) {
-                                Set<LoanCharge> oldestPastDueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                Set<LoanCharge> oldestPastDueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                         context.getInstallment(), context.getFirstNormalInstallmentNumber());
                                 LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                         context.getTransactionMappings(), context.getLoanTransaction(), context.getInstallment(),
@@ -2954,7 +2843,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                             context.setInstallment(getDueInstallmentForRefund(context.getLoanTransaction(), context.getCtx().getCurrency(),
                                     context.getCtx().getInstallments()));
                             if (context.getInstallment() != null) {
-                                Set<LoanCharge> dueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                Set<LoanCharge> dueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                         context.getInstallment(), context.getFirstNormalInstallmentNumber());
                                 LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                         context.getTransactionMappings(), context.getLoanTransaction(), context.getInstallment(),
@@ -2980,7 +2869,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                                         .minus(evenPortion.multipliedBy(numberOfInstallments));
                                 for (LoanRepaymentScheduleInstallment internalCurrentInstallment : currentInstallments) {
                                     context.setInstallment(internalCurrentInstallment);
-                                    Set<LoanCharge> inAdvanceInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                    Set<LoanCharge> inAdvanceInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                             context.getInstallment(), context.getFirstNormalInstallmentNumber());
                                     if (internalCurrentInstallment.equals(currentInstallments.get(numberOfInstallments - 1))) {
                                         evenPortion = evenPortion.add(balanceAdjustment);
@@ -3190,7 +3079,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                         switch (paymentAllocationType.getDueType()) {
                             case PAST_DUE -> {
                                 if (oldestPastDueInstallment != null) {
-                                    Set<LoanCharge> oldestPastDueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                    Set<LoanCharge> oldestPastDueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                             oldestPastDueInstallment, firstNormalInstallmentNumber);
                                     LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                             context.getTransactionMappings(), context.getLoanTransaction(), oldestPastDueInstallment,
@@ -3216,8 +3105,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                             }
                             case DUE -> {
                                 if (dueInstallment != null) {
-                                    Set<LoanCharge> dueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
-                                            dueInstallment, firstNormalInstallmentNumber);
+                                    Set<LoanCharge> dueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(), dueInstallment,
+                                            firstNormalInstallmentNumber);
                                     LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                             context.getTransactionMappings(), context.getLoanTransaction(), dueInstallment,
                                             context.getCtx().getCurrency());
@@ -3262,7 +3151,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                                     }
 
                                     for (LoanRepaymentScheduleInstallment inAdvanceInstallment : inAdvanceInstallments) {
-                                        Set<LoanCharge> inAdvanceInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                        Set<LoanCharge> inAdvanceInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                                 inAdvanceInstallment, firstNormalInstallmentNumber);
 
                                         LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
@@ -3444,21 +3333,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         return getLoanChargesOfInstallment(ctx.getCharges(), ctx.getInstallments(), installment, firstInstallmentNumber);
     }
 
-    /**
-     * The charges of the installment that a payment of its fee or penalty portion can go to. In a replay, a charge is
-     * in the installment only after its own change operation is processed. Before that, a payment must not go to it: an
-     * earlier transaction would pay it with the amount of another charge of the installment.
-     */
-    @NotNull
-    private Set<LoanCharge> getPayableLoanChargesOfInstallment(final TransactionCtx ctx, final LoanRepaymentScheduleInstallment installment,
-            final int firstInstallmentNumber) {
-        final Set<LoanCharge> chargesOfInstallment = getLoanChargesOfInstallment(ctx, installment, firstInstallmentNumber);
-        if (ctx instanceof ProgressiveTransactionCtx progressiveCtx) {
-            chargesOfInstallment.removeIf(loanCharge -> loanCharge.getId() != null && !progressiveCtx.isLoanChargeProcessed(loanCharge));
-        }
-        return chargesOfInstallment;
-    }
-
     @NotNull
     private Set<LoanCharge> getLoanChargesOfInstallment(final Set<LoanCharge> charges,
             final List<LoanRepaymentScheduleInstallment> installments, final LoanRepaymentScheduleInstallment installment,
@@ -3524,7 +3398,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                                                 || (terminatedEarly && context.getLoanTransaction().isOn(e.getDueDate())))
                                         .min(Comparator.comparing(LoanRepaymentScheduleInstallment::getInstallmentNumber)).orElse(null));
                                 if (context.getInstallment() != null) {
-                                    Set<LoanCharge> oldestPastDueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                    Set<LoanCharge> oldestPastDueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                             context.getInstallment(), context.getFirstNormalInstallmentNumber());
                                     LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                             context.getTransactionMappings(), context.getLoanTransaction(), context.getInstallment(),
@@ -3552,7 +3426,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                                         .filter(e -> !terminatedEarly && context.getLoanTransaction().isOn(e.getDueDate()))
                                         .min(Comparator.comparing(LoanRepaymentScheduleInstallment::getInstallmentNumber)).orElse(null));
                                 if (context.getInstallment() != null) {
-                                    Set<LoanCharge> dueInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                    Set<LoanCharge> dueInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                             context.getInstallment(), context.getFirstNormalInstallmentNumber());
                                     LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping = getTransactionMapping(
                                             context.getTransactionMappings(), context.getLoanTransaction(), context.getInstallment(),
@@ -3631,7 +3505,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                                             .minus(evenPortion.multipliedBy(numberOfInstallments));
                                     for (LoanRepaymentScheduleInstallment internalCurrentInstallment : currentInstallments) {
                                         context.setInstallment(internalCurrentInstallment);
-                                        Set<LoanCharge> inAdvanceInstallmentCharges = getPayableLoanChargesOfInstallment(context.getCtx(),
+                                        Set<LoanCharge> inAdvanceInstallmentCharges = getLoanChargesOfInstallment(context.getCtx(),
                                                 context.getInstallment(), context.getFirstNormalInstallmentNumber());
                                         // Adjust the portion for the last installment
                                         if (internalCurrentInstallment.equals(currentInstallments.get(numberOfInstallments - 1))) {
@@ -3860,17 +3734,11 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 .orElse(null);
         final AtomicBoolean movedPaidAmountsInstallmentUsed = new AtomicBoolean(false);
 
-        // each loan charge once, however many installments it is lifted from
-        final Set<LoanCharge> liftedLoanCharges = new LinkedHashSet<>();
+        final List<LoanCharge> liftedLoanCharges = new ArrayList<>();
         installments.stream().filter(installment -> !installment.getDueDate().isBefore(transactionDate))
                 .forEach(i -> liftedLoanCharges.addAll(getLoanChargesOfInstallment(ctx, i, 1)));
 
-        final Predicate<LoanRepaymentScheduleInstallment> droppedByReAge = i -> i.getInstallmentNumber() != null && !i.isDownPayment()
-                && !i.getDueDate().isBefore(transactionDate);
-        final Map<LoanCharge, List<LoanInstallmentCharge>> installmentFeesOfDroppedInstallments = installmentChargesOf(liftedLoanCharges,
-                installments.stream().filter(droppedByReAge).toList());
-
-        InstallmentProcessingHelper.removeInstallmentsIf(installments, droppedByReAge);
+        installments.removeIf(i -> i.getInstallmentNumber() != null && !i.isDownPayment() && !i.getDueDate().isBefore(transactionDate));
 
         final ListIterator<LoanRepaymentScheduleInstallment> iterator = installments.listIterator();
 
@@ -3934,128 +3802,12 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             restoreLiftedMappings(liftedMappingOrigins);
         }
 
-        moveInstallmentFeesOfDroppedInstallments(installmentFeesOfDroppedInstallments, installments,
-                movedPaidAmountsInstallmentUsed.get() ? installmentWithMovedPaidAmounts : null, transactionDate, ctx.getCurrency());
-        // Reprocessing an installment fee would charge it again on every installment: it was moved above instead
         for (LoanCharge loanCharge : liftedLoanCharges) {
-            if (!loanCharge.isInstalmentFee()) {
-                loanChargeRepaymentScheduleProcessing.reprocess(ctx.getCurrency(), loanTransaction.getLoan().getDisbursementDate(),
-                        installments, loanCharge);
-            }
+            loanChargeRepaymentScheduleProcessing.reprocess(ctx.getCurrency(), loanTransaction.getLoan().getDisbursementDate(),
+                    installments, loanCharge);
         }
 
         reApplyInterestPauseOnReAgedInstallments(loanTransaction, ctx, reAgePeriodStartDate, installments);
-    }
-
-    /**
-     * The installment charges of the installment fee loan charges that belong to the given installments, by loan
-     * charge.
-     */
-    static Map<LoanCharge, List<LoanInstallmentCharge>> installmentChargesOf(final Collection<LoanCharge> loanCharges,
-            final List<LoanRepaymentScheduleInstallment> installments) {
-        final Set<LoanRepaymentScheduleInstallment> installmentSet = Collections.newSetFromMap(new IdentityHashMap<>());
-        installmentSet.addAll(installments);
-        final Map<LoanCharge, List<LoanInstallmentCharge>> installmentCharges = new LinkedHashMap<>();
-        loanCharges.stream().filter(LoanCharge::isInstalmentFee).forEach(loanCharge -> {
-            final List<LoanInstallmentCharge> chargesOfInstallments = loanCharge.getLoanInstallmentCharge().stream()
-                    .filter(installmentCharge -> installmentSet.contains(installmentCharge.getInstallment())).toList();
-            if (!chargesOfInstallments.isEmpty()) {
-                installmentCharges.put(loanCharge, chargesOfInstallments);
-            }
-        });
-        return installmentCharges;
-    }
-
-    /**
-     * Moves the installment fees of the installments that a re-age dropped onto the installments that it made, so that
-     * the schedule keeps each installment fee loan charge once:
-     * <ul>
-     * <li>what was paid or waived of them stays settled, on the installment that holds the amounts paid in advance, or
-     * on the first re-aged installment when there is no such installment,</li>
-     * <li>what is outstanding is spread equally over the re-aged installments.</li>
-     * </ul>
-     * The installment charges of the dropped installments leave their loan charge with them, and the loan charge gets
-     * installment charges for the installments that took over the fee, which the repayments and waivers find by
-     * installment number.
-     */
-    // Identity on purpose: the installment that holds the amounts paid in advance is told apart from the re-aged ones
-    @SuppressWarnings("ReferenceEquality")
-    void moveInstallmentFeesOfDroppedInstallments(final Map<LoanCharge, List<LoanInstallmentCharge>> installmentFeesOfDroppedInstallments,
-            final List<LoanRepaymentScheduleInstallment> installments,
-            final LoanRepaymentScheduleInstallment installmentWithMovedPaidAmounts, final LocalDate transactionDate,
-            final MonetaryCurrency currency) {
-        if (installmentFeesOfDroppedInstallments.isEmpty()) {
-            return;
-        }
-        final List<LoanRepaymentScheduleInstallment> reAgedInstallments = installments.stream().filter(
-                i -> i.isReAged() && i != installmentWithMovedPaidAmounts && !i.isDownPayment() && i.getDueDate().isAfter(transactionDate))
-                .toList();
-        final LoanRepaymentScheduleInstallment settledTarget = installmentWithMovedPaidAmounts != null ? installmentWithMovedPaidAmounts
-                : reAgedInstallments.stream().findFirst().orElse(null);
-        final List<LoanRepaymentScheduleInstallment> outstandingTargets = reAgedInstallments.isEmpty() && settledTarget != null
-                ? List.of(settledTarget)
-                : reAgedInstallments;
-
-        installmentFeesOfDroppedInstallments.forEach((loanCharge, droppedInstallmentCharges) -> {
-            Money paid = Money.zero(currency);
-            Money waived = Money.zero(currency);
-            Money paidThroughChargePayment = Money.zero(currency);
-            Money outstanding = Money.zero(currency);
-            for (final LoanInstallmentCharge installmentCharge : droppedInstallmentCharges) {
-                paid = paid.plus(installmentCharge.getAmountPaid(currency));
-                waived = waived.plus(installmentCharge.getAmountWaived(currency));
-                paidThroughChargePayment = paidThroughChargePayment.plus(installmentCharge.getAmountThroughChargePayment(currency));
-                outstanding = outstanding.plus(installmentCharge.getAmountOutstanding(currency));
-                loanCharge.getLoanInstallmentCharge().remove(installmentCharge);
-                installmentCharge.getInstallment().getInstallmentCharges().remove(installmentCharge);
-            }
-
-            final Money settled = paid.plus(waived);
-            if (settled.isGreaterThanZero() && settledTarget != null) {
-                final LoanInstallmentCharge settledCharge = addInstallmentCharge(loanCharge, settledTarget, settled, currency);
-                settledCharge.setAmountWaived(waived.getAmount());
-                settledCharge.setOutstandingAmount(paid.getAmount());
-                settledCharge.updatePaidAmountBy(paid, paidThroughChargePayment);
-                if (loanCharge.isPenaltyCharge()) {
-                    settledTarget.addToPenaltyPaid(paid);
-                    settledTarget.setPenaltyChargesWaived(MathUtil.add(settledTarget.getPenaltyChargesWaived(), waived.getAmount()));
-                } else {
-                    settledTarget.addToFeeChargesPaid(paid);
-                    settledTarget.setFeeChargesWaived(MathUtil.add(settledTarget.getFeeChargesWaived(), waived.getAmount()));
-                }
-            }
-
-            if (outstanding.isGreaterThanZero() && !outstandingTargets.isEmpty()) {
-                final EqualAmortizationValues shares = emiCalculator.calculateEqualAmortizationValues(outstanding,
-                        outstandingTargets.size(), null, currency);
-                for (int index = 0; index < outstandingTargets.size(); index++) {
-                    final Money share = shares.calculateValue(index);
-                    if (share.isGreaterThanZero()) {
-                        addInstallmentCharge(loanCharge, outstandingTargets.get(index), share, currency);
-                    }
-                }
-            }
-        });
-        if (settledTarget != null) {
-            settledTarget.updateObligationsMet(currency, transactionDate);
-        }
-        outstandingTargets.forEach(i -> i.updateObligationsMet(currency, transactionDate));
-    }
-
-    /**
-     * Adds an installment charge of the loan charge to the installment, and charges its amount on the installment.
-     */
-    private static LoanInstallmentCharge addInstallmentCharge(final LoanCharge loanCharge,
-            final LoanRepaymentScheduleInstallment installment, final Money amount, final MonetaryCurrency currency) {
-        final LoanInstallmentCharge installmentCharge = new LoanInstallmentCharge(amount.getAmount(), loanCharge, installment);
-        installment.getInstallmentCharges().add(installmentCharge);
-        loanCharge.getLoanInstallmentCharge().add(installmentCharge);
-        if (loanCharge.isPenaltyCharge()) {
-            installment.addPenaltyCharges(amount);
-        } else {
-            installment.addToFeeCharges(amount);
-        }
-        return installmentCharge;
     }
 
     /**
@@ -4225,7 +3977,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             });
         }
 
-        transactionCtx.getModel().removeRepaymentPeriodsAfter(lastPeriod);
+        transactionCtx.getModel().repaymentPeriods().removeAll(periodsToRemove);
 
         final BigDecimal newInterest = emiCalculator.getPeriodInterestTillDate(transactionCtx.getModel(), lastPeriod.getFromDate(),
                 lastPeriod.getDueDate(), transactionDate, false, false).getAmount();
@@ -4276,12 +4028,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         } else {
             updateOrRegisterNewTransaction(interestRefund, processTransaction, ctx);
         }
-    }
-
-    private BigDecimal getInterestMovedToLaterPeriods(final ProgressiveLoanInterestScheduleModel model,
-            final LoanRepaymentScheduleInstallment installment) {
-        return model.findRepaymentPeriodByFromAndDueDate(installment.getFromDate(), installment.getDueDate())
-                .map(repaymentPeriod -> model.getInterestMovedToLaterPeriods(repaymentPeriod).getAmount()).orElse(ZERO);
     }
 
     private BigDecimal getInterestTillChargeOffForPeriod(final Loan loan, final LocalDate chargeOffDate,
@@ -4533,11 +4279,9 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
 
         List<ReAgedChargeEqualAmortizationValues> calculatedCharges = outstandingBalances.liftedLoanCharges().stream()
                 .map(loanCharge -> new ReAgedChargeEqualAmortizationValues(loanCharge, emiCalculator.calculateEqualAmortizationValues(
-                        getAmountOutstandingAtReAge(loanTransaction, loanCharge, currency), numberOfReAgeInstallments, null, currency)))
+                        loanCharge.getAmountOutstanding(currency), numberOfReAgeInstallments, null, currency)))
                 .toList();
 
-        // must be taken before the installments that the re-age drops are reset
-        final WaivedCharges waivedOnDroppedInstallments = waivedChargesOfInstallmentsDueFrom(installments, transactionDate, currency);
         BalancesWithPaidInAdvance paidInAdvanceBalances = liftEarlyRepaidBalances(installments, transactionDate, currency,
                 ctx.getAlreadyProcessedTransactions());
 
@@ -4547,10 +4291,9 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         // an additional installment that falls within the re-aged schedule is dropped, unless something was paid,
         // waived or written off on it: its outstanding amounts were lifted above, so it holds only what settled it,
         // which must stay settled
-        InstallmentProcessingHelper.removeInstallmentsIf(installments,
-                i -> (i.getInstallmentNumber() != null && !i.isDownPayment() && !i.getDueDate().isBefore(transactionDate)
-                        && !i.isAdditional())
-                        || (i.isAdditional() && !i.getDueDate().isAfter(model.getMaturityDate()) && !hasSettledAmounts(i, currency)));
+        installments.removeIf(i -> (i.getInstallmentNumber() != null && !i.isDownPayment() && !i.getDueDate().isBefore(transactionDate)
+                && !i.isAdditional())
+                || (i.isAdditional() && !i.getDueDate().isAfter(model.getMaturityDate()) && !hasSettledAmounts(i, currency)));
 
         installments.stream().filter(i -> i.isAdditional() && i.getDueDate().isAfter(model.getMaturityDate())).forEach(i -> {
             i.setFromDate(model.getMaturityDate());
@@ -4561,7 +4304,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 installments.stream().filter(i -> !i.isAdditional() && !i.isDownPayment()).toList());
 
         int reAgedInstallmentIndex = 0;
-        LoanRepaymentScheduleInstallment firstCreatedInstallment = null;
         for (int index = 0; index < model.repaymentPeriods().size(); index++) {
             RepaymentPeriod rp = model.repaymentPeriods().get(index);
             if (rp.getDueDate().isBefore(transactionDate)) {
@@ -4610,17 +4352,12 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 }
                 created.setCreditedPrincipal(rp.getCreditedPrincipal().getAmount());
                 created.setCreditedInterest(rp.getCreditedInterest().getAmount());
-                keepWaivedCharges(created, firstCreatedInstallment == null ? waivedOnDroppedInstallments : WaivedCharges.none(currency));
                 created.updateObligationsMet(currency, transactionDate);
                 installments.add(created);
-                if (firstCreatedInstallment == null) {
-                    firstCreatedInstallment = created;
-                }
             }
         }
-        normalInstallmentsMarkedForRemoval.forEach(i -> InstallmentProcessingHelper.removeInstallment(installments, i));
+        normalInstallmentsMarkedForRemoval.forEach(installments::remove);
         reprocessInstallments(installments);
-        reApplyInstallmentFeeWaivers(loanTransaction, installments);
 
     }
 
@@ -4671,7 +4408,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
 
         List<ReAgedChargeEqualAmortizationValues> calculatedCharges = outstandingBalances.liftedLoanCharges().stream()
                 .map(loanCharge -> new ReAgedChargeEqualAmortizationValues(loanCharge, emiCalculator.calculateEqualAmortizationValues(
-                        getAmountOutstandingAtReAge(loanTransaction, loanCharge, currency), numberOfReAgeInstallments, null, currency)))
+                        loanCharge.getAmountOutstanding(currency), numberOfReAgeInstallments, null, currency)))
                 .toList();
 
         LocalDate relativeStartDate = loanReAgeParameter.getStartDate().isBefore(transactionDate) ? loanReAgeParameter.getStartDate()
@@ -4710,7 +4447,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                         && stubToMerge.getTotalPaid(currency).isZero()) {
                     firstReAgeInstallmentProps = new FirstReAgeInstallmentProps(stubToMerge.getInstallmentNumber(),
                             stubToMerge.getFromDate());
-                    InstallmentProcessingHelper.removeInstallment(installments, stubToMerge);
+                    installments.remove(stubToMerge);
                 }
             }
 
@@ -4752,7 +4489,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 calculatedFeeAccrued.value().getAmount(), calculatedPenaltyAccrued.value().getAmount());
 
         reAgedInstallment = insertOrReplaceRelatedInstallment(installments, reAgedInstallment, currency, transactionDate);
-        final LoanRepaymentScheduleInstallment firstReAgedInstallment = reAgedInstallment;
         createChargeMappingsForInstallment(reAgedInstallment, calculatedCharges, reAgedInstallmentIndex);
         reAgedInstallmentIndex++;
         final MonthEndDueDateStrategy monthEndDueDateStrategy = LoanConfigurationDetailsMapper.monthEndDueDateStrategy(loan,
@@ -4781,11 +4517,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 .filter(i -> i != null && !i.isAdditional() && !i.isDownPayment() && i.getInstallmentNumber() != null
                         && i.getInstallmentNumber() > lastReAgedInstallmentNumber && i.getTotalPaid(currency).isZero())
                 .toList();
-        // the installments after the re-aged ones are removed, the fees and penalties waived on them are kept
-        keepWaivedCharges(firstReAgedInstallment, waivedChargesOf(toRemove, currency));
-        toRemove.forEach(i -> InstallmentProcessingHelper.removeInstallment(installments, i));
+        toRemove.forEach(installments::remove);
         reprocessInstallments(installments);
-        reApplyInstallmentFeeWaivers(loanTransaction, installments);
     }
 
     // Identity on purpose: charges move only when the matching source is another installment instance than the target
@@ -4824,171 +4557,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
 
     private void createChargeMappingsForInstallment(final LoanRepaymentScheduleInstallment installment,
             List<ReAgedChargeEqualAmortizationValues> reAgedChargeEqualAmortizationValues, Integer index) {
-        reAgedChargeEqualAmortizationValues.forEach(amortizationValue -> {
-            final LoanInstallmentCharge installmentCharge = new LoanInstallmentCharge(
-                    amortizationValue.equalAmortizationValues.calculateValueBigDecimal(index), amortizationValue.charge, installment);
-            installment.getInstallmentCharges().add(installmentCharge);
-            amortizationValue.charge.getLoanInstallmentCharge().add(installmentCharge);
-        });
-    }
-
-    /**
-     * The fees and penalties waived on the regular installments due on or after the date, which a re-age drops.
-     */
-    static WaivedCharges waivedChargesOfInstallmentsDueFrom(final List<LoanRepaymentScheduleInstallment> installments, final LocalDate date,
-            final MonetaryCurrency currency) {
-        return waivedChargesOf(installments.stream()
-                .filter(i -> !i.isDownPayment() && !i.isAdditional() && i.getDueDate() != null && !i.getDueDate().isBefore(date)).toList(),
-                currency);
-    }
-
-    /**
-     * The fees and penalties waived on the installments.
-     */
-    static WaivedCharges waivedChargesOf(final List<LoanRepaymentScheduleInstallment> installments, final MonetaryCurrency currency) {
-        return installments.stream().map(i -> new WaivedCharges(i.getFeeChargesWaived(currency), i.getPenaltyChargesWaived(currency)))
-                .reduce(WaivedCharges.none(currency), WaivedCharges::plus);
-    }
-
-    /**
-     * Keeps the fees and penalties waived on the installments that the re-age dropped on the first installment that the
-     * re-age made: they stay charged and waived, as the paid amounts of the dropped installments stay charged and paid.
-     */
-    static void keepWaivedCharges(final LoanRepaymentScheduleInstallment installment, final WaivedCharges waivedCharges) {
-        if (waivedCharges.fee().isGreaterThanZero()) {
-            installment.setFeeChargesCharged(MathUtil.add(installment.getFeeChargesCharged(), waivedCharges.fee().getAmount()));
-            installment.setFeeChargesWaived(MathUtil.add(installment.getFeeChargesWaived(), waivedCharges.fee().getAmount()));
-        }
-        if (waivedCharges.penalty().isGreaterThanZero()) {
-            installment.setPenaltyCharges(MathUtil.add(installment.getPenaltyCharges(), waivedCharges.penalty().getAmount()));
-            installment.setPenaltyChargesWaived(MathUtil.add(installment.getPenaltyChargesWaived(), waivedCharges.penalty().getAmount()));
-        }
-    }
-
-    record WaivedCharges(Money fee, Money penalty) {
-
-        static WaivedCharges none(final MonetaryCurrency currency) {
-            return new WaivedCharges(Money.zero(currency), Money.zero(currency));
-        }
-
-        WaivedCharges plus(final WaivedCharges other) {
-            return new WaivedCharges(fee.plus(other.fee), penalty.plus(other.penalty));
-        }
-    }
-
-    /**
-     * What was outstanding on the loan charge when the re-age was made. The installment fee waivers made after the
-     * re-age, on its installments or on those of a later re-age, are not reprocessed, so the loan charge already holds
-     * them when the re-age is replayed: they are added back, to be spread over the re-aged installments. The waivers
-     * made on the installments of this re-age are waived on them again, see {@link #reApplyInstallmentFeeWaivers}, and
-     * a later re-age takes over the others with the rest of the installment fee.
-     */
-    private static Money getAmountOutstandingAtReAge(final LoanTransaction reAge, final LoanCharge loanCharge,
-            final MonetaryCurrency currency) {
-        final BigDecimal waivedAfterReAge = installmentFeeWaiversOf(reAge, loanCharge, true).values().stream().reduce(ZERO,
-                BigDecimal::add);
-        return loanCharge.getAmountOutstanding(currency).plus(waivedAfterReAge);
-    }
-
-    /**
-     * Waives the installment fees on the re-aged installments again, as the waivers made after the re-age waived them.
-     * The re-age creates the installment charges of the re-aged installments anew each time it is replayed.
-     * <p>
-     * A waiver is waived again on the installment it was made on. What that installment cannot take is waived on the
-     * other re-aged installments, so that the schedule keeps what the loan charge keeps waived. This happens when a
-     * later re-age is undone: a waiver made on its installment, which took over the installment fee of several
-     * installments of this re-age, now belongs to this re-age.
-     */
-    private static void reApplyInstallmentFeeWaivers(final LoanTransaction reAge,
-            final List<LoanRepaymentScheduleInstallment> installments) {
-        final Map<LoanCharge, List<LoanInstallmentCharge>> installmentChargesByLoanCharge = new LinkedHashMap<>();
-        installments.stream().filter(LoanRepaymentScheduleInstallment::isReAged)
-                .filter(installment -> !DateUtils.isBefore(installment.getDueDate(), reAge.getTransactionDate()))
-                .sorted(Comparator.comparing(LoanRepaymentScheduleInstallment::getInstallmentNumber))
-                .forEach(installment -> installment.getInstallmentCharges().forEach(installmentCharge -> installmentChargesByLoanCharge
-                        .computeIfAbsent(installmentCharge.getLoanCharge(), loanCharge -> new ArrayList<>()).add(installmentCharge)));
-        installmentChargesByLoanCharge.forEach((loanCharge, installmentCharges) -> {
-            BigDecimal notWaivedOnItsInstallment = ZERO;
-            for (final Map.Entry<Integer, BigDecimal> waiver : installmentFeeWaiversOf(reAge, loanCharge, false).entrySet()) {
-                final BigDecimal waived = installmentCharges.stream()
-                        .filter(installmentCharge -> waiver.getKey().equals(installmentCharge.getInstallment().getInstallmentNumber()))
-                        .findFirst().map(installmentCharge -> waiveAgain(installmentCharge, waiver.getValue(), reAge)).orElse(ZERO);
-                notWaivedOnItsInstallment = notWaivedOnItsInstallment.add(waiver.getValue().subtract(waived));
-            }
-            for (final LoanInstallmentCharge installmentCharge : installmentCharges) {
-                if (!MathUtil.isGreaterThanZero(notWaivedOnItsInstallment)) {
-                    break;
-                }
-                notWaivedOnItsInstallment = notWaivedOnItsInstallment
-                        .subtract(waiveAgain(installmentCharge, notWaivedOnItsInstallment, reAge));
-            }
-        });
-    }
-
-    /**
-     * Waives the amount on the installment charge, no more than what is outstanding on it, and on its installment.
-     *
-     * @return the amount waived
-     */
-    private static BigDecimal waiveAgain(final LoanInstallmentCharge installmentCharge, final BigDecimal amount,
-            final LoanTransaction reAge) {
-        final BigDecimal waived = installmentCharge.waive(amount);
-        if (MathUtil.isGreaterThanZero(waived)) {
-            final LoanRepaymentScheduleInstallment installment = installmentCharge.getInstallment();
-            installment.setFeeChargesWaived(MathUtil.add(installment.getFeeChargesWaived(), waived));
-            installment.updateObligationsMet(installment.getLoan().getCurrency(), reAge.getTransactionDate());
-        }
-        return waived;
-    }
-
-    /**
-     * The amounts of the installment fee waivers on the loan charge that were made after the re-age, by installment
-     * number. Without the later re-ages, they are the waivers made on the installments of the re-age: those made after
-     * the re-age and before the next one. A waiver made after a later re-age waived an installment of that re-age,
-     * which may have the same number.
-     */
-    private static Map<Integer, BigDecimal> installmentFeeWaiversOf(final LoanTransaction reAge, final LoanCharge loanCharge,
-            final boolean withLaterReAges) {
-        final Map<Integer, BigDecimal> waivers = new HashMap<>();
-        if (loanCharge == null || loanCharge.getId() == null || !loanCharge.isInstalmentFee()) {
-            return waivers;
-        }
-        final List<LoanTransaction> savedReAges = reAge.getLoan().getLoanTransactions().stream()
-                .filter(transaction -> transaction.isReAge() && transaction.isNotReversed() && transaction.getId() != null).toList();
-        reAge.getLoan().getLoanTransactions().stream().filter(transaction -> transaction.isWaiveCharge() && transaction.isNotReversed()
-                && (withLaterReAges ? isMadeAfter(transaction, reAge, savedReAges) : isMadeAfterReAge(transaction, reAge, savedReAges)))
-                .flatMap(transaction -> transaction.getLoanChargesPaid().stream())
-                .filter(paidBy -> paidBy.getInstallmentNumber() != null && paidBy.getLoanCharge() != null
-                        && loanCharge.getId().equals(paidBy.getLoanCharge().getId()))
-                .forEach(paidBy -> waivers.merge(paidBy.getInstallmentNumber(), paidBy.getAmount(), BigDecimal::add));
-        return waivers;
-    }
-
-    /**
-     * Whether the transaction was made after the re-age.
-     */
-    private static boolean isMadeAfter(final LoanTransaction transaction, final LoanTransaction reAge,
-            final List<LoanTransaction> savedReAges) {
-        return savedReAges.stream().filter(transaction::isMadeAfter).anyMatch(savedReAge -> standsFor(reAge, savedReAge));
-    }
-
-    /**
-     * Whether the re-age is the last of the saved re-ages that the transaction was made after.
-     */
-    private static boolean isMadeAfterReAge(final LoanTransaction transaction, final LoanTransaction reAge,
-            final List<LoanTransaction> savedReAges) {
-        return savedReAges.stream().filter(transaction::isMadeAfter)
-                .max(Comparator.comparing(LoanTransaction::getTransactionDate).thenComparing(LoanTransaction::getId))
-                .filter(lastReAge -> standsFor(reAge, lastReAge)).isPresent();
-    }
-
-    /**
-     * Whether the re-age is the saved re-age. A replayed re-age that replaces the saved one is not saved yet, so it
-     * stands for the saved re-age on its date.
-     */
-    private static boolean standsFor(final LoanTransaction reAge, final LoanTransaction savedReAge) {
-        return reAge.getId() != null ? reAge.getId().equals(savedReAge.getId())
-                : DateUtils.compare(reAge.getTransactionDate(), savedReAge.getTransactionDate()) == 0;
+        reAgedChargeEqualAmortizationValues.forEach(amortizationValue -> installment.getInstallmentCharges().add(new LoanInstallmentCharge(
+                amortizationValue.equalAmortizationValues.calculateValueBigDecimal(index), amortizationValue.charge, installment)));
     }
 
     private FirstReAgeInstallmentProps calculateFirstReAgeInstallmentProps(List<LoanRepaymentScheduleInstallment> installments,
@@ -5136,16 +4706,9 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                 interestToLift = interestToLift.minus(liftedInterest);
             }
             if (installment.getDue(currency).isZero() && installment.getTotalPaid(currency).isZero()) {
-                InstallmentProcessingHelper.removeInstallment(installments, installment);
+                installments.remove(installment);
             }
         }
-    }
-
-    private static boolean hasInstallmentChargeOutstanding(final LoanRepaymentScheduleInstallment installment,
-            final LoanCharge loanCharge) {
-        return installment.getInstallmentCharges().stream()
-                .anyMatch(installmentCharge -> loanCharge.equals(installmentCharge.getLoanCharge())
-                        && MathUtil.isGreaterThanZero(installmentCharge.getAmountOutstanding()));
     }
 
     OutstandingBalances liftOutstandingBalances(List<LoanRepaymentScheduleInstallment> installments, LocalDate transactionDate,
@@ -5159,9 +4722,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         AtomicReference<Money> accruedInterestToMove = new AtomicReference<>(Money.zero(currency));
         AtomicReference<Money> accruedFeeToMove = new AtomicReference<>(Money.zero(currency));
         AtomicReference<Money> accruedPenaltyToMove = new AtomicReference<>(Money.zero(currency));
-        // each loan charge once, however many installments it is lifted from: the re-age makes one installment charge
-        // of each on every re-aged installment
-        final Set<LoanCharge> liftedLoanCharges = new LinkedHashSet<>();
+        final List<LoanCharge> liftedLoanCharges = new ArrayList<>();
 
         installments.stream().filter(i -> !skipDownPayments || !i.isDownPayment()).forEach(i -> {
             Money principalOutstanding = i.getPrincipalOutstanding(currency);
@@ -5182,12 +4743,9 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             }
 
             if (isEqualInstallmentForFeesAndPenalties) {
-                // the installment fee waivers made after the re-age are not reprocessed: when they waived all that is
-                // outstanding of the loan charge, it is still outstanding on the installments, see
-                // getAmountOutstandingAtReAge
                 getLoanChargesOfInstallment(ctx, i, 1)//
                         .stream()//
-                        .filter(c -> MathUtil.isGreaterThanZero(c.getAmountOutstanding()) || hasInstallmentChargeOutstanding(i, c))//
+                        .filter(c -> MathUtil.isGreaterThanZero(c.getAmountOutstanding()))//
                         .forEach(liftedLoanCharges::add);
                 Money feesOutstanding = i.getFeeChargesOutstanding(currency);
                 Money penaltiesOutstanding = i.getPenaltyChargesOutstanding(currency);
@@ -5227,7 +4785,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         }
         return new OutstandingBalances(outstandingPrincipalBalance.get(), outstandingInterestBalance.get(), accruedInterestToMove.get(),
                 outstandingFeesBalance.get(), accruedFeeToMove.get(), outstandingPenaltiesBalance.get(), accruedPenaltyToMove.get(),
-                List.copyOf(liftedLoanCharges));
+                liftedLoanCharges);
     }
 
     @Getter

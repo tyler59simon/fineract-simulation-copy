@@ -22,65 +22,25 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.infrastructure.core.service.SearchParameters;
-import org.apache.fineract.infrastructure.security.utils.SqlIdentifierValidator;
 
+@Builder
 @Getter
-public final class PaginationParameters {
+public class PaginationParameters {
 
     // TODO: why do we really need this class? SearchParameters seems to provide similar functionality
+
+    public static final int DEFAULT_MAX_LIMIT = 200;
 
     private boolean paged;
     private Integer offset;
     @Getter(AccessLevel.NONE)
     private Integer limit;
-    @Getter(AccessLevel.NONE)
     private String orderBy;
-    @Getter(AccessLevel.NONE)
     private String sortOrder;
-
-    @Builder
-    private PaginationParameters(final boolean paged, final Integer offset, final Integer limit, final String orderBy,
-            final String sortOrder) {
-        OffsetValidator.validate(offset);
-        this.paged = paged;
-        this.offset = offset;
-        this.limit = limit;
-        this.orderBy = orderBy;
-        this.sortOrder = sortOrder;
-    }
-
-    /**
-     * The orderBy is concatenated into SQL by many read services, so only plain column identifiers are returned.
-     */
-    public String getOrderBy() {
-        return SqlIdentifierValidator.validateOrderBy(orderBy);
-    }
-
-    /**
-     * The sortOrder is concatenated into SQL by many read services, so only ASC or DESC is returned.
-     */
-    public String getSortOrder() {
-        return SqlIdentifierValidator.validateSortOrder(sortOrder);
-    }
-
-    /**
-     * The orderBy as requested, for validators that report unsupported values; SQL must use {@link #getOrderBy()}.
-     */
-    String requestedOrderBy() {
-        return orderBy;
-    }
-
-    /**
-     * The sortOrder as requested, for validators that report unsupported values; SQL must use {@link #getSortOrder()}.
-     */
-    String requestedSortOrder() {
-        return sortOrder;
-    }
 
     public Integer getLimit() {
         if (limit == null) {
-            return SearchParameters.DEFAULT_PAGE_LIMIT;
+            return DEFAULT_MAX_LIMIT;
         }
 
         if (limit > 0) {

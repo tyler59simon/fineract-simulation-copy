@@ -1772,7 +1772,6 @@ public final class LoanApplicationValidator {
         final JsonObject topLevelJsonElement = element.getAsJsonObject();
         final Locale locale = this.fromApiJsonHelper.extractLocaleParameter(topLevelJsonElement);
         final String dateFormat = this.fromApiJsonHelper.extractDateFormatParameter(topLevelJsonElement);
-        validateTranchePrincipalsAreNotNegative(element, baseDataValidator, locale);
         if (this.fromApiJsonHelper.parameterExists(LoanApiConstants.disbursementDataParameterName, element) && expectedDisbursement != null
                 && totalPrincipal != null) {
 
@@ -1839,25 +1838,6 @@ public final class LoanApplicationValidator {
         }
     }
 
-    /** Applies even if the request leaves out the total amount, because the tranches are stored in that case too. */
-    private void validateTranchePrincipalsAreNotNegative(final JsonElement element, final DataValidatorBuilder baseDataValidator,
-            final Locale locale) {
-        if (!this.fromApiJsonHelper.parameterExists(LoanApiConstants.disbursementDataParameterName, element)) {
-            return;
-        }
-        final JsonArray tranches = this.fromApiJsonHelper.extractJsonArrayNamed(LoanApiConstants.disbursementDataParameterName, element);
-        if (tranches == null) {
-            return;
-        }
-        for (int i = 0; i < tranches.size(); i++) {
-            final BigDecimal principal = this.fromApiJsonHelper.extractBigDecimalNamed(LoanApiConstants.disbursementPrincipalParameterName,
-                    tranches.get(i).getAsJsonObject(), locale);
-            baseDataValidator.reset().parameter(LoanApiConstants.disbursementDataParameterName)
-                    .parameterAtIndexArray(LoanApiConstants.disbursementPrincipalParameterName, i).value(principal).ignoreIfNull()
-                    .zeroOrPositiveAmount();
-        }
-    }
-
     public void validateLoanForCollaterals(final Loan loan, final BigDecimal total) {
         Validator.validateOrThrow("loan", baseDataValidator -> {
             if (loan.getProposedPrincipal().compareTo(total) >= 0) {
@@ -1872,8 +1852,8 @@ public final class LoanApplicationValidator {
         if (interestCalculationPeriodType != null) {
             final InterestCalculationPeriodMethod interestCalculationPeriodMethod = InterestCalculationPeriodMethod
                     .fromInt(interestCalculationPeriodType);
-            boolean considerPartialPeriodUpdates = interestCalculationPeriodMethod.isDaily()
-                    || loanProduct.getLoanProductRelatedDetail().isAllowPartialPeriodInterestCalculation();
+            boolean considerPartialPeriodUpdates = interestCalculationPeriodMethod.isDaily() ? interestCalculationPeriodMethod.isDaily()
+                    : loanProduct.getLoanProductRelatedDetail().isAllowPartialPeriodInterestCalculation();
             if (this.fromApiJsonHelper.parameterExists(LoanProductConstants.ALLOW_PARTIAL_PERIOD_INTEREST_CALCUALTION_PARAM_NAME,
                     element)) {
                 final Boolean considerPartialInterestEnabled = this.fromApiJsonHelper
