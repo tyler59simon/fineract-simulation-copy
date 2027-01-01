@@ -31,8 +31,6 @@ import org.apache.fineract.command.core.CommandDispatcher;
 import org.apache.fineract.infrastructure.bulkimport.constants.GroupConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandlerUtils;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
@@ -40,8 +38,6 @@ import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuild
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.serialization.JsonParserHelper;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
-import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.calendar.command.CalendarCreateCommand;
 import org.apache.fineract.portfolio.calendar.data.CalendarCreateRequest;
 import org.apache.fineract.portfolio.calendar.data.CalendarCreateResponse;
@@ -52,7 +48,6 @@ import org.apache.fineract.portfolio.group.command.GroupCreateCommand;
 import org.apache.fineract.portfolio.group.data.GroupCreateRequest;
 import org.apache.fineract.portfolio.group.data.GroupCreateResponse;
 import org.apache.fineract.portfolio.group.data.GroupGeneralData;
-import org.apache.fineract.useradministration.domain.AppUser;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
@@ -67,42 +62,29 @@ import org.springframework.stereotype.Service;
 public class GroupImportHandler implements ImportHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(GroupImportHandler.class);
-    static final String NO_AUTHORITY_TO_CREATE_GROUPS = "User has no authority to create groups";
-    static final String NO_AUTHORITY_TO_CREATE_CALENDARS = "User has no authority to create calendars";
 
     private final CommandDispatcher dispatcher;
-    private final PlatformSecurityContext context;
 
     @Autowired
-    public GroupImportHandler(final CommandDispatcher dispatcher, final PlatformSecurityContext context) {
+    public GroupImportHandler(final CommandDispatcher dispatcher) {
         this.dispatcher = dispatcher;
-        this.context = context;
     }
 
     @Override
     public Count process(final Workbook workbook, final String locale, final String dateFormat) {
-        final AppUser user = this.context.authenticatedUser();
-        if (user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CREATE_GROUP")) {
-            final Sheet groupSheet = workbook.getSheet(TemplatePopulateImportConstants.GROUP_SHEET_NAME);
-            final Count count = ImportHandlerUtils.rejectUnauthorizedRows(groupSheet, GroupConstants.STATUS_COL, GroupConstants.FAILURE_COL,
-                    NO_AUTHORITY_TO_CREATE_GROUPS, GlobalEntityType.GROUPS);
-            setReportHeaders(groupSheet);
-            return count;
-        }
-        final boolean canCreateMeetings = !user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CREATE_CALENDAR");
 
         List<GroupGeneralData> groups = new ArrayList<>();
         List<CalendarData> meetings = new ArrayList<>();
         List<String> statuses = new ArrayList<>();
         AtomicInteger errorCount = new AtomicInteger();
         readExcelFile(workbook, groups, meetings, statuses, locale, dateFormat, errorCount);
-        return importEntity(workbook, groups, meetings, statuses, dateFormat, errorCount.get(), canCreateMeetings);
+        return importEntity(workbook, groups, meetings, statuses, dateFormat, errorCount.get());
     }
 
     private void readExcelFile(final Workbook workbook, final List<GroupGeneralData> groups, final List<CalendarData> meetings,
             final List<String> statuses, final String locale, final String dateFormat, final AtomicInteger errorCount) {
         Sheet groupsSheet = workbook.getSheet(TemplatePopulateImportConstants.GROUP_SHEET_NAME);
-        Integer noOfEntries = BulkImportTemplateLayout.of(GlobalEntityType.GROUPS).countRows(groupsSheet);
+        Integer noOfEntries = ImportHandlerUtils.getNumberOfRows(groupsSheet, TemplatePopulateImportConstants.FIRST_COLUMN_INDEX);
         for (int rowIndex = 1; rowIndex <= noOfEntries; rowIndex++) {
             Row row;
             row = groupsSheet.getRow(rowIndex);
@@ -192,7 +174,7 @@ public class GroupImportHandler implements ImportHandler {
     }
 
     private Count importEntity(final Workbook workbook, final List<GroupGeneralData> groups, final List<CalendarData> meetings,
-            final List<String> statuses, final String dateFormat, final int readErrorCount, final boolean canCreateMeetings) {
+            final List<String> statuses, final String dateFormat, final int readErrorCount) {
         int errorCount = readErrorCount;
         Sheet groupSheet = workbook.getSheet(TemplatePopulateImportConstants.GROUP_SHEET_NAME);
         int successCount = 0;
@@ -219,9 +201,6 @@ public class GroupImportHandler implements ImportHandler {
                 }
 
                 if (meetings.get(i) != null && groups.get(i).getCenterId() == null) {
-                    if (!canCreateMeetings) {
-                        throw new NoAuthorizationException(NO_AUTHORITY_TO_CREATE_CALENDARS);
-                    }
                     progressLevel = importGroupMeeting(meetings, Objects.requireNonNull(result), i, dateFormat);
                 }
 
@@ -272,8 +251,7 @@ public class GroupImportHandler implements ImportHandler {
         final CalendarCreateCommand command = new CalendarCreateCommand();
         command.setPayload(
                 ImportHandlerUtils.toCalendarCreateRequest(calendarData, CalendarEntityType.GROUPS, result.getGroupId(), dateFormat));
-        final CalendarCreateResponse response = dispatcher.<CalendarCreateRequest, CalendarCreateResponse>dispatch(command).get();
-        LOG.debug("Imported calendar {}", response.getResourceId());
+        dispatcher.<CalendarCreateRequest, CalendarCreateResponse>dispatch(command).get();
         return 2;
     }
 
