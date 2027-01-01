@@ -40,6 +40,7 @@ public class BatchRequestJsonHelper extends FromJsonHelper {
     /**
      * Returns a list of batchRequests after de-serializing it from the input JSON string.
      *
+     * @param json
      * @return List&lt;BatchRequest&gt;
      */
     public List<BatchRequest> extractList(final String json) {

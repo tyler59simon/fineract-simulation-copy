@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.organisation.holiday.starter;
 
-import com.querydsl.sql.SQLQueryFactory;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.holiday.data.HolidayDataValidator;
@@ -40,9 +39,8 @@ public class OrganisationHolidayConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(HolidayReadPlatformService.class)
-    public HolidayReadPlatformService holidayReadPlatformService(PlatformSecurityContext context, JdbcTemplate jdbcTemplate,
-            SQLQueryFactory queryFactory) {
-        return new HolidayReadPlatformServiceImpl(context, jdbcTemplate, queryFactory);
+    public HolidayReadPlatformService holidayReadPlatformService(PlatformSecurityContext context, JdbcTemplate jdbcTemplate) {
+        return new HolidayReadPlatformServiceImpl(context, jdbcTemplate);
     }
 
     @Bean

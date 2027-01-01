@@ -774,8 +774,4 @@ public class FeignLoanHelper {
         return ok(() -> fineractClient.repaymentWithPostDatedChecks().getPostDatedCheck(installmentId, loanId));
     }
 
-    public List<GetPostDatedChecks> getPostDatedChecks(Long loanId) {
-        return ok(() -> fineractClient.repaymentWithPostDatedChecks().getPostDatedChecks(loanId));
-    }
-
 }
