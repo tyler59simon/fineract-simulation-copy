@@ -71,7 +71,8 @@ import org.mockito.stubbing.Answer;
 class EmailCampaignReadPlatformServiceImplTest {
 
     private static final String EXPECTED_SQL = """
-            select sr.id, sr.report_name, sr.report_type, sr.report_subtype, sr.description, sp.parameter_label, sp.parameter_name
+            select sr.id, sr.report_name, sr.report_type, sr.report_subtype, sr.description, sp.parameter_variable, \
+            sp.parameter_FormatType, sp.parameter_label, sp.parameter_name
             from stretchy_report sr
             left join stretchy_report_parameter srp
             on srp.report_id = sr.id
@@ -122,7 +123,7 @@ class EmailCampaignReadPlatformServiceImplTest {
     @Test
     void retrieveAllGeneratesExpectedSqlAndBindsParameterOnPostgreSQL() throws SQLException {
         EmailCampaignReadPlatformServiceImpl service = service(PostgreSQLTemplates.builder().build(),
-                new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "Office", "officeId" });
+                new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "paramVar1", "text", "Office", "officeId" });
 
         Collection<EmailBusinessRulesData> result = service.retrieveAll();
 
@@ -136,7 +137,7 @@ class EmailCampaignReadPlatformServiceImplTest {
     @Test
     void retrieveAllGeneratesExpectedSqlAndBindsParameterOnMySQL() throws SQLException {
         EmailCampaignReadPlatformServiceImpl service = service(MySQLTemplates.builder().build(),
-                new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "Office", "officeId" });
+                new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "paramVar1", "text", "Office", "officeId" });
 
         Collection<EmailBusinessRulesData> result = service.retrieveAll();
 
@@ -149,9 +150,11 @@ class EmailCampaignReadPlatformServiceImplTest {
 
     @Test
     void retrieveAllGroupsMultipleParametersPerReport() throws SQLException {
-        Object[] row1 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "Office", "officeId" };
-        Object[] row2 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "Date", "dateParam" };
-        Object[] row3 = new Object[] { 2, "Loan Campaign", "Email", "LoanSub", "Description 2", "LoanId", "loanId" };
+        Object[] row1 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "paramVar1", "text", "Office",
+                "officeId" };
+        Object[] row2 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "paramVar2", "text", "Date",
+                "dateParam" };
+        Object[] row3 = new Object[] { 2, "Loan Campaign", "Email", "LoanSub", "Description 2", "paramVar3", "text", "LoanId", "loanId" };
 
         EmailCampaignReadPlatformServiceImpl service = service(PostgreSQLTemplates.builder().build(), row1, row2, row3);
 
@@ -190,7 +193,7 @@ class EmailCampaignReadPlatformServiceImplTest {
 
     @Test
     void retrieveAllMapsReportWithoutParameters() throws SQLException {
-        Object[] row = new Object[] { 3, "No Params Campaign", "Email", "NoSub", "No description", null, null };
+        Object[] row = new Object[] { 3, "No Params Campaign", "Email", "NoSub", "No description", null, null, null, null };
         EmailCampaignReadPlatformServiceImpl service = service(PostgreSQLTemplates.builder().build(), row);
 
         Collection<EmailBusinessRulesData> result = service.retrieveAll();
@@ -225,8 +228,10 @@ class EmailCampaignReadPlatformServiceImplTest {
 
     @Test
     void retrieveOneTemplateGeneratesExpectedSqlAndBindsParametersOnPostgreSQL() throws SQLException {
-        Object[] row1 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "Office", "officeId" };
-        Object[] row2 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "Date", "dateParam" };
+        Object[] row1 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "paramVar1", "text", "Office",
+                "officeId" };
+        Object[] row2 = new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "paramVar2", "text", "Date",
+                "dateParam" };
         EmailCampaignReadPlatformServiceImpl service = service(PostgreSQLTemplates.builder().build(), row1, row2);
 
         EmailBusinessRulesData data = service.retrieveOneTemplate(1L);
@@ -250,7 +255,7 @@ class EmailCampaignReadPlatformServiceImplTest {
     @Test
     void retrieveOneTemplateGeneratesExpectedSqlAndBindsParametersOnMySQL() throws SQLException {
         EmailCampaignReadPlatformServiceImpl service = service(MySQLTemplates.builder().build(),
-                new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "Office", "officeId" });
+                new Object[] { 1, "Client Campaign", "Email", "ClientSub", "Description 1", "paramVar1", "text", "Office", "officeId" });
 
         EmailBusinessRulesData data = service.retrieveOneTemplate(1L);
 
