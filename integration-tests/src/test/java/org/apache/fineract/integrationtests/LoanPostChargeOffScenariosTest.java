@@ -55,7 +55,7 @@ import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.integrationtests.common.loans.LoanTestLifecycleExtension;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleType;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -87,8 +87,8 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
 
     private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
 
-    @BeforeAll
-    public void createGlAccounts() {
+    @BeforeEach
+    public void setup() {
         this.loansReceivable = accountHelper.createAssetAccount("loansReceivable");
         this.interestFeeReceivable = accountHelper.createAssetAccount("interestFeeReceivable");
         this.suspenseAccount = accountHelper.createAssetAccount("suspenseAccount");
@@ -1124,9 +1124,9 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod(0.0)//
-                .interestRatePerPeriod(0.0)//
-                .maxInterestRatePerPeriod(0.0)//
+                .minInterestRatePerPeriod((double) 0)//
+                .interestRatePerPeriod((double) 0)//
+                .maxInterestRatePerPeriod((double) 0)//
                 .interestRateFrequencyType(2)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(0L)//
