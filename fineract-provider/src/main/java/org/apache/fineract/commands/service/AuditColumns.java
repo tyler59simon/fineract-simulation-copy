@@ -22,15 +22,12 @@ import static org.apache.fineract.commands.domain.CommandProcessingResultType.AW
 import static org.apache.fineract.commands.domain.CommandProcessingResultType.REJECTED;
 import static org.apache.fineract.commands.domain.CommandProcessingResultType.UNDER_PROCESSING;
 
-import com.querydsl.core.types.Expression;
-import com.querydsl.core.types.dsl.BooleanExpression;
-import com.querydsl.core.types.dsl.CaseBuilder;
-import com.querydsl.core.types.dsl.Expressions;
-import com.querydsl.core.types.dsl.SimpleExpression;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.fineract.commands.domain.CommandProcessingResultType;
-import org.apache.fineract.query.QMPortfolioCommandSource;
+import org.apache.fineract.infrastructure.security.utils.SQLBuilder;
+import org.apache.fineract.infrastructure.security.utils.SQLBuilder.WhereLogicalOperator;
 
 /**
  * Each identifier of a command is reported twice by the audit API: the value the command returned and the value it was
@@ -39,6 +36,9 @@ import org.apache.fineract.query.QMPortfolioCommandSource;
  */
 public final class AuditColumns {
 
+    private static final String RESULT_IDS_WRITTEN = "aud.result_ids_written";
+    private static final String SUBMITTED_IDS_KEPT = "aud.submitted_ids_kept";
+    private static final String STATUS = "aud.status";
     /*
      * Statuses of commands that never reached the point where their submitted identifiers used to be overwritten, for
      * rows inserted before they were kept.
@@ -49,75 +49,51 @@ public final class AuditColumns {
     private AuditColumns() {}
 
     /**
-     * The returned value of the given request column: the result column for rows whose returned identifiers were
-     * written, the request column otherwise. Commands that were never processed have no returned values; for those the
-     * submitted value is reported, as it always was.
-     *
-     * @param aud
-     *            the command source table
-     * @param resultColumn
-     *            the {@code result_*} column
-     * @param column
-     *            the request column
+     * SQL expression for the returned value of the given request column, e.g. {@code resource_id}. Commands that were
+     * never processed have no returned values; for those the submitted value is reported, as it always was.
      */
-    public static <T> Expression<T> returned(final QMPortfolioCommandSource aud, final Expression<T> resultColumn,
-            final Expression<T> column) {
-        return new CaseBuilder().when(aud.resultIdsWritten.isTrue()).then(resultColumn).otherwise(column);
+    public static String returned(final String column) {
+        return "(CASE WHEN " + RESULT_IDS_WRITTEN + " = true THEN aud.result_" + column + " ELSE aud." + column + " END)";
     }
 
     /**
-     * The submitted value of the given request column: the request column where it still holds the submitted value,
-     * null otherwise. Rows inserted before submitted identifiers were kept had them overwritten by the returned ones
-     * once processing got that far, which a processed or failed status cannot rule out.
-     *
-     * @param aud
-     *            the command source table
-     * @param column
-     *            the request column
+     * SQL expression for the submitted value of the given request column. Rows inserted before submitted identifiers
+     * were kept had them overwritten by the returned ones once processing got that far, which a processed or failed
+     * status cannot rule out; the value is null on those rows.
      */
-    public static <T> Expression<T> submitted(final QMPortfolioCommandSource aud, final Expression<T> column) {
-        return new CaseBuilder().when(aud.submittedIdsKept.isTrue().or(aud.resultIdsWritten.isTrue()).or(aud.status.in(NEVER_OVERWRITTEN)))
-                .then(column).otherwise(Expressions.<T>nullExpression());
+    public static String submitted(final String column) {
+        return "(CASE WHEN " + SUBMITTED_IDS_KEPT + " = true OR " + RESULT_IDS_WRITTEN + " = true OR " + STATUS + " IN ("
+                + NEVER_OVERWRITTEN.stream().map(String::valueOf).collect(Collectors.joining(", ")) + ") THEN aud." + column + " END)";
     }
 
     /**
-     * An equality filter on the returned value (see {@link #returned}) of the given request column, or null (no filter)
-     * if the value is null.
-     *
-     * @param aud
-     *            the command source table
-     * @param resultColumn
-     *            the {@code result_*} column
-     * @param column
-     *            the request column
-     * @param value
-     *            the value to filter on, may be null
+     * Adds an equality filter on the returned value of the given request column, if the value is not null.
      */
-    public static <T> BooleanExpression returnedEquals(final QMPortfolioCommandSource aud, final SimpleExpression<T> resultColumn,
-            final SimpleExpression<T> column, final T value) {
+    public static void addReturnedCriteria(final SQLBuilder criteria, final String column, final Object value) {
         if (value == null) {
-            return null;
+            return;
         }
-        // rows where result_ids_written is null match neither branch, as before
-        return aud.resultIdsWritten.eq(true).and(resultColumn.eq(value)).or(aud.resultIdsWritten.eq(false).and(column.eq(value)));
+        // AND binds tighter than OR: (written AND result_column = ?) OR (not written AND column = ?)
+        criteria.addSubOperation((SQLBuilder sub) -> {
+            sub.addCriteria(RESULT_IDS_WRITTEN + " =", true, WhereLogicalOperator.NONE);
+            sub.addCriteria("aud.result_" + column + " =", value, WhereLogicalOperator.AND);
+            sub.addCriteria(RESULT_IDS_WRITTEN + " =", false, WhereLogicalOperator.OR);
+            sub.addCriteria("aud." + column + " =", value, WhereLogicalOperator.AND);
+        });
     }
 
     /**
-     * An equality filter on the submitted value (see {@link #submitted}) of the given request column, or null (no
-     * filter) if the value is null.
-     *
-     * @param aud
-     *            the command source table
-     * @param column
-     *            the request column
-     * @param value
-     *            the value to filter on, may be null
+     * Adds an equality filter on the submitted value of the given request column, if the value is not null.
      */
-    public static <T> BooleanExpression submittedEquals(final QMPortfolioCommandSource aud, final SimpleExpression<T> column,
-            final T value) {
+    public static void addSubmittedCriteria(final SQLBuilder criteria, final String column, final Object value) {
         if (value == null) {
-            return null;
+            return;
         }
-        return column.eq(value).and(aud.submittedIdsKept.eq(true).or(aud.resultIdsWritten.eq(true)).or(aud.status.in(NEVER_OVERWRITTEN)));
+        criteria.addCriteria("aud." + column + " =", value);
+        criteria.addSubOperation((SQLBuilder sub) -> {
+            sub.addCriteria(SUBMITTED_IDS_KEPT + " =", true, WhereLogicalOperator.NONE);
+            sub.addCriteria(RESULT_IDS_WRITTEN + " =", true, WhereLogicalOperator.OR);
+            NEVER_OVERWRITTEN.forEach(status -> sub.addCriteria(STATUS + " =", status, WhereLogicalOperator.OR));
+        });
     }
 }

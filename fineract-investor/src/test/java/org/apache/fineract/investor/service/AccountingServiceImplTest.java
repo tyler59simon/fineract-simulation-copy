@@ -553,7 +553,7 @@ class AccountingServiceImplTest {
             setupAccounts();
         }
 
-        private Loan createMockedLoan() {
+        public Loan createMockedLoan() {
             Loan loan = mock(Loan.class);
             when(loan.getId()).thenReturn(LOAN_ID);
             when(loan.productId()).thenReturn(LOAN_PRODUCT_ID);
@@ -570,7 +570,7 @@ class AccountingServiceImplTest {
             return loan;
         }
 
-        private Loan createMockedOverpaidLoan() {
+        public Loan createMockedOverpaidLoan() {
             Loan loan = mock(Loan.class);
             when(loan.getId()).thenReturn(LOAN_ID);
             when(loan.productId()).thenReturn(LOAN_PRODUCT_ID);

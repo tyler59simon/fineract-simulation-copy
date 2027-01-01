@@ -80,6 +80,8 @@ import org.apache.fineract.portfolio.collateralmanagement.domain.ClientCollatera
 import org.apache.fineract.portfolio.collateralmanagement.domain.ClientCollateralManagementRepositoryWrapper;
 import org.apache.fineract.portfolio.collateralmanagement.domain.CollateralManagementDomain;
 import org.apache.fineract.portfolio.collateralmanagement.service.LoanCollateralAssembler;
+import org.apache.fineract.portfolio.common.domain.DaysInYearCustomStrategyType;
+import org.apache.fineract.portfolio.common.domain.DaysInYearType;
 import org.apache.fineract.portfolio.common.domain.PeriodFrequencyType;
 import org.apache.fineract.portfolio.common.service.Validator;
 import org.apache.fineract.portfolio.group.domain.Group;
@@ -808,9 +810,24 @@ public final class LoanApplicationValidator {
                         graceOnInterestPayment, graceOnInterestCharged, recurringMoratoriumOnPrincipalPeriods, baseDataValidator);
             }
 
-            final LoanProductRelatedDetail productRelatedDetail = loanProduct.getLoanProductRelatedDetail();
-            loanProductDataValidator.validateDaysInYearCustomStrategy(element, true, productRelatedDetail.getLoanScheduleType(),
-                    productRelatedDetail.getDaysInYearType(), baseDataValidator);
+            if (fromApiJsonHelper.parameterExists(LoanApiConstants.daysInYearCustomStrategyParameterName, element)) {
+                DaysInYearCustomStrategyType daysInYearCustomStrategy = fromApiJsonHelper
+                        .enumValueOfParameterNamed("daysInYearCustomStrategyParameterName", element, DaysInYearCustomStrategyType.class);
+                if (daysInYearCustomStrategy != null) {
+                    if (!LoanScheduleType.PROGRESSIVE.equals(loanProduct.getLoanProductRelatedDetail().getLoanScheduleType())) {
+                        baseDataValidator.reset().parameter(LoanApiConstants.daysInYearCustomStrategyParameterName).failWithCode(
+                                "days.in.year.custom.strategy.is.only.supported.for.progressive.loan.schedule.type",
+                                "daysInYearCustomStrategy is only supported for progressive loan schedule type");
+                    }
+
+                    if (!DaysInYearType.ACTUAL.getValue().equals(loanProduct.getLoanProductRelatedDetail().getDaysInYearType())) {
+                        baseDataValidator.reset().parameter(LoanApiConstants.daysInYearCustomStrategyParameterName).failWithCode(
+                                "days.in.year.custom.strategy.is.only.applicable.for.actual.days.in.year.type",
+                                "daysInYearCustomStrategy is only applicable for ACTUAL days in year type");
+                    }
+
+                }
+            }
 
             loanProductDataValidator.validateMonthEndDueDateStrategy(element, baseDataValidator);
 
@@ -1400,10 +1417,6 @@ public final class LoanApplicationValidator {
                         .integerGreaterThanZero();
             }
 
-            if (this.fromApiJsonHelper.parameterExists(LoanApiConstants.daysInYearCustomStrategyParameterName, element)) {
-                atLeastOneParameterPassedForUpdate = true;
-            }
-
             if (!atLeastOneParameterPassedForUpdate) {
                 final Object forceError = null;
                 baseDataValidator.reset().anyOfNotNull(forceError);
@@ -1557,10 +1570,6 @@ public final class LoanApplicationValidator {
             }
 
             loanProductDataValidator.validateMonthEndDueDateStrategy(element, baseDataValidator);
-
-            final LoanProductRelatedDetail loanRelatedDetail = loan.getLoanProductRelatedDetail();
-            loanProductDataValidator.validateDaysInYearCustomStrategy(element, true, loanRelatedDetail.getLoanScheduleType(),
-                    loanRelatedDetail.getDaysInYearType(), baseDataValidator);
 
             Integer repaymentStartDateType = loan.getRepaymentStartDateType().getValue();
             if (this.fromApiJsonHelper.parameterExists(LoanApiConstants.REPAYMENT_START_DATE_TYPE, element)) {
@@ -1772,7 +1781,6 @@ public final class LoanApplicationValidator {
         final JsonObject topLevelJsonElement = element.getAsJsonObject();
         final Locale locale = this.fromApiJsonHelper.extractLocaleParameter(topLevelJsonElement);
         final String dateFormat = this.fromApiJsonHelper.extractDateFormatParameter(topLevelJsonElement);
-        validateTranchePrincipalsAreNotNegative(element, baseDataValidator, locale);
         if (this.fromApiJsonHelper.parameterExists(LoanApiConstants.disbursementDataParameterName, element) && expectedDisbursement != null
                 && totalPrincipal != null) {
 
@@ -1839,25 +1847,6 @@ public final class LoanApplicationValidator {
         }
     }
 
-    /** Applies even if the request leaves out the total amount, because the tranches are stored in that case too. */
-    private void validateTranchePrincipalsAreNotNegative(final JsonElement element, final DataValidatorBuilder baseDataValidator,
-            final Locale locale) {
-        if (!this.fromApiJsonHelper.parameterExists(LoanApiConstants.disbursementDataParameterName, element)) {
-            return;
-        }
-        final JsonArray tranches = this.fromApiJsonHelper.extractJsonArrayNamed(LoanApiConstants.disbursementDataParameterName, element);
-        if (tranches == null) {
-            return;
-        }
-        for (int i = 0; i < tranches.size(); i++) {
-            final BigDecimal principal = this.fromApiJsonHelper.extractBigDecimalNamed(LoanApiConstants.disbursementPrincipalParameterName,
-                    tranches.get(i).getAsJsonObject(), locale);
-            baseDataValidator.reset().parameter(LoanApiConstants.disbursementDataParameterName)
-                    .parameterAtIndexArray(LoanApiConstants.disbursementPrincipalParameterName, i).value(principal).ignoreIfNull()
-                    .zeroOrPositiveAmount();
-        }
-    }
-
     public void validateLoanForCollaterals(final Loan loan, final BigDecimal total) {
         Validator.validateOrThrow("loan", baseDataValidator -> {
             if (loan.getProposedPrincipal().compareTo(total) >= 0) {
@@ -1872,8 +1861,8 @@ public final class LoanApplicationValidator {
         if (interestCalculationPeriodType != null) {
             final InterestCalculationPeriodMethod interestCalculationPeriodMethod = InterestCalculationPeriodMethod
                     .fromInt(interestCalculationPeriodType);
-            boolean considerPartialPeriodUpdates = interestCalculationPeriodMethod.isDaily()
-                    || loanProduct.getLoanProductRelatedDetail().isAllowPartialPeriodInterestCalculation();
+            boolean considerPartialPeriodUpdates = interestCalculationPeriodMethod.isDaily() ? interestCalculationPeriodMethod.isDaily()
+                    : loanProduct.getLoanProductRelatedDetail().isAllowPartialPeriodInterestCalculation();
             if (this.fromApiJsonHelper.parameterExists(LoanProductConstants.ALLOW_PARTIAL_PERIOD_INTEREST_CALCUALTION_PARAM_NAME,
                     element)) {
                 final Boolean considerPartialInterestEnabled = this.fromApiJsonHelper

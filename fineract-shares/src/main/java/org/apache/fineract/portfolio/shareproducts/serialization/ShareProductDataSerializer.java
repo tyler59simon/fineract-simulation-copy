@@ -42,6 +42,7 @@ import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.exception.InvalidJsonException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.exception.InvalidCurrencyException;
 import org.apache.fineract.portfolio.charge.domain.Charge;
@@ -73,18 +74,20 @@ public class ShareProductDataSerializer {
             ShareProductApiConstants.accountingRuleParamName, AccountingConstants.SharesProductAccountingParams.INCOME_FROM_FEES.getValue(),
             AccountingConstants.SharesProductAccountingParams.SHARES_EQUITY.getValue(),
             AccountingConstants.SharesProductAccountingParams.SHARES_REFERENCE.getValue(),
-            AccountingConstants.SharesProductAccountingParams.SHARES_SUSPENSE.getValue(),
-            AccountingConstants.SharesProductAccountingParams.PAYMENT_CHANNEL_FUND_SOURCE_MAPPING.getValue()));
+            AccountingConstants.SharesProductAccountingParams.SHARES_SUSPENSE.getValue()));
     private static final Set<String> supportedParametersForDivident = new HashSet<>(Arrays.asList(ShareProductApiConstants.locale_paramname,
             ShareProductApiConstants.dateFormatParamName, ShareProductApiConstants.dividendPeriodStartDateParamName,
             ShareProductApiConstants.dividendPeriodEndDateParamName, ShareProductApiConstants.dividendAmountParamName));
     private final FromJsonHelper fromApiJsonHelper;
     private final ChargeRepositoryWrapper chargeRepository;
+    private final PlatformSecurityContext platformSecurityContext;
 
     @Autowired
-    public ShareProductDataSerializer(final FromJsonHelper fromApiJsonHelper, final ChargeRepositoryWrapper chargeRepository) {
+    public ShareProductDataSerializer(final FromJsonHelper fromApiJsonHelper, final ChargeRepositoryWrapper chargeRepository,
+            final PlatformSecurityContext platformSecurityContext) {
         this.fromApiJsonHelper = fromApiJsonHelper;
         this.chargeRepository = chargeRepository;
+        this.platformSecurityContext = platformSecurityContext;
     }
 
     public ShareProduct validateAndCreate(JsonCommand jsonCommand) {
@@ -105,7 +108,7 @@ public class ShareProductDataSerializer {
                 .notExceedingLengthOf(200);
         final String shortName = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.shortname_paramname, element);
         baseDataValidator.reset().parameter(ShareProductApiConstants.shortname_paramname).value(shortName).notBlank()
-                .notExceedingLengthOf(8);
+                .notExceedingLengthOf(4);
 
         final String description = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.description_paramname, element);
         baseDataValidator.reset().parameter(ShareProductApiConstants.description_paramname).value(description).notBlank()
@@ -186,7 +189,6 @@ public class ShareProductDataSerializer {
         for (ShareProductMarketPrice data : marketPriceSet) {
             data.setShareProduct(product);
         }
-        validatePaymentChannelFundSourceMappings(baseDataValidator, element, accountingRuleType);
         if (!dataValidationErrors.isEmpty()) {
             throw new PlatformApiDataValidationException(dataValidationErrors);
         }
@@ -194,7 +196,9 @@ public class ShareProductDataSerializer {
     }
 
     private PeriodFrequencyType extractPeriodType(String paramName, final JsonElement element) {
-        return PeriodFrequencyType.fromInt(this.fromApiJsonHelper.extractIntegerWithLocaleNamed(paramName, element));
+        PeriodFrequencyType frequencyType = PeriodFrequencyType.INVALID;
+        frequencyType = PeriodFrequencyType.fromInt(this.fromApiJsonHelper.extractIntegerWithLocaleNamed(paramName, element));
+        return frequencyType;
     }
 
     private Set<ShareProductMarketPriceData> asembleShareMarketPriceForUpdate(final JsonElement element) {
@@ -280,8 +284,7 @@ public class ShareProductDataSerializer {
 
         if (this.fromApiJsonHelper.parameterExists(ShareProductApiConstants.shortname_paramname, element)) {
             final String shortName = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.shortname_paramname, element);
-            baseDataValidator.reset().parameter(ShareProductApiConstants.shortname_paramname).value(shortName).notBlank()
-                    .notExceedingLengthOf(8);
+            baseDataValidator.reset().parameter(ShareProductApiConstants.shortname_paramname).value(shortName).notBlank();
             if (product.setShortName(shortName)) {
                 actualChanges.put(ShareProductApiConstants.shortname_paramname, shortName);
             }
@@ -315,6 +318,8 @@ public class ShareProductDataSerializer {
             if (product.setTotalIssuedShares(sharesIssued)) {
                 actualChanges.put(ShareProductApiConstants.totalsharesissued_paramname, sharesIssued);
             }
+        } else {
+            product.setTotalIssuedShares(sharesIssued);
         }
 
         if (sharesIssued != null && product.getSubscribedShares() != null && sharesIssued < product.getSubscribedShares()) {
@@ -390,11 +395,10 @@ public class ShareProductDataSerializer {
         }
 
         if (this.fromApiJsonHelper.parameterExists(ShareProductApiConstants.charges_paramname, element)) {
-            // The product's currency, which already reflects a currency change in this request
-            Set<Charge> charges = assembleListOfProductCharges(element, product.getCurrency().getCode());
+            final String currencyCode = this.fromApiJsonHelper.extractStringNamed(ShareProductApiConstants.currency_paramname, element);
+            Set<Charge> charges = assembleListOfProductCharges(element, currencyCode);
             if (product.setCharges(charges)) {
-                // The charge ids, not the entities, which the command result can't serialize
-                actualChanges.put(ShareProductApiConstants.charges_paramname, charges.stream().map(Charge::getId).toList());
+                actualChanges.put(ShareProductApiConstants.charges_paramname, charges);
             }
         }
 
@@ -444,7 +448,6 @@ public class ShareProductDataSerializer {
             }
         }
 
-        validatePaymentChannelFundSourceMappings(baseDataValidator, element, AccountingRuleType.fromInt(product.getAccountingType()));
         if (!dataValidationErrors.isEmpty()) {
             throw new PlatformApiDataValidationException(dataValidationErrors);
         }
@@ -463,39 +466,6 @@ public class ShareProductDataSerializer {
             }
         }
         return actualChanges;
-    }
-
-    private void validatePaymentChannelFundSourceMappings(final DataValidatorBuilder baseDataValidator, final JsonElement element,
-            final AccountingRuleType accountingRuleType) {
-        final String mappingsParamName = AccountingConstants.SharesProductAccountingParams.PAYMENT_CHANNEL_FUND_SOURCE_MAPPING.getValue();
-        if (!this.fromApiJsonHelper.parameterExists(mappingsParamName, element)) {
-            return;
-        }
-        final JsonArray mappings = this.fromApiJsonHelper.extractJsonArrayNamed(mappingsParamName, element);
-        if (mappings == null) {
-            return;
-        }
-        if (accountingRuleType != null && accountingRuleType != AccountingRuleType.CASH_BASED && !mappings.isEmpty()) {
-            baseDataValidator.reset().parameter(mappingsParamName)
-                    .failWithCodeNoParameterAddedToErrorCode("not.supported.for.non.cash.based.accounting");
-            return;
-        }
-        final String paymentTypeParamName = AccountingConstants.SharesProductAccountingParams.PAYMENT_TYPE.getValue();
-        final String fundSourceParamName = AccountingConstants.SharesProductAccountingParams.FUND_SOURCE.getValue();
-        final Set<Long> paymentTypeIds = new HashSet<>();
-        for (int i = 0; i < mappings.size(); i++) {
-            final JsonObject mapping = mappings.get(i).getAsJsonObject();
-            final Long paymentTypeId = this.fromApiJsonHelper.extractLongNamed(paymentTypeParamName, mapping);
-            final Long fundSourceAccountId = this.fromApiJsonHelper.extractLongNamed(fundSourceParamName, mapping);
-            baseDataValidator.reset().parameter(mappingsParamName + "[" + i + "]." + paymentTypeParamName).value(paymentTypeId).notNull()
-                    .longGreaterThanZero();
-            baseDataValidator.reset().parameter(mappingsParamName + "[" + i + "]." + fundSourceParamName).value(fundSourceAccountId)
-                    .notNull().longGreaterThanZero();
-            if (paymentTypeId != null && !paymentTypeIds.add(paymentTypeId)) {
-                baseDataValidator.reset().parameter(mappingsParamName + "[" + i + "]." + paymentTypeParamName).value(paymentTypeId)
-                        .failWithCode("duplicate.paymentType");
-            }
-        }
     }
 
     public void validateDividendDetails(JsonCommand jsonCommand) {
