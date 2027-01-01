@@ -62,7 +62,7 @@ class GLClosureUpdateCommandHandlerTest {
     }
 
     @Test
-    void glClosureUpdateCommandNamesItsEntityAndAction() {
+    void testHookableProperties() {
         final GLClosureUpdateCommand command = new GLClosureUpdateCommand();
         assertEquals("GLCLOSURE", command.entityName());
         assertEquals("UPDATE", command.actionName());
