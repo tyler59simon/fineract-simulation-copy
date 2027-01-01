@@ -130,11 +130,11 @@ public class EndOfDayBalance {
     }
 
     /**
-     * Returns this balance limited to the given compounding period and interest calculation date.
-     *
+     * @param compoundingPeriodInterval
      * @param upToInterestCalculationDate
      *            : For calculating maturity details in advance upToInterestCalculationDate will be maturity date else
      *            it will be DateUtils.getLocalDateOfTenant().
+     * @return
      */
     public EndOfDayBalance upTo(final LocalDateInterval compoundingPeriodInterval, final LocalDate upToInterestCalculationDate) {
         Money startingBalance = this.openingBalance;

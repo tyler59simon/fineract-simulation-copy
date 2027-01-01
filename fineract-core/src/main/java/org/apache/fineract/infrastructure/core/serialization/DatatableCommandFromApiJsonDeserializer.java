@@ -64,7 +64,6 @@ import jakarta.validation.constraints.NotNull;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -245,9 +244,8 @@ public class DatatableCommandFromApiJsonDeserializer {
                 baseDataValidator.reset().parameter(API_FIELD_MANDATORY).value(mandatory).ignoreIfNull().notBlank().isOneOfTheseValues(true,
                         false);
 
-                final String after = this.fromApiJsonHelper.extractStringNamed(API_FIELD_AFTER, column);
-                baseDataValidator.reset().parameter(API_FIELD_AFTER).value(after).ignoreIfNull().notBlank()
-                        .matchesRegularExpression(DATATABLE_COLUMN_NAME_REGEX_PATTERN);
+                final Boolean after = this.fromApiJsonHelper.extractBooleanNamed(API_FIELD_AFTER, column);
+                baseDataValidator.reset().parameter(API_FIELD_AFTER).value(after).ignoreIfNull().notBlank().isOneOfTheseValues(true, false);
 
                 final Boolean unique = this.fromApiJsonHelper.extractBooleanNamed(API_FIELD_UNIQUE, column);
                 baseDataValidator.reset().parameter(API_FIELD_UNIQUE).value(unique).ignoreIfNull().notBlank().isOneOfTheseValues(true,
@@ -276,9 +274,8 @@ public class DatatableCommandFromApiJsonDeserializer {
                 baseDataValidator.reset().parameter(API_FIELD_MANDATORY).value(mandatory).ignoreIfNull().notBlank().isOneOfTheseValues(true,
                         false);
 
-                final String after = this.fromApiJsonHelper.extractStringNamed(API_FIELD_AFTER, column);
-                baseDataValidator.reset().parameter(API_FIELD_AFTER).value(after).ignoreIfNull().notBlank()
-                        .matchesRegularExpression(DATATABLE_COLUMN_NAME_REGEX_PATTERN);
+                final Boolean after = this.fromApiJsonHelper.extractBooleanNamed(API_FIELD_AFTER, column);
+                baseDataValidator.reset().parameter(API_FIELD_AFTER).value(after).ignoreIfNull().notBlank().isOneOfTheseValues(true, false);
 
                 final Boolean unique = this.fromApiJsonHelper.extractBooleanNamed(API_FIELD_UNIQUE, column);
                 baseDataValidator.reset().parameter(API_FIELD_UNIQUE).value(unique).ignoreIfNull().notBlank().isOneOfTheseValues(true,
@@ -338,7 +335,7 @@ public class DatatableCommandFromApiJsonDeserializer {
     }
 
     private static JdbcJavaType mapApiTypeToJdbcType(@NotNull String apiType, boolean fail) {
-        switch (apiType.toLowerCase(Locale.ROOT)) {
+        switch (apiType.toLowerCase()) {
             case API_FIELD_TYPE_STRING:
                 return VARCHAR;
             case API_FIELD_TYPE_NUMBER, API_FIELD_TYPE_DROPDOWN:

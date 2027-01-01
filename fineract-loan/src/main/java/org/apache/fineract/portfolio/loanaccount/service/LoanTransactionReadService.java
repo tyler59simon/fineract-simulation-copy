@@ -65,7 +65,8 @@ public class LoanTransactionReadService {
             loanPredicate = cb.equal(loan.get("externalId"), externalId);
         }
 
-        query.select(root).where(cb.and(loanPredicate, root.get("typeOf").in(transactionTypes), cb.equal(root.get("reversed"), false)));
+        query.select(root)
+                .where(cb.and(loanPredicate, root.get("typeOf").in(transactionTypes), cb.equal(root.get("reversed"), Boolean.FALSE)));
 
         final List<Order> orders = new ArrayList<>();
         orders.add(cb.desc(root.get("dateOf")));
