@@ -39,7 +39,7 @@ public final class ThreadLocalContextUtil {
     private static final ThreadLocal<String> contextHolder = new ThreadLocal<>();
     private static final ThreadLocal<FineractPlatformTenant> tenantContext = new ThreadLocal<>();
     private static final ThreadLocal<String> authTokenContext = new ThreadLocal<>();
-    private static final ThreadLocal<Map<BusinessDateType, LocalDate>> businessDateContext = new ThreadLocal<>();
+    private static final ThreadLocal<HashMap<BusinessDateType, LocalDate>> businessDateContext = new ThreadLocal<>();
     private static final ThreadLocal<ActionContext> actionContext = new ThreadLocal<>();
 
     private ThreadLocalContextUtil() {}
@@ -77,12 +77,12 @@ public final class ThreadLocalContextUtil {
     }
 
     // Map is not serializable, but Hashmap is
-    public static Map<BusinessDateType, LocalDate> getBusinessDates() {
+    public static HashMap<BusinessDateType, LocalDate> getBusinessDates() {
         Assert.notNull(businessDateContext.get(), "Business dates cannot be null!");
         return businessDateContext.get();
     }
 
-    public static void setBusinessDates(Map<BusinessDateType, LocalDate> dates) {
+    public static void setBusinessDates(HashMap<BusinessDateType, LocalDate> dates) {
         Assert.notNull(dates, "Business dates cannot be null!");
         businessDateContext.set(dates);
     }
@@ -109,16 +109,14 @@ public final class ThreadLocalContextUtil {
     }
 
     public static FineractContext getContext() {
-        Map<BusinessDateType, LocalDate> businessDates = getBusinessDates();
-        HashMap<BusinessDateType, LocalDate> dates = businessDates instanceof HashMap ? (HashMap<BusinessDateType, LocalDate>) businessDates
-                : new HashMap<>(businessDates);
-        return new FineractContext(getDataSourceContext(), getTenant(), dates, getActionContext());
+        return new FineractContext(getDataSourceContext(), getTenant(), getAuthToken(), getBusinessDates(), getActionContext());
     }
 
     public static void init(final FineractContext fineractContext) {
         Assert.notNull(fineractContext, "FineractContext cannot be null during synchronisation!");
         setDataSourceContext(fineractContext.getContextHolder());
         setTenant(fineractContext.getTenantContext());
+        setAuthToken(fineractContext.getAuthTokenContext());
         setBusinessDates(fineractContext.getBusinessDateContext());
         setActionContext(fineractContext.getActionContext());
     }
@@ -138,7 +136,7 @@ public final class ThreadLocalContextUtil {
             final String dataSource = contextHolder.get();
             final FineractPlatformTenant tenant = tenantContext.get();
             final String authToken = authTokenContext.get();
-            final Map<BusinessDateType, LocalDate> businessDates = businessDateContext.get();
+            final HashMap<BusinessDateType, LocalDate> businessDates = businessDateContext.get();
             final ActionContext action = actionContext.get();
             final Map<String, Cache> caches = ThreadLocalCacheStore.detach();
             try {

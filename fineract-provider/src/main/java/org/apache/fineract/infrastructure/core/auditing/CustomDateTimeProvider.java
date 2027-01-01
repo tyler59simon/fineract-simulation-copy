@@ -37,9 +37,15 @@ public enum CustomDateTimeProvider implements DateTimeProvider {
     @NotNull
     @Override
     public Optional<TemporalAccessor> getNow() {
-        return switch (this) {
-            case INSTANCE -> Optional.of(DateUtils.getLocalDateTimeOfSystem());
-            case UTC -> Optional.of(DateUtils.getAuditOffsetDateTime());
-        };
+
+        switch (this) {
+            case INSTANCE -> {
+                return Optional.of(DateUtils.getLocalDateTimeOfSystem());
+            }
+            case UTC -> {
+                return Optional.of(DateUtils.getAuditOffsetDateTime());
+            }
+        }
+        throw new UnsupportedOperationException(this + " is not supported!");
     }
 }
