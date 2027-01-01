@@ -128,6 +128,9 @@ public class SetLoanDelinquencyTagsBusinessStepTest {
 
     /**
      * Tests {@link SetLoanDelinquencyTagsBusinessStep#execute(Loan)} when loan is null.
+     *
+     * @throws Exception
+     *             for any failures.
      */
     @Test
     public void testNullLoanScenario() {
