@@ -133,7 +133,7 @@ public class BatchApiServiceImplTest {
     @AfterEach
     public void tearDown() {
         Mockito.reset(resolutionHelper);
-        Mockito.reset((Object) batchPreprocessors);
+        Mockito.reset(batchPreprocessors);
         Mockito.reset(entityManager);
         Mockito.reset(commandStrategy);
         Mockito.reset(strategyProvider);

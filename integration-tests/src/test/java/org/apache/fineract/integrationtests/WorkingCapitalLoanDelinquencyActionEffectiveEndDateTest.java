@@ -32,12 +32,11 @@ import org.apache.fineract.client.models.DelinquencyRangeRequest;
 import org.apache.fineract.client.models.PostDelinquencyBucketResponse;
 import org.apache.fineract.client.models.PostDelinquencyRangeResponse;
 import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyActionData;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
+import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
+import org.apache.fineract.integrationtests.common.products.DelinquencyRangesHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyActionHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyRangeScheduleHelper;
@@ -50,11 +49,28 @@ public class WorkingCapitalLoanDelinquencyActionEffectiveEndDateTest {
 
     private static final int PERIOD_FREQUENCY_DAYS = 30;
 
-    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final WorkingCapitalLoanHelper applicationHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
 
-    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
+    @Test
+    public void testPauseCreatesDelinquencyActionWithNoEffectiveEndDate() {
+        BusinessDateHelper.runAt("01 July 2026", () -> {
+            final Long loanId = createActiveLoan(LocalDate.of(2026, Month.JULY, 1));
+
+            WorkingCapitalLoanDelinquencyActionHelper.createDelinquencyAction(loanId, "pause", LocalDate.of(2026, Month.JULY, 1),
+                    LocalDate.of(2026, Month.JULY, 10));
+
+            final List<WorkingCapitalLoanDelinquencyActionData> actions = WorkingCapitalLoanDelinquencyActionHelper
+                    .retrieveDelinquencyActions(loanId);
+            assertEquals(1, actions.size());
+
+            final WorkingCapitalLoanDelinquencyActionData pause = actions.getFirst();
+            assertEquals(WorkingCapitalLoanDelinquencyActionData.ActionEnum.PAUSE, pause.getAction());
+            assertEquals(LocalDate.of(2026, Month.JULY, 1), pause.getStartDate());
+            assertEquals(LocalDate.of(2026, Month.JULY, 10), pause.getEndDate());
+            assertNull(pause.getEffectiveEndDate(), "effectiveEndDate must be null when the pause has not been resumed");
+        });
+    }
 
     @Test
     public void testResumeCreatesResumeActionAndSetsEffectiveEndDateOnPause() {
@@ -64,16 +80,6 @@ public class WorkingCapitalLoanDelinquencyActionEffectiveEndDateTest {
 
             WorkingCapitalLoanDelinquencyActionHelper.createDelinquencyAction(loanIdHolder[0], "pause", LocalDate.of(2026, Month.JULY, 1),
                     LocalDate.of(2026, Month.JULY, 10));
-
-            final List<WorkingCapitalLoanDelinquencyActionData> actions = WorkingCapitalLoanDelinquencyActionHelper
-                    .retrieveDelinquencyActions(loanIdHolder[0]);
-            assertEquals(1, actions.size());
-
-            final WorkingCapitalLoanDelinquencyActionData pause = actions.getFirst();
-            assertEquals(WorkingCapitalLoanDelinquencyActionData.ActionEnum.PAUSE, pause.getAction());
-            assertEquals(LocalDate.of(2026, Month.JULY, 1), pause.getStartDate());
-            assertEquals(LocalDate.of(2026, Month.JULY, 10), pause.getEndDate());
-            assertNull(pause.getEffectiveEndDate(), "effectiveEndDate must be null when the pause has not been resumed");
         });
 
         BusinessDateHelper.runAt("05 July 2026", () -> {
@@ -96,6 +102,30 @@ public class WorkingCapitalLoanDelinquencyActionEffectiveEndDateTest {
             assertEquals(LocalDate.of(2026, Month.JULY, 5), pause.getEffectiveEndDate());
 
             assertEquals(LocalDate.of(2026, Month.JULY, 10), pause.getEndDate(), "original endDate must be unchanged");
+        });
+    }
+
+    @Test
+    public void testEffectiveEndDateMatchesEarliestResumeWithinPauseWindow() {
+        final Long[] loanIdHolder = new Long[1];
+        BusinessDateHelper.runAt("01 July 2026", () -> {
+            loanIdHolder[0] = createActiveLoan(LocalDate.of(2026, Month.JULY, 1));
+
+            WorkingCapitalLoanDelinquencyActionHelper.createDelinquencyAction(loanIdHolder[0], "pause", LocalDate.of(2026, Month.JULY, 1),
+                    LocalDate.of(2026, Month.JULY, 20));
+        });
+
+        BusinessDateHelper.runAt("05 July 2026", () -> {
+            WorkingCapitalLoanDelinquencyActionHelper.createDelinquencyAction(loanIdHolder[0], "resume", LocalDate.of(2026, Month.JULY, 5),
+                    null);
+
+            final List<WorkingCapitalLoanDelinquencyActionData> actions = WorkingCapitalLoanDelinquencyActionHelper
+                    .retrieveDelinquencyActions(loanIdHolder[0]);
+            final WorkingCapitalLoanDelinquencyActionData pause = actions.stream()
+                    .filter(a -> WorkingCapitalLoanDelinquencyActionData.ActionEnum.PAUSE == a.getAction()).findFirst().orElseThrow();
+
+            assertEquals(LocalDate.of(2026, Month.JULY, 5), pause.getEffectiveEndDate());
+            assertEquals(LocalDate.of(2026, Month.JULY, 20), pause.getEndDate(), "original endDate must be unchanged");
         });
     }
 
@@ -138,14 +168,14 @@ public class WorkingCapitalLoanDelinquencyActionEffectiveEndDateTest {
     private Long createActiveLoan(final LocalDate disbursementDate) {
         final Long bucketId = createWorkingCapitalLoanDelinquencyBucket(PERIOD_FREQUENCY_DAYS);
         final Long productId = createProduct(bucketId);
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = submitAndApproveLoan(clientId, productId);
         WorkingCapitalLoanDelinquencyActionHelper.activateLoan(loanId, disbursementDate);
         return loanId;
     }
 
     private Long createWorkingCapitalLoanDelinquencyBucket(final int frequencyDays) {
-        final PostDelinquencyRangeResponse range1 = delinquencyHelper.createRange(new DelinquencyRangeRequest()
+        final PostDelinquencyRangeResponse range1 = DelinquencyRangesHelper.createRange(new DelinquencyRangeRequest()
                 .classification(Utils.randomStringGenerator("DLQ_R_", 10)).minimumAgeDays(1).maximumAgeDays(30).locale("en"));
         assertNotNull(range1);
 
@@ -161,7 +191,7 @@ public class WorkingCapitalLoanDelinquencyActionEffectiveEndDateTest {
 
     private Long createProduct(final Long delinquencyBucketId) {
         final String uniqueName = "WCL Product " + Utils.randomStringGenerator("", 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                 .withShortName(uniqueShortName).withDelinquencyBucketId(delinquencyBucketId).build()).getResourceId();
     }

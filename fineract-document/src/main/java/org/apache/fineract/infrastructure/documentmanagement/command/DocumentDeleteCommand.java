@@ -25,15 +25,4 @@ import org.apache.fineract.infrastructure.documentmanagement.data.DocumentDelete
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class DocumentDeleteCommand extends Command<DocumentDeleteRequest> {
-
-    @Override
-    public String entityName() {
-        return "DOCUMENT";
-    }
-
-    @Override
-    public String actionName() {
-        return "DELETE";
-    }
-}
+public class DocumentDeleteCommand extends Command<DocumentDeleteRequest> {}

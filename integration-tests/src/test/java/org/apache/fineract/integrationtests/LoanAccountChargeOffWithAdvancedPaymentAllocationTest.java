@@ -48,15 +48,15 @@ import org.apache.fineract.client.models.PostLoansLoanIdTransactionsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdTransactionsResponse;
 import org.apache.fineract.client.models.PostLoansRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignFundHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
+import org.apache.fineract.integrationtests.common.ClientHelper;
+import org.apache.fineract.integrationtests.common.PaymentTypeHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.integrationtests.common.accounting.JournalEntry;
+import org.apache.fineract.integrationtests.common.funds.FundsResourceHandler;
+import org.apache.fineract.integrationtests.common.products.DelinquencyBucketsHelper;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleProcessingType;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleType;
 import org.junit.jupiter.api.Assertions;
@@ -67,15 +67,12 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
     private static final DateTimeFormatter DATE_FORMATTER = new DateTimeFormatterBuilder().appendPattern("dd MMMM yyyy").toFormatter();
 
     // Charge-off accounting and balances
-    private final FeignFundHelper fundHelper = new FeignFundHelper(FineractFeignClientHelper.getFineractFeignClient());
-    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
-
     @Test
     public void loanChargeOffWithAdvancedPaymentStrategyTest() {
         runAt("10 September 2022", () -> {
             String loanExternalIdStr = UUID.randomUUID().toString();
             final Long loanProductId = createLoanProductWithPeriodicAccrualAccountingAndAdvancedPaymentAllocationStrategy();
-            final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+            final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
             final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
             // apply charges
@@ -137,7 +134,7 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
         runAt("9 September 2022", () -> {
             String loanExternalIdStr = UUID.randomUUID().toString();
             final Long loanProductId = createLoanProductWithPeriodicAccrualAccountingAndAdvancedPaymentAllocationStrategy();
-            final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+            final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
             final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
             // apply charges
@@ -207,7 +204,7 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
         String loanExternalIdStr = UUID.randomUUID().toString();
 
         final Long loanProductId = createLoanProductWithPeriodicAccrualAccountingAndAdvancedPaymentAllocationStrategy();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
         // make Repayment
@@ -251,7 +248,7 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
         runAt("3 September 2022", () -> {
             String loanExternalIdStr = UUID.randomUUID().toString();
             final Long loanProductId = createLoanProductWithPeriodicAccrualAccountingAndAdvancedPaymentAllocationStrategy();
-            final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+            final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
             final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
             // apply charges
@@ -367,7 +364,7 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
         runAt("7 September 2022", () -> {
             String loanExternalIdStr = UUID.randomUUID().toString();
             final Long loanProductId = createLoanProductWithPeriodicAccrualAccountingAndAdvancedPaymentAllocationStrategy();
-            final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+            final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
             final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
             // apply charges
@@ -578,7 +575,7 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
     private Long createLoanProductWithPeriodicAccrualAccountingAndAdvancedPaymentAllocationStrategy() {
 
         String name = Utils.uniqueRandomStringGenerator("LOAN_PRODUCT_", 6);
-        String shortName = Utils.uniqueRandomStringGenerator("", 8);
+        String shortName = Utils.uniqueRandomStringGenerator("", 4);
 
         List<Integer> principalVariationsForBorrowerCycle = new ArrayList<>();
         List<Integer> numberOfRepaymentVariationsForBorrowerCycle = new ArrayList<>();
@@ -587,12 +584,12 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
         List<LoanProductChargeToGLAccountMapper> penaltyToIncomeAccountMappings = new ArrayList<>();
         List<LoanProductChargeToGLAccountMapper> feeToIncomeAccountMappings = new ArrayList<>();
 
-        String paymentTypeName = Utils.randomStringGenerator("P_T", 5);
-        String description = Utils.randomStringGenerator("PT_Desc", 15);
+        String paymentTypeName = PaymentTypeHelper.randomNameGenerator("P_T", 5);
+        String description = PaymentTypeHelper.randomNameGenerator("PT_Desc", 15);
         Boolean isCashPayment = false;
         Long position = 1L;
 
-        var paymentTypesResponse = paymentTypeHelper.createPaymentType(new PaymentTypeCreateRequest().name(paymentTypeName)
+        var paymentTypesResponse = PaymentTypeHelper.createPaymentType(new PaymentTypeCreateRequest().name(paymentTypeName)
                 .description(description).isCashPayment(isCashPayment).position(position));
         Long paymentTypeIdOne = paymentTypesResponse.getResourceId();
         Assertions.assertNotNull(paymentTypeIdOne);
@@ -603,11 +600,11 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
         loanPaymentChannelToFundSourceMappings.paymentTypeId(paymentTypeIdOne.longValue());
         paymentChannelToFundSourceMappings.add(loanPaymentChannelToFundSourceMappings);
 
-        final Long fundId = fundHelper.createFund().getResourceId();
+        final Long fundId = FundsResourceHandler.createFund().getResourceId();
         Assertions.assertNotNull(fundId);
 
         // Delinquency Bucket
-        final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+        final Long delinquencyBucketId = DelinquencyBucketsHelper.createDefaultBucket();
 
         String futureInstallmentAllocationRule = "NEXT_INSTALLMENT";
         AdvancedPaymentData defaultAllocation = createDefaultPaymentAllocation(futureInstallmentAllocationRule);
@@ -631,9 +628,9 @@ public class LoanAccountChargeOffWithAdvancedPaymentAllocationTest extends Feign
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod(0.0)//
-                .interestRatePerPeriod(0.0)//
-                .maxInterestRatePerPeriod(0.0)//
+                .minInterestRatePerPeriod((double) 0)//
+                .interestRatePerPeriod((double) 0)//
+                .maxInterestRatePerPeriod((double) 0)//
                 .interestRateFrequencyType(2)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(0L)//

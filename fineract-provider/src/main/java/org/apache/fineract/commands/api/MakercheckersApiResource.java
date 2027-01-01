@@ -48,6 +48,7 @@ import org.apache.fineract.infrastructure.core.api.ApiRequestParameterHelper;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.exception.UnrecognizedQueryParamException;
 import org.apache.fineract.infrastructure.core.serialization.ApiRequestJsonSerializationSettings;
+import org.apache.fineract.infrastructure.security.utils.SQLBuilder;
 import org.springframework.stereotype.Component;
 
 @Path("/v1/makercheckers")
@@ -70,8 +71,10 @@ public class MakercheckersApiResource {
             + "\n" + "makercheckers?makerDateTimeFrom=2013-03-25 08:00:00&makerDateTimeTo=2013-04-04 18:00:00\n" + "\n"
             + "makercheckers?officeId=1\n" + "\n" + "makercheckers?officeId=1&includeJson=true")
     public List<AuditData> retrieveCommands(@Context final UriInfo uriInfo, @BeanParam MakerCheckerRequest makerCheckerRequest) {
+        final SQLBuilder extraCriteria = getExtraCriteria(makerCheckerRequest);
+
         final ApiRequestJsonSerializationSettings settings = apiRequestParameterHelper.process(uriInfo.getQueryParameters());
-        return readPlatformService.retrieveAllEntriesToBeChecked(makerCheckerRequest, settings.isIncludeJson());
+        return readPlatformService.retrieveAllEntriesToBeChecked(extraCriteria, settings.isIncludeJson());
 
     }
 
@@ -119,4 +122,40 @@ public class MakercheckersApiResource {
         return CommandProcessingResult.commandOnlyResult(id);
     }
 
+    private SQLBuilder getExtraCriteria(MakerCheckerRequest makerCheckerRequest) {
+
+        SQLBuilder extraCriteria = new SQLBuilder();
+        extraCriteria.addNonNullCriteria("aud.action_name = ", makerCheckerRequest.getActionName());
+        if (makerCheckerRequest.getEntityName() != null) {
+            extraCriteria.addCriteria("aud.entity_name like ", makerCheckerRequest.getEntityName() + "%");
+        }
+        extraCriteria.addNonNullCriteria("aud.resource_id = ", makerCheckerRequest.getResourceId());
+        extraCriteria.addNonNullCriteria("aud.maker_id = ", makerCheckerRequest.getMakerId());
+        if (StringUtils.isNotBlank(makerCheckerRequest.getUsername())) {
+            extraCriteria.addCriteria("mk.username like ", makerCheckerRequest.getUsername().trim() + "%");
+        }
+        if (makerCheckerRequest.getMakerDateTimeFrom() != null) {
+            extraCriteria.addSubOperation((SQLBuilder criteria) -> {
+                criteria.addNonNullCriteria("aud.made_on_date >= ", makerCheckerRequest.getMakerDateTimeFrom(),
+                        SQLBuilder.WhereLogicalOperator.NONE);
+                criteria.addNonNullCriteria("aud.made_on_date_utc >= ", makerCheckerRequest.getMakerDateTimeFrom(),
+                        SQLBuilder.WhereLogicalOperator.OR);
+            });
+        }
+        if (makerCheckerRequest.getMakerDateTimeTo() != null) {
+            extraCriteria.addSubOperation((SQLBuilder criteria) -> {
+                criteria.addNonNullCriteria("aud.made_on_date <= ", makerCheckerRequest.getMakerDateTimeTo(),
+                        SQLBuilder.WhereLogicalOperator.NONE);
+                criteria.addNonNullCriteria("aud.made_on_date_utc <= ", makerCheckerRequest.getMakerDateTimeTo(),
+                        SQLBuilder.WhereLogicalOperator.OR);
+            });
+        }
+        extraCriteria.addNonNullCriteria("aud.office_id = ", makerCheckerRequest.getOfficeId());
+        extraCriteria.addNonNullCriteria("aud.group_id = ", makerCheckerRequest.getGroupId());
+        extraCriteria.addNonNullCriteria("aud.client_id = ", makerCheckerRequest.getClientId());
+        extraCriteria.addNonNullCriteria("aud.loan_id = ", makerCheckerRequest.getLoanId());
+        extraCriteria.addNonNullCriteria("aud.savings_account_id = ", makerCheckerRequest.getSavingsAccountId());
+
+        return extraCriteria;
+    }
 }

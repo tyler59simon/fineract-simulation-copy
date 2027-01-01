@@ -39,7 +39,6 @@ import jakarta.ws.rs.core.MediaType;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Collection;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
@@ -47,6 +46,7 @@ import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformS
 import org.apache.fineract.infrastructure.core.annotation.AlternativeOperationId;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
+import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.Page;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.organisation.teller.data.CashierData;
@@ -57,7 +57,6 @@ import org.apache.fineract.organisation.teller.domain.model.CashiersForTeller;
 import org.apache.fineract.organisation.teller.domain.model.request.CashierRequest;
 import org.apache.fineract.organisation.teller.domain.model.request.CashierTransactionRequest;
 import org.apache.fineract.organisation.teller.domain.model.request.TellerRequest;
-import org.apache.fineract.organisation.teller.exception.CashierNotFoundException;
 import org.apache.fineract.organisation.teller.service.TellerManagementReadPlatformService;
 import org.springframework.stereotype.Component;
 
@@ -133,19 +132,16 @@ public class TellerApiResource {
     @GET
     @Path("{tellerId}/cashiers")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "List Cashiers", operationId = "retrieveAllCashiersForTeller", description = "Lists the cashiers of the teller. "
-            + "Given fromdate or todate, only the cashiers whose assignment overlaps that window are listed; given neither, every cashier of the teller is listed.")
+    @Operation(summary = "List Cashiers", operationId = "retrieveAllCashiersForTeller", description = "")
     @AlternativeOperationId("getCashierData_1")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = TellerApiResourceSwagger.GetTellersTellerIdCashiersResponse.class)))
     public CashiersForTeller getCashierData(@PathParam("tellerId") @Parameter(description = "tellerId") final Long tellerId,
-            @QueryParam("fromdate") @Parameter(description = "fromdate, as yyyyMMdd: the first day of the window") final String fromDateStr,
-            @QueryParam("todate") @Parameter(description = "todate, as yyyyMMdd: the last day of the window") final String toDateStr) {
+            @QueryParam("fromdate") @Parameter(description = "fromdate") final String fromDateStr,
+            @QueryParam("todate") @Parameter(description = "todate") final String toDateStr) {
         final DateTimeFormatter dateFormatter = DateTimeFormatter.BASIC_ISO_DATE;
 
-        // A missing bound is left open rather than defaulted to the business date, so a request without dates keeps
-        // listing every cashier of the teller. See FINERACT-3427.
-        final LocalDate fromDate = fromDateStr != null ? LocalDate.parse(fromDateStr, dateFormatter) : null;
-        final LocalDate toDate = toDateStr != null ? LocalDate.parse(toDateStr, dateFormatter) : null;
+        final LocalDate fromDate = fromDateStr != null ? LocalDate.parse(fromDateStr, dateFormatter) : DateUtils.getBusinessLocalDate();
+        final LocalDate toDate = toDateStr != null ? LocalDate.parse(toDateStr, dateFormatter) : DateUtils.getBusinessLocalDate();
 
         final TellerData teller = this.readPlatformService.findTeller(tellerId);
         final Collection<CashierData> cashiers = this.readPlatformService.getCashiersForTeller(tellerId, fromDate, toDate);
@@ -161,15 +157,7 @@ public class TellerApiResource {
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = TellerApiResourceSwagger.GetTellersTellerIdCashiersCashierIdResponse.class)))
     public CashierData findCashierData(@PathParam("tellerId") @Parameter(description = "tellerId") final Long tellerId,
             @PathParam("cashierId") @Parameter(description = "cashierId") final Long cashierId) {
-        return findCashierOfTeller(tellerId, cashierId);
-    }
-
-    private CashierData findCashierOfTeller(final Long tellerId, final Long cashierId) {
-        final CashierData cashier = this.readPlatformService.findCashier(cashierId);
-        if (!Objects.equals(cashier.getTellerId(), tellerId)) {
-            throw new CashierNotFoundException(cashierId);
-        }
-        return cashier;
+        return readPlatformService.findCashier(cashierId);
     }
 
     @GET
@@ -291,9 +279,8 @@ public class TellerApiResource {
             @QueryParam("orderBy") @Parameter(description = "orderBy") final String orderBy,
             @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder) {
 
-        final SearchParameters searchParameters = SearchParameters.builder().limit(SearchParameters.pageLimit(limit)).offset(offset)
-                .orderBy(orderBy).sortOrder(sortOrder).build();
-        findCashierOfTeller(tellerId, cashierId);
+        final SearchParameters searchParameters = SearchParameters.builder().limit(limit).offset(offset).orderBy(orderBy)
+                .sortOrder(sortOrder).build();
         return this.readPlatformService.retrieveCashierTransactions(cashierId, false, null, null, currencyCode, searchParameters);
     }
 
@@ -312,10 +299,9 @@ public class TellerApiResource {
             @QueryParam("orderBy") @Parameter(description = "orderBy") final String orderBy,
             @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder) {
 
-        final SearchParameters searchParameters = SearchParameters.builder().limit(SearchParameters.pageLimit(limit)).offset(offset)
-                .orderBy(orderBy).sortOrder(sortOrder).build();
+        final SearchParameters searchParameters = SearchParameters.builder().limit(limit).offset(offset).orderBy(orderBy)
+                .sortOrder(sortOrder).build();
 
-        findCashierOfTeller(tellerId, cashierId);
         return this.readPlatformService.retrieveCashierTransactionsWithSummary(cashierId, false, null, null, currencyCode,
                 searchParameters);
     }
@@ -329,7 +315,6 @@ public class TellerApiResource {
     public CashierTransactionData getCashierTxnTemplate(@PathParam("tellerId") @Parameter(description = "tellerId") final Long tellerId,
             @PathParam("cashierId") @Parameter(description = "cashierId") final Long cashierId) {
 
-        findCashierOfTeller(tellerId, cashierId);
         return this.readPlatformService.retrieveCashierTxnTemplate(cashierId);
     }
 

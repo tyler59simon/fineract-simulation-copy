@@ -30,6 +30,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.tuple.Pair;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.domain.AbstractPersistableCustom;
@@ -51,7 +52,6 @@ import org.apache.fineract.infrastructure.event.business.domain.loan.transaction
 import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionDownPaymentPostBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionDownPaymentPreBusinessEvent;
-import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionFeeRefundPostBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionGoodwillCreditPostBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionGoodwillCreditPreBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionInterestPaymentWaiverPostBusinessEvent;
@@ -104,8 +104,6 @@ import org.apache.fineract.portfolio.loanaccount.service.LoanAssembler;
 import org.apache.fineract.portfolio.loanaccount.service.LoanBalanceService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanChargeService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDownPaymentHandlerService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanFeeRefundService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanForeclosureDetailService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanJournalEntryPoster;
 import org.apache.fineract.portfolio.loanaccount.service.LoanRefundService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanScheduleService;
@@ -159,11 +157,9 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
     private final ReprocessLoanTransactionsService reprocessLoanTransactionsService;
     private final LoanTransactionProcessingService loanTransactionProcessingService;
     private final LoanBalanceService loanBalanceService;
-    private final LoanForeclosureDetailService loanForeclosureDetailService;
     private final LoanTransactionService loanTransactionService;
     private final LoanAccountDomainServiceJpaHelper loanAccountDomainServiceJpaHelper;
     private final LoanJournalEntryPoster journalEntryPoster;
-    private final LoanFeeRefundService loanFeeRefundService;
 
     @Transactional
     @Override
@@ -291,9 +287,8 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
 
         setLoanDelinquencyTag(loan, transactionDate);
 
-        // Charge refund journals are posted after the charge is linked and an amortized refund split is stored.
+        journalEntryPoster.postJournalEntriesForLoanTransaction(newRepaymentTransaction, isAccountTransfer, isLoanToLoanTransfer);
         if (!repaymentTransactionType.isChargeRefund()) {
-            journalEntryPoster.postJournalEntriesForLoanTransaction(newRepaymentTransaction, isAccountTransfer, isLoanToLoanTransfer);
             final LoanTransactionBusinessEvent transactionRepaymentEvent = getTransactionRepaymentTypeBusinessEvent(
                     repaymentTransactionType, isRecoveryRepayment, newRepaymentTransaction);
             businessEventNotifierService.notifyPostBusinessEvent(new LoanBalanceChangedBusinessEvent(loan));
@@ -304,9 +299,33 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         // changes to closed
         disableStandingInstructionsLinkedToClosedLoan(loan);
 
-        // A recovery repayment pays no installment. The write-off closed them, so their checks do not become paid.
-        if (!isRecoveryRepayment) {
-            updateAndSavePostDatedChecksForIndividualAccount(loan);
+        if (loan.getLoanType().isIndividualAccount()) {
+            // Mark Post Dated Check as paid.
+            final Set<LoanTransactionToRepaymentScheduleMapping> loanTransactionToRepaymentScheduleMappings = newRepaymentTransaction
+                    .getLoanTransactionToRepaymentScheduleMappings();
+
+            if (loanTransactionToRepaymentScheduleMappings != null) {
+                for (LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping : loanTransactionToRepaymentScheduleMappings) {
+                    LoanRepaymentScheduleInstallment loanRepaymentScheduleInstallment = loanTransactionToRepaymentScheduleMapping
+                            .getLoanRepaymentScheduleInstallment();
+                    if (loanRepaymentScheduleInstallment != null) {
+                        final boolean isPaid = loanRepaymentScheduleInstallment.isNotFullyPaidOff();
+                        PostDatedChecks postDatedChecks = this.postDatedChecksRepository
+                                .getPendingPostDatedCheck(loanRepaymentScheduleInstallment);
+
+                        if (postDatedChecks != null) {
+                            if (!isPaid) {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PAID);
+                            } else {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PENDING);
+                            }
+                            this.postDatedChecksRepository.saveAndFlush(postDatedChecks);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         return newRepaymentTransaction;
@@ -694,11 +713,8 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         MonetaryCurrency currency = loan.getCurrency();
         List<LoanTransaction> newTransactions = new ArrayList<>();
 
-        // Progressive loans rebuild their schedule while the foreclosure is processed
-        final ScheduleGeneratorDTO scheduleGeneratorDTO = loan.isProgressiveSchedule()
-                ? loanUtilService.buildScheduleGeneratorDTO(loan, null)
-                : null;
-        final LoanRepaymentScheduleInstallment foreCloseDetail = loanForeclosureDetailService.fetchForeclosureDetail(loan, foreClosureDate);
+        final ScheduleGeneratorDTO scheduleGeneratorDTO = null;
+        final LoanRepaymentScheduleInstallment foreCloseDetail = loanBalanceService.fetchLoanForeclosureDetail(loan, foreClosureDate);
 
         loanAccrualsProcessingService.processAccrualsOnLoanForeClosure(loan, foreClosureDate, newTransactions);
 
@@ -706,15 +722,7 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         Money feePayable = foreCloseDetail.getFeeChargesCharged(currency);
         Money penaltyPayable = foreCloseDetail.getPenaltyChargesCharged(currency);
         Money payPrincipal = foreCloseDetail.getPrincipal(currency);
-        if (loan.isProgressiveSchedule()) {
-            // The progressive processor accelerates the maturity instead of cutting the schedule
-            final LoanRepaymentScheduleInstallment currentInstallment = loan.getRelatedRepaymentScheduleInstallment(foreClosureDate);
-            final int lastInstallmentNumber = currentInstallment != null ? currentInstallment.getInstallmentNumber()
-                    : loan.getRepaymentScheduleInstallments().size();
-            updateChargesPostDate(loan, foreClosureDate, lastInstallmentNumber);
-        } else {
-            updateInstallmentsPostDate(loan, foreClosureDate);
-        }
+        updateInstallmentsPostDate(loan, foreClosureDate);
 
         LoanTransaction payment = null;
 
@@ -723,7 +731,6 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
             payment = LoanTransaction.repayment(loan.getOffice(), payPrincipal.plus(interestPayable).plus(feePayable).plus(penaltyPayable),
                     paymentDetail, foreClosureDate, externalId);
             payment.updateLoan(loan);
-            payment.markAsForeclosure();
             newTransactions.add(payment);
         }
 
@@ -734,21 +741,14 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         loanDownPaymentTransactionValidator.validateAccountStatus(loan, LoanEvent.LOAN_FORECLOSURE);
         handleForeClosureTransactions(loan, payment, scheduleGeneratorDTO);
 
-        // The foreclosure Accrual is saved only below, so pass it in: otherwise the closure accrues the same income
-        // again
-        loanAccrualsProcessingService.reprocessExistingAccruals(loan, true,
-                newTransactions.stream().filter(LoanTransaction::isAccrual).toList());
+        loanAccrualsProcessingService.reprocessExistingAccruals(loan, true);
         if (loan.isInterestBearingAndInterestRecalculationEnabled()) {
             loanAccrualsProcessingService.processIncomePostingAndAccruals(loan, true);
         }
 
         for (LoanTransaction newTransaction : newTransactions) {
             LoanTransaction savedNewTransaction = loanAccountService.saveLoanTransactionWithDataIntegrityViolationChecks(newTransaction);
-            // The repayment handler already added the payment to the loan. Adding it again counts it twice in the paid
-            // total, so the loan looks overpaid and the closure Accrual Activity is skipped
-            if (!newTransaction.equals(payment)) {
-                loan.addLoanTransaction(savedNewTransaction);
-            }
+            loan.addLoanTransaction(savedNewTransaction);
             journalEntryPoster.postJournalEntriesForLoanTransaction(newTransaction, false, false);
             transactionIds.add(savedNewTransaction.getId());
         }
@@ -807,10 +807,9 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
     }
 
     @Override
-    public RefundTransactionResult makeRefund(final Loan loan, final ScheduleGeneratorDTO scheduleGeneratorDTO,
+    public Pair<LoanTransaction, LoanTransaction> makeRefund(final Loan loan, final ScheduleGeneratorDTO scheduleGeneratorDTO,
             final LoanTransactionType loanTransactionType, final LocalDate transactionDate, final BigDecimal transactionAmount,
-            final PaymentDetail paymentDetail, final ExternalId txnExternalId, final Boolean interestRefundCalculationOverride,
-            final Boolean feeRefundCalculationOverride) {
+            final PaymentDetail paymentDetail, final ExternalId txnExternalId, final Boolean interestRefundCalculationOverride) {
         // Pre-processing business event
         switch (loanTransactionType) {
             case MERCHANT_ISSUED_REFUND ->
@@ -822,7 +821,6 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         }
         LoanTransaction refundTransaction = LoanTransaction.refund(loan, loanTransactionType, transactionAmount, paymentDetail,
                 transactionDate, txnExternalId);
-        refundTransaction.setFeeRefundCalculation(feeRefundCalculationOverride);
 
         final boolean isTransactionChronologicallyLatest = loanTransactionService.isChronologicallyLatestRepaymentOrWaiver(loan,
                 refundTransaction);
@@ -831,9 +829,7 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
                 () -> loan.getLoanProductRelatedDetail().getSupportedInterestRefundTypes().stream()
                         .map(LoanSupportedInterestRefundTypes::getTransactionType)
                         .anyMatch(transactionType -> transactionType.equals(loanTransactionType)));
-        final boolean shouldCreateFeeRefundTransaction = DownPaymentFees.isFeeRefundEnabled(loan, refundTransaction);
         LoanTransaction interestRefundTransaction = null;
-        LoanTransaction feeRefundTransaction = null;
 
         if (shouldCreateInterestRefundTransaction) {
             interestRefundTransaction = createInterestRefundLoanTransaction(loan, refundTransaction);
@@ -842,12 +838,6 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
                         .linkToTransaction(interestRefundTransaction, refundTransaction, LoanTransactionRelationTypeEnum.RELATED));
             }
         }
-
-        if (shouldCreateFeeRefundTransaction) {
-            feeRefundTransaction = loanFeeRefundService.createFeeRefund(loan, refundTransaction);
-        }
-        final RefundTransactionResult refundResult = new RefundTransactionResult(refundTransaction, interestRefundTransaction,
-                feeRefundTransaction);
 
         final LoanRepaymentScheduleInstallment currentInstallment = loan.fetchLoanRepaymentScheduleInstallmentByDueDate(transactionDate);
 
@@ -860,11 +850,12 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
                     new TransactionCtx(loan.getCurrency(), loan.getRepaymentScheduleInstallments(), loan.getActiveCharges(),
                             new MoneyHolder(loan.getTotalOverpaidAsMoney()), null, loan.getActiveLoanTermVariations()));
             loan.getLoanTransactions().add(refundTransaction);
-            for (final LoanTransaction derivedTransaction : refundResult.derivedTransactions()) {
-                loanTransactionProcessingService.processLatestTransaction(loan.getTransactionProcessingStrategyCode(), derivedTransaction,
+            if (interestRefundTransaction != null) {
+                loanTransactionProcessingService.processLatestTransaction(loan.getTransactionProcessingStrategyCode(),
+                        interestRefundTransaction,
                         new TransactionCtx(loan.getCurrency(), loan.getRepaymentScheduleInstallments(), loan.getActiveCharges(),
                                 new MoneyHolder(loan.getTotalOverpaidAsMoney()), null, loan.getActiveLoanTermVariations()));
-                loan.addLoanTransaction(derivedTransaction);
+                loan.addLoanTransaction(interestRefundTransaction);
             }
         } else {
             if (loan.isCumulativeSchedule() && loan.isInterestBearingAndInterestRecalculationEnabled()) {
@@ -873,14 +864,18 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
                 loanScheduleService.regenerateRepaymentSchedule(loan, scheduleGeneratorDTO);
             }
             loan.getLoanTransactions().add(refundTransaction);
-            refundResult.derivedTransactions().forEach(loan::addLoanTransaction);
+            if (interestRefundTransaction != null) {
+                loan.addLoanTransaction(interestRefundTransaction);
+            }
 
             reprocessLoanTransactionsService.reprocessTransactions(loan);
         }
 
         // Store and flush newly created transaction to generate PK
         loanAccountService.saveLoanTransactionWithDataIntegrityViolationChecks(refundTransaction);
-        refundResult.derivedTransactions().forEach(loanAccountService::saveLoanTransactionWithDataIntegrityViolationChecks);
+        if (interestRefundTransaction != null) {
+            loanAccountService.saveLoanTransactionWithDataIntegrityViolationChecks(interestRefundTransaction);
+        }
 
         loanLifecycleStateMachine.determineAndTransition(loan, transactionDate);
 
@@ -897,33 +892,39 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
             businessEventNotifierService
                     .notifyPostBusinessEvent(new LoanTransactionInterestRefundPostBusinessEvent(interestRefundTransaction));
         }
-        if (feeRefundTransaction != null) {
-            businessEventNotifierService.notifyPostBusinessEvent(new LoanTransactionFeeRefundPostBusinessEvent(feeRefundTransaction));
-        }
-        return refundResult;
+        return Pair.of(refundTransaction, interestRefundTransaction);
     }
 
     @Override
-    public void updateAndSavePostDatedChecksForIndividualAccount(final Loan loan) {
-        if (!loan.getLoanType().isIndividualAccount()) {
-            return;
+    public void updateAndSavePostDatedChecksForIndividualAccount(final Loan loan, final LoanTransaction transaction) {
+        if (loan.getLoanType().isIndividualAccount()) {
+            // Mark Post Dated Check as paid.
+            final Set<LoanTransactionToRepaymentScheduleMapping> loanTransactionToRepaymentScheduleMappings = transaction
+                    .getLoanTransactionToRepaymentScheduleMappings();
+
+            if (loanTransactionToRepaymentScheduleMappings != null) {
+                for (LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping : loanTransactionToRepaymentScheduleMappings) {
+                    LoanRepaymentScheduleInstallment loanRepaymentScheduleInstallment = loanTransactionToRepaymentScheduleMapping
+                            .getLoanRepaymentScheduleInstallment();
+                    if (loanRepaymentScheduleInstallment != null) {
+                        final boolean isPaid = loanRepaymentScheduleInstallment.isNotFullyPaidOff();
+                        PostDatedChecks postDatedChecks = this.postDatedChecksRepository
+                                .getPendingPostDatedCheck(loanRepaymentScheduleInstallment);
+
+                        if (postDatedChecks != null) {
+                            if (!isPaid) {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PAID);
+                            } else {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PENDING);
+                            }
+                            this.postDatedChecksRepository.saveAndFlush(postDatedChecks);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
         }
-        // A backdated transaction can move an earlier repayment to a different installment. Thus, the installments that
-        // the new transaction pays are not sufficient.
-        final List<PostDatedChecks> paidPostDatedChecks = this.postDatedChecksRepository.getPendingPostDatedChecks(loan).stream()
-                .filter(postDatedCheck -> !postDatedCheck.getLoanRepaymentScheduleInstallment().isNotFullyPaidOff()).toList();
-        paidPostDatedChecks.forEach(postDatedCheck -> postDatedCheck.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PAID));
-        this.postDatedChecksRepository.saveAllAndFlush(paidPostDatedChecks);
-    }
-
-    @Override
-    public void updateAndSavePostDatedChecksAfterAdjustment(final Loan loan) {
-        final List<PostDatedChecks> unpaidPostDatedChecks = this.postDatedChecksRepository.getPaidPostDatedChecks(loan).stream()
-                .filter(postDatedCheck -> postDatedCheck.getLoanRepaymentScheduleInstallment().isNotFullyPaidOff()).toList();
-        unpaidPostDatedChecks.forEach(postDatedCheck -> postDatedCheck.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PENDING));
-        this.postDatedChecksRepository.saveAllAndFlush(unpaidPostDatedChecks);
-
-        updateAndSavePostDatedChecksForIndividualAccount(loan);
     }
 
     @Override
@@ -985,15 +986,6 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         newInstallments.add(newInstallment);
         loan.updateLoanScheduleOnForeclosure(newInstallments);
 
-        updateChargesPostDate(loan, transactionDate, installmentNumber);
-    }
-
-    /**
-     * Deactivates the charges due after the foreclosure date and reverses the waivers of those charges and of the
-     * installment fees after installment {@code installmentNumber}.
-     */
-    private void updateChargesPostDate(final Loan loan, final LocalDate transactionDate, final int installmentNumber) {
-        final MonetaryCurrency currency = loan.getCurrency();
         final Set<LoanCharge> charges = loan.getActiveCharges();
         final int penaltyWaitPeriod = 0;
         for (LoanCharge loanCharge : charges) {

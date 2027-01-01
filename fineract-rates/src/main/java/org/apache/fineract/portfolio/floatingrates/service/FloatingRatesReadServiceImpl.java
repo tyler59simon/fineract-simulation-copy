@@ -38,7 +38,7 @@ import org.springframework.jdbc.core.RowMapper;
 @RequiredArgsConstructor
 public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
 
-    protected final JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     public List<FloatingRateData> retrieveAll() {
@@ -128,7 +128,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
                     null);
         }
 
-        private String schema() {
+        public String schema() {
             return FLOATING_RATE_SCHEMA;
         }
     }
@@ -165,7 +165,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
                     modifiedBy, modifiedOn);
         }
 
-        private String schema() {
+        public String schema() {
             return FLOATING_RATE_PERIOD_SCHEMA;
         }
     }
@@ -184,7 +184,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
             return new FloatingRateData(id, name, isBaseLendingRate, true, null, null, null, null, null, null);
         }
 
-        private String schema() {
+        public String schema() {
             return FLOATING_RATE_LOOKUP_SCHEMA;
         }
     }
@@ -238,7 +238,7 @@ public class FloatingRatesReadServiceImpl implements FloatingRatesReadService {
             return new InterestRatePeriodData(fromLocalDate, interestRate, isDifferentialToBLR, blrFromLocalDate, blrInterestRate);
         }
 
-        private String schema() {
+        public String schema() {
             return FLOATING_INTEREST_RATE_PERIOD_SCHEMA;
         }
     }

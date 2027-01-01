@@ -291,9 +291,4 @@ public class DuePenIntPriFeeInAdvancePenIntPriFeeLoanRepaymentScheduleTransactio
         }
         return transactionAmountRemaining;
     }
-
-    @Override
-    public boolean isInterestBeforePrincipalForPaymentInAdvance() {
-        return true;
-    }
 }
