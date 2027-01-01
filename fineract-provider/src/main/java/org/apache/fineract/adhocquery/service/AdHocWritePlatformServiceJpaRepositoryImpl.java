@@ -171,10 +171,6 @@ public class AdHocWritePlatformServiceJpaRepositoryImpl implements AdHocWritePla
 
             this.adHocCommandFromApiJsonDeserializer.validateForUpdate(command.json());
 
-            if (command.parameterExists(AdHocJsonInputParams.QUERY.getValue())) {
-                sqlValidator.validate("adhoc", command.stringValueOfParameterNamed(AdHocJsonInputParams.QUERY.getValue()));
-            }
-
             final AdHoc adHoc = this.adHocRepository.findById(adHocId).orElseThrow(() -> new AdHocNotFoundException(adHocId));
 
             final Map<String, Object> changes = applyChanges(adHoc, command);
@@ -214,7 +210,8 @@ public class AdHocWritePlatformServiceJpaRepositoryImpl implements AdHocWritePla
                     .withEntityId(adHocId) //
                     .build();
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue",
+                    "Unknown data integrity issue with resource: " + e.getMostSpecificCause());
         }
     }
 
@@ -236,7 +233,8 @@ public class AdHocWritePlatformServiceJpaRepositoryImpl implements AdHocWritePla
                     .build();
 
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue",
+                    "Unknown data integrity issue with resource: " + e.getMostSpecificCause());
         }
     }
 
@@ -258,7 +256,8 @@ public class AdHocWritePlatformServiceJpaRepositoryImpl implements AdHocWritePla
                     .build();
 
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue",
+                    "Unknown data integrity issue with resource: " + e.getMostSpecificCause());
         }
     }
 }

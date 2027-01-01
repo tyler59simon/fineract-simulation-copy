@@ -23,10 +23,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.service.Page;
@@ -49,8 +47,8 @@ import org.apache.fineract.organisation.teller.data.CashierTransactionsWithSumma
 import org.apache.fineract.organisation.teller.data.TellerData;
 import org.apache.fineract.organisation.teller.domain.CashierTxnType;
 import org.apache.fineract.organisation.teller.domain.TellerStatus;
-import org.apache.fineract.organisation.teller.exception.CashierNotFoundException;
 import org.apache.fineract.useradministration.domain.AppUser;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -128,47 +126,14 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
         }
     }
 
-    /**
-     * The tellers of one office, or of the caller's own office hierarchy when no office is asked for. The hierarchy
-     * restriction is kept in both cases, so an office outside the caller's own subtree yields nothing rather than
-     * another branch's tellers.
-     */
     @Override
-    public Collection<TellerData> getTellers(final Long officeId) {
-        if (officeId == null) {
-            return retrieveAllTellers(false);
-        }
-        final String hierarchy = this.context.authenticatedUser().getOffice().getHierarchy();
-        final TellerMapper tm = new TellerMapper();
-        final String sql = "select " + tm.schema() + "where o.hierarchy like ? and t.office_id = ? order by o.hierarchy";
-
-        return this.jdbcTemplate.query(sql, tm, new Object[] { hierarchy + "%", officeId }); // NOSONAR
+    public Collection<TellerData> getTellers(Long officeId) {
+        return retrieveAllTellers(false);
     }
 
-    /**
-     * The cashiers of one teller whose assignment overlaps the dates asked for. A cashier is assigned for a period, so
-     * it belongs in the answer when that period and the requested window share at least one day; an open-ended start or
-     * end date counts as reaching beyond the window. Either bound may be left out, and without both every cashier of
-     * the teller is returned as before. See FINERACT-3427.
-     */
     @Override
-    public Collection<CashierData> getCashiersForTeller(final Long tellerId, final LocalDate fromDate, final LocalDate toDate) {
-        if (fromDate == null && toDate == null) {
-            return retrieveCashiersForTellers(tellerId);
-        }
-        final CashierMapper cm = new CashierMapper();
-        final StringBuilder sql = new StringBuilder("select ").append(cm.schema()).append(" where c.teller_id = ?");
-        final List<Object> arguments = new ArrayList<>();
-        arguments.add(tellerId);
-        if (toDate != null) {
-            sql.append(" and (c.start_date is null or c.start_date <= ?)");
-            arguments.add(toDate);
-        }
-        if (fromDate != null) {
-            sql.append(" and (c.end_date is null or c.end_date >= ?)");
-            arguments.add(fromDate);
-        }
-        return this.jdbcTemplate.query(sql.toString(), cm, arguments.toArray()); // NOSONAR
+    public Collection<CashierData> getCashiersForTeller(Long tellerId, LocalDate fromDate, LocalDate toDate) {
+        return retrieveCashiersForTellers(tellerId);
     }
 
     @Override
@@ -186,16 +151,12 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
 
             return this.jdbcTemplate.queryForObject(sql, cm, new Object[] { cashierId }); // NOSONAR
         } catch (final EmptyResultDataAccessException e) {
-            throw new CashierNotFoundException(cashierId, e);
+            throw new StaffNotFoundException(cashierId, e);
         }
     }
 
-    /**
-     * The tellers of the caller's own office hierarchy, or of every office when includeAllTellers is set. Private on
-     * purpose: the only caller is getTellers(..), and a caching proxy around this method would have to key on
-     * includeAllTellers as well as on the caller's hierarchy, and would need an eviction on every teller write.
-     */
-    private Collection<TellerData> retrieveAllTellers(final boolean includeAllTellers) {
+    @Cacheable(value = "tellers", key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat(#root.target.context.authenticatedUser().getOffice().getHierarchy()+'of')")
+    public Collection<TellerData> retrieveAllTellers(final boolean includeAllTellers) {
         final AppUser currentUser = this.context.authenticatedUser();
         final String hierarchy = currentUser.getOffice().getHierarchy();
         String hierarchySearchString = null;
@@ -341,10 +302,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
                 + " union (select " + ctm.clientTxnSchema()
                 + " where cli_txn.is_reversed = false and c.id = ? and cli_txn.currency_code = ? " + "and cli_txn.transaction_date "
                 + " between c.start_date and  " + nextDay + " and renum.enum_value IN ('PAY_CHARGE', 'WAIVE_CHARGE') "
-                + " and (cli_txn.payment_detail_id IS NULL OR payType.is_cash_payment = true) ) "
-                // Pages are stable only with a total order. entity_type identifies the savings, loan or client table.
-                // txn_type identifies the cashier table, because only this table has the types 101 and 102.
-                + " order by created_date, txn_id, entity_type, txn_type ";
+                + " and (cli_txn.payment_detail_id IS NULL OR payType.is_cash_payment = true) ) " + " order by created_date ";
 
         if (searchParameters.hasLimit()) {
             sql += " ";
@@ -402,10 +360,6 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
         }
     }
 
-    /**
-     * The savings, loan and client tables have their creation time in {@code created_on_utc}. Only rows from before the
-     * introduction of that column have it in {@code created_date} instead.
-     */
     private static final class CashierTransactionMapper implements RowMapper<CashierTransactionData> {
 
         private String cashierTxnSchema() {
@@ -444,8 +398,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
             sqlBuilder.append(" sav_txn.amount as txn_amount, sav_txn.transaction_date as txn_date, ");
             sqlBuilder.append(
                     " concat (renum.enum_value, ', Sav:', sav.id, '-', sav.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
-            sqlBuilder.append(
-                    " 'savings' as entity_type, sav.id as entity_id, coalesce(sav_txn.created_on_utc, sav_txn.created_date) as created_date, ");
+            sqlBuilder.append(" 'savings' as entity_type, sav.id as entity_id, sav_txn.created_date as created_date, ");
             sqlBuilder.append(
                     " o.id as office_id, o.name as office_name, null as teller_id, null as teller_name, staff.display_name as cashier_name ");
             sqlBuilder.append(" from m_savings_account_transaction sav_txn ");
@@ -483,8 +436,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
             sqlBuilder.append(" loan_txn.amount as txn_amount, loan_txn.transaction_date as txn_date, ");
             sqlBuilder.append(
                     " concat (renum.enum_value, ', Loan:', loan.id, '-', loan.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
-            sqlBuilder.append(
-                    " 'loans' as entity_type, loan.id as entity_id, coalesce(loan_txn.created_on_utc, loan_txn.created_date) as created_date, ");
+            sqlBuilder.append(" 'loans' as entity_type, loan.id as entity_id, loan_txn.created_date as created_date, ");
             sqlBuilder.append(
                     " o.id as office_id, o.name as office_name, null as teller_id, null as teller_name, staff.display_name as cashier_name ");
             sqlBuilder.append(" from m_loan_transaction loan_txn ");
@@ -521,8 +473,7 @@ public class TellerManagementReadPlatformServiceImpl implements TellerManagement
             sqlBuilder.append(" cli_txn.amount as txn_amount, cli_txn.transaction_date as txn_date, ");
             sqlBuilder.append(
                     " concat (renum.enum_value, ', Client:', cl.id, '-', cl.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
-            sqlBuilder.append(
-                    " 'client' as entity_type, cl.id as entity_id, coalesce(cli_txn.created_on_utc, cli_txn.created_date) as created_date, ");
+            sqlBuilder.append(" 'client' as entity_type, cl.id as entity_id, cli_txn.created_date as created_date, ");
             sqlBuilder.append(
                     " o.id as office_id, o.name as office_name, null as teller_id, null as teller_name, staff.display_name as cashier_name ");
             sqlBuilder.append(" from m_client_transaction cli_txn ");
