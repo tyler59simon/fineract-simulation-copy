@@ -33,11 +33,15 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
+import org.apache.fineract.infrastructure.codes.data.CodeData;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
@@ -51,6 +55,11 @@ import org.springframework.stereotype.Component;
 @Tag(name = "Funds", description = "")
 @RequiredArgsConstructor
 public class FundsApiResource {
+
+    /**
+     * The set of parameters that are supported in response for {@link CodeData}
+     */
+    private static final Set<String> RESPONSE_DATA_PARAMETERS = new HashSet<>(Arrays.asList("id", "name", "externalId"));
 
     private static final String RESOURCE_NAME_FOR_PERMISSIONS = "FUND";
 
@@ -96,10 +105,11 @@ public class FundsApiResource {
     @Operation(summary = "Update a Fund", description = "Updates the details of a fund.")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = FundRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = FundsApiResourceSwagger.PutFundsFundIdResponse.class)))
-    public CommandProcessingResult updateFund(@PathParam("fundId") @Parameter(description = "fundId") final Long fundId,
+    public String updateFund(@PathParam("fundId") @Parameter(description = "fundId") final Long fundId,
             @Parameter(hidden = true) final FundRequest fundRequest) {
         final CommandWrapper commandRequest = new CommandWrapperBuilder().updateFund(fundId)
                 .withJson(toApiJsonSerializer.serialize(fundRequest)).build();
-        return commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        final CommandProcessingResult result = commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        return toApiJsonSerializer.serialize(result);
     }
 }

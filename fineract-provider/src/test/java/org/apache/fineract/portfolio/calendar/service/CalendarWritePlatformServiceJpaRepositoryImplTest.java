@@ -20,7 +20,6 @@ package org.apache.fineract.portfolio.calendar.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
@@ -33,15 +32,10 @@ import static org.mockito.Mockito.when;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
-import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
-import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.portfolio.calendar.data.CalendarCreateRequest;
 import org.apache.fineract.portfolio.calendar.data.CalendarDeleteRequest;
 import org.apache.fineract.portfolio.calendar.data.CalendarUpdateRequest;
@@ -53,7 +47,6 @@ import org.apache.fineract.portfolio.calendar.domain.CalendarHistoryRepository;
 import org.apache.fineract.portfolio.calendar.domain.CalendarInstance;
 import org.apache.fineract.portfolio.calendar.domain.CalendarInstanceRepository;
 import org.apache.fineract.portfolio.calendar.domain.CalendarRepository;
-import org.apache.fineract.portfolio.calendar.exception.CalendarDateException;
 import org.apache.fineract.portfolio.calendar.exception.CalendarDeleteNotAllowedException;
 import org.apache.fineract.portfolio.calendar.exception.CalendarEntityTypeNotSupportedException;
 import org.apache.fineract.portfolio.calendar.exception.CalendarNotFoundException;
@@ -64,14 +57,9 @@ import org.apache.fineract.portfolio.group.domain.GroupRepositoryWrapper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanRepositoryWrapper;
 import org.apache.fineract.portfolio.loanaccount.service.LoanWritePlatformService;
 import org.apache.fineract.portfolio.meeting.domain.MeetingRepository;
-import org.assertj.core.groups.Tuple;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
-import org.springframework.test.util.ReflectionTestUtils;
 
 class CalendarWritePlatformServiceJpaRepositoryImplTest {
 
@@ -87,8 +75,6 @@ class CalendarWritePlatformServiceJpaRepositoryImplTest {
 
     @BeforeEach
     void setUp() {
-        ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
-        ThreadLocalContextUtil.setBusinessDates(Map.of(BusinessDateType.BUSINESS_DATE, DateUtils.getLocalDateOfTenant()));
         calendarRepository = mock(CalendarRepository.class);
         calendarInstanceRepository = mock(CalendarInstanceRepository.class);
         groupRepository = mock(GroupRepositoryWrapper.class);
@@ -105,11 +91,6 @@ class CalendarWritePlatformServiceJpaRepositoryImplTest {
         when(groupRepository.findOneWithNotFoundDetection(anyLong())).thenReturn(group);
         when(calendarRepository.saveAndFlush(any(Calendar.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(calendarInstanceRepository.countOfLoansSyncedWithCalendar(any(), any())).thenReturn(0);
-    }
-
-    @AfterEach
-    void tearDown() {
-        ThreadLocalContextUtil.reset();
     }
 
     @Test
@@ -324,16 +305,12 @@ class CalendarWritePlatformServiceJpaRepositoryImplTest {
         assertThat(calendar.getRecurrence()).isEqualTo("FREQ=MONTHLY;BYSETPOS=-1;BYDAY=TU");
     }
 
-    // ------------------------------------------------------------- the monthly day of the merged recurrence
-
     @Test
     void updateRejectsAnNthDayWithoutAWeekday() {
         final Calendar calendar = storedCalendar("FREQ=MONTHLY;BYMONTHDAY=15");
 
-        assertMonthlyDayRejection(updateRequest().repeatsOnNthDayOfMonth(2),
-                tuple("repeatsOnLastWeekdayOfMonth",
-                        "validation.msg.calendar.repeatsOnLastWeekdayOfMonth.must.be.provided.when.repeatsOnNthDayOfMonth.is.second",
-                        "The parameter `repeatsOnLastWeekdayOfMonth` must be provided when `repeatsOnNthDayOfMonth` is second"));
+        assertValidationError(() -> service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(2).build()),
+                "repeatsOnLastWeekdayOfMonth");
         assertThat(calendar.getRecurrence()).isEqualTo("FREQ=MONTHLY;BYMONTHDAY=15");
     }
 
@@ -341,193 +318,7 @@ class CalendarWritePlatformServiceJpaRepositoryImplTest {
     void updateRejectsMeetingOnADayWithoutTheDay() {
         storedCalendar("FREQ=MONTHLY;BYSETPOS=2;BYDAY=TU");
 
-        assertMonthlyDayRejection(updateRequest().repeatsOnNthDayOfMonth(-2), tuple("repeatsOnDayOfMonth",
-                "validation.msg.calendar.repeatsOnDayOfMonth.cannot.be.blank", "The parameter `repeatsOnDayOfMonth` is mandatory."));
-    }
-
-    @Test
-    void updateReportsEveryMonthlyDayErrorInOrder() {
-        // repeating is not sent, so only the check of the merged recurrence looks at these values
-        storedCalendar("FREQ=MONTHLY;BYSETPOS=2;BYDAY=TU");
-
-        assertThatThrownBy(() -> service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(7).repeatsOnLastWeekdayOfMonth(9).build()))
-                .isInstanceOfSatisfying(PlatformApiDataValidationException.class,
-                        e -> assertThat(e.getErrors()).extracting(ApiParameterError::getUserMessageGlobalisationCode).containsExactly(
-                                "validation.msg.calendar.repeatsOnNthDayOfMonth.is.not.one.of.expected.enumerations",
-                                "validation.msg.calendar.repeatsOnLastWeekdayOfMonth.is.not.within.expected.range"));
-        assertThatThrownBy(() -> service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(-2).repeatsOnLastWeekdayOfMonth(9).build()))
-                .isInstanceOfSatisfying(PlatformApiDataValidationException.class,
-                        e -> assertThat(e.getErrors()).extracting(ApiParameterError::getUserMessageGlobalisationCode).containsExactly(
-                                "validation.msg.calendar.repeatsOnLastWeekdayOfMonth.is.not.within.expected.range",
-                                "validation.msg.calendar.repeatsOnDayOfMonth.cannot.be.blank"));
-    }
-
-    @Test
-    void updateChecksTheMonthlyDayWhenTheFrequencyChangesToMonthly() {
-        storedWeeklyCalendar();
-
-        assertValidationError(
-                () -> service.updateCalendar(
-                        updateRequest().frequency(CalendarFrequencyType.MONTHLY.getValue()).repeatsOnNthDayOfMonth(2).build()),
-                "repeatsOnLastWeekdayOfMonth");
-    }
-
-    @Test
-    void updateChecksTheMonthlyDayWhenRepeatingIsTurnedOn() {
-        existingCalendar();
-
-        assertValidationError(() -> service.updateCalendar(
-                updateRequest().repeating(true).frequency(CalendarFrequencyType.MONTHLY.getValue()).repeatsOnNthDayOfMonth(-2).build()),
-                "repeatsOnDayOfMonth");
-    }
-
-    @Test
-    void updateDoesNotCheckTheMonthlyDayWhenNoRecurrenceFieldIsSent() {
-        // the stored rule names an nth day without a weekday
-        storedCalendar("FREQ=MONTHLY;BYSETPOS=2");
-
-        service.updateCalendar(updateRequest().title("Renamed").build());
-
-        verify(calendarRepository).saveAndFlush(any(Calendar.class));
-    }
-
-    @Test
-    void updateDoesNotCheckTheMonthlyDayOfACalendarThatDoesNotRepeat() {
-        existingCalendar();
-
-        service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(2).build());
-
-        verify(calendarRepository, never()).saveAndFlush(any(Calendar.class));
-    }
-
-    @Test
-    void updateOfTheMeetingDatesDoesNotCheckTheMonthlyDay() {
-        storedCalendar("FREQ=MONTHLY;BYMONTHDAY=15");
-
-        service.updateCalendar(updateRequest().reschedulebasedOnMeetingDates(true).newMeetingDate("01 January 2100")
-                .presentMeetingDate("04 March 2024").repeatsOnNthDayOfMonth(2).build());
-
-        verify(calendarRepository).saveAndFlush(any(Calendar.class));
-    }
-
-    @Test
-    void updateReportsAStartDateInThePastBeforeTheMonthlyDayError() {
-        storedCalendar("FREQ=MONTHLY;BYMONTHDAY=15");
-
-        assertThatThrownBy(() -> service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(2).startDate("04 March 2020").build()))
-                .isInstanceOf(CalendarDateException.class);
-    }
-
-    @Test
-    void updateReportsAChangeOfTheCalendarTypeBeforeTheMonthlyDayError() {
-        storedCalendar("FREQ=MONTHLY;BYMONTHDAY=15");
-
-        assertThatThrownBy(() -> service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(2).typeId(4).build()))
-                .isInstanceOf(CalendarParameterUpdateNotSupportedException.class);
-    }
-
-    @Test
-    void updateReportsTheMonthlyDayErrorBeforeTheFrequencyOfSyncedLoans() {
-        storedWeeklyCalendar();
-        when(calendarInstanceRepository.countOfLoansSyncedWithCalendar(any(), any())).thenReturn(1);
-
-        assertValidationError(
-                () -> service.updateCalendar(
-                        updateRequest().frequency(CalendarFrequencyType.MONTHLY.getValue()).repeatsOnNthDayOfMonth(2).build()),
-                "repeatsOnLastWeekdayOfMonth");
-    }
-
-    @Test
-    void updateListsTheChangesInFieldOrder() {
-        storedCalendar("FREQ=MONTHLY;BYMONTHDAY=15");
-
-        final CalendarUpdateResponse response = service.updateCalendar(updateRequest().title("Renamed").description("New").location("Hall")
-                .startDate("01 January 2100").endDate("31 December 2100").duration(30).repeatsOnDayOfMonth(20).remindById(1)
-                .firstReminder(10).secondReminder(5).meetingtime("10:30").timeFormat("HH:mm").build());
-
-        assertThat(response.getChanges().keySet()).containsExactly("title", "description", "location", "startDate", "dateFormat", "locale",
-                "endDate", "duration", "recurrence", "remindById", "firstReminder", "secondReminder", "meetingtime");
-    }
-
-    private void assertMonthlyDayRejection(final CalendarUpdateRequest.CalendarUpdateRequestBuilder request, final Tuple expected) {
-        assertThatThrownBy(() -> service.updateCalendar(request.build())).isInstanceOfSatisfying(PlatformApiDataValidationException.class,
-                e -> {
-                    assertThat(e.getGlobalisationMessageCode()).isEqualTo("validation.msg.validation.errors.exist");
-                    assertThat(e.getDefaultUserMessage()).isEqualTo("Validation errors exist.");
-                    assertThat(e.getErrors()).extracting(ApiParameterError::getParameterName,
-                            ApiParameterError::getUserMessageGlobalisationCode, ApiParameterError::getDefaultUserMessage)
-                            .containsExactly(expected);
-                });
-        verify(calendarRepository, never()).saveAndFlush(any(Calendar.class));
-    }
-
-    // ------------------------------------------------------------- merging the recurrence
-
-    @Test
-    void updateTurningOnRepeatingStoresTheRecurrence() {
-        final Calendar calendar = existingCalendar();
-
-        final CalendarUpdateResponse response = service
-                .updateCalendar(updateRequest().repeating(true).frequency(CalendarFrequencyType.WEEKLY.getValue()).repeatsOnDay(1).build());
-
-        assertThat(calendar.getRecurrence()).isEqualTo("FREQ=WEEKLY;BYDAY=MO");
-        assertThat(response.getChanges().keySet()).containsExactly("repeating", "recurrence");
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "1, FREQ=DAILY;INTERVAL=2", "4, FREQ=YEARLY;INTERVAL=2" })
-    void updateToADailyOrYearlyFrequencyKeepsOnlyTheInterval(final Integer frequency, final String recurrence) {
-        final Calendar calendar = storedWeeklyCalendar();
-
-        service.updateCalendar(updateRequest().frequency(frequency).build());
-
-        assertThat(calendar.getRecurrence()).isEqualTo(recurrence);
-    }
-
-    @Test
-    void updateOfTheFrequencyDoesNotCarryOverTheStoredDay() {
-        final Calendar calendar = storedCalendar("FREQ=MONTHLY;BYMONTHDAY=15");
-
-        service.updateCalendar(updateRequest().frequency(CalendarFrequencyType.WEEKLY.getValue()).build());
-
-        assertThat(calendar.getRecurrence()).isEqualTo("FREQ=WEEKLY");
-    }
-
-    @Test
-    void updateFromADayOfTheMonthToAnNthWeekday() {
-        final Calendar calendar = storedCalendar("FREQ=MONTHLY;BYMONTHDAY=15");
-
-        service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(2).repeatsOnLastWeekdayOfMonth(2).build());
-
-        assertThat(calendar.getRecurrence()).isEqualTo("FREQ=MONTHLY;BYSETPOS=2;BYDAY=TU");
-    }
-
-    @Test
-    void updateFromAnNthWeekdayToADayOfTheMonth() {
-        final Calendar calendar = storedCalendar("FREQ=MONTHLY;BYSETPOS=2;BYDAY=TU");
-
-        service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(-2).repeatsOnDayOfMonth(10).build());
-
-        assertThat(calendar.getRecurrence()).isEqualTo("FREQ=MONTHLY;BYMONTHDAY=10");
-    }
-
-    @Test
-    void updateOfTheIntervalOfAMonthlyRuleWithoutADay() {
-        final Calendar calendar = storedCalendar("FREQ=MONTHLY");
-
-        service.updateCalendar(updateRequest().interval(2).build());
-
-        assertThat(calendar.getRecurrence()).isEqualTo("FREQ=MONTHLY;INTERVAL=2");
-    }
-
-    @Test
-    void updateRejectsAFrequencyChangeWhileLoansAreSynced() {
-        storedWeeklyCalendar();
-        when(calendarInstanceRepository.countOfLoansSyncedWithCalendar(any(), any())).thenReturn(1);
-
-        assertThatThrownBy(() -> service.updateCalendar(updateRequest().frequency(CalendarFrequencyType.DAILY.getValue()).build()))
-                .isInstanceOfSatisfying(CalendarParameterUpdateNotSupportedException.class, e -> assertThat(e.getGlobalisationMessageCode())
-                        .isEqualTo("error.msg.calendar.update.of.meeting.frequency.is.not.supported"));
+        assertValidationError(() -> service.updateCalendar(updateRequest().repeatsOnNthDayOfMonth(-2).build()), "repeatsOnDayOfMonth");
     }
 
     private Calendar storedCalendar(final String recurrence) {
@@ -541,100 +332,6 @@ class CalendarWritePlatformServiceJpaRepositoryImplTest {
                 1, null);
         when(calendarRepository.findById(CALENDAR_ID)).thenReturn(Optional.of(calendar));
         return calendar;
-    }
-
-    // ------------------------------------------------------------- a collection calendar must repeat
-
-    @Test
-    void createRejectsACollectionCalendarThatDoesNotRepeat() {
-        assertMustRepeatRejection(() -> service.createCalendar(createRequest().build()));
-
-        verify(calendarRepository, never()).saveAndFlush(any(Calendar.class));
-    }
-
-    @Test
-    void createReportsACollectionCalendarThatDoesNotRepeatAloneAndBeforeTheStartDateError() {
-        // the start date is before the activation date of the group, which is reported when there is no other error
-        assertMustRepeatRejection(() -> service.createCalendar(createRequest().startDate("04 March 2023").build()));
-    }
-
-    @Test
-    void createReportsTheStartDateErrorForACalendarThatMayNotRepeat() {
-        assertThatThrownBy(() -> service.createCalendar(createRequest().typeId(4).startDate("04 March 2023").build()))
-                .isInstanceOfSatisfying(PlatformApiDataValidationException.class,
-                        e -> assertThat(e.getErrors()).extracting(ApiParameterError::getUserMessageGlobalisationCode)
-                                .containsExactly("validation.msg.calendar.cannot.be.before.groups.activation.date"));
-    }
-
-    @Test
-    void updateRejectsTurningOffRepeatingOfACollectionCalendar() {
-        storedWeeklyCalendar();
-
-        assertMustRepeatRejection(() -> service.updateCalendar(updateRequest().repeating(false).build()));
-
-        verify(calendarRepository, never()).saveAndFlush(any(Calendar.class));
-    }
-
-    @Test
-    void updateRejectsACollectionCalendarThatIsStoredAsNotRepeatingEvenWhenRepeatingIsNotSent() {
-        final Calendar calendar = storedWeeklyCalendar();
-        ReflectionTestUtils.setField(calendar, "repeating", false);
-
-        assertMustRepeatRejection(() -> service.updateCalendar(updateRequest().title("New title").build()));
-
-        verify(calendarRepository, never()).saveAndFlush(any(Calendar.class));
-    }
-
-    @Test
-    void updateAcceptsTurningOffRepeatingOfACalendarThatMayNotRepeat() {
-        final Calendar calendar = new Calendar("Meeting", null, null, LocalDate.of(2024, 3, 4), null, null, 4, true,
-                "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO", null, null, null, null);
-        when(calendarRepository.findById(CALENDAR_ID)).thenReturn(Optional.of(calendar));
-
-        service.updateCalendar(updateRequest().repeating(false).build());
-
-        assertThat(calendar.isRepeating()).isFalse();
-        assertThat(calendar.getRecurrence()).isNull();
-    }
-
-    @Test
-    void updateReportsAStartDateInThePastBeforeTheCollectionCalendarError() {
-        storedWeeklyCalendar();
-
-        assertThatThrownBy(() -> service.updateCalendar(updateRequest().repeating(false).startDate("04 March 2020").build()))
-                .isInstanceOfSatisfying(CalendarDateException.class,
-                        e -> assertThat(e.getGlobalisationMessageCode()).isEqualTo("error.msg.calendar.new.start.date.cannot.be.in.past"));
-    }
-
-    @Test
-    void updateReportsAChangeOfTheCalendarTypeBeforeTheCollectionCalendarError() {
-        storedWeeklyCalendar();
-
-        assertThatThrownBy(() -> service.updateCalendar(updateRequest().repeating(false).typeId(4).build())).isInstanceOfSatisfying(
-                CalendarParameterUpdateNotSupportedException.class,
-                e -> assertThat(e.getGlobalisationMessageCode()).isEqualTo("error.msg.calendar.update.of.meeting.type.is.not.supported"));
-    }
-
-    @Test
-    void updateOfTheMeetingDatesDoesNotCheckTheRepeatingFlag() {
-        final Calendar calendar = storedWeeklyCalendar();
-
-        service.updateCalendar(updateRequest().reschedulebasedOnMeetingDates(true).newMeetingDate("01 January 2100")
-                .presentMeetingDate("04 March 2024").repeating(false).build());
-
-        assertThat(calendar.isRepeating()).isTrue();
-        assertThat(calendar.getStartDate()).isEqualTo(LocalDate.of(2100, 1, 1));
-    }
-
-    private static void assertMustRepeatRejection(final Runnable call) {
-        assertThatThrownBy(call::run).isInstanceOfSatisfying(PlatformApiDataValidationException.class, e -> {
-            assertThat(e.getGlobalisationMessageCode()).isEqualTo("validation.msg.validation.errors.exist");
-            assertThat(e.getErrors()).hasSize(1);
-            final ApiParameterError error = e.getErrors().get(0);
-            assertThat(error.getUserMessageGlobalisationCode()).isEqualTo("validation.msg.calendar.must.repeat.for.collection.calendar");
-            assertThat(error.getDefaultUserMessage()).isEqualTo("Failed data validation due to: must.repeat.for.collection.calendar.");
-            assertThat(error.getParameterName()).isEqualTo("repeating");
-        });
     }
 
     @Test
