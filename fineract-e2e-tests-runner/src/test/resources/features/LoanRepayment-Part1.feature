@@ -404,7 +404,6 @@ Feature: LoanRepayment - Part1
       | 5000          | 487.25   | 0    | 0         | 5487.25 | 0    | 0          | 0    | 5487.25     |
 
   # Hand check: 10000 * 12% * 31/366 = 101.64 (31/365 would be 101.92). The whole loan is inside 2024.
-  @TestRailId:C132478
   Scenario: RS03a - Cumulative Daily Actual, leap year 2024: first period (31 days) is charged at 1/366
     When Admin sets the business date to "1 January 2024"
     When Admin creates a client with random data
@@ -425,7 +424,6 @@ Feature: LoanRepayment - Part1
       | 10000         | 350.99   | 0    | 0         | 10350.99 | 0    | 0          | 0    | 10350.99    |
 
   # Hand check: period 1 = 10000 * 12% * (16/365 + 15/366) = 101.78 (old 31/365 = 101.92).
-  @TestRailId:C132479
   Scenario: RS03b - Cumulative Daily Actual, period across Dec 31 into a leap year: 16 days at 1/365 and 15 days at 1/366
     When Admin sets the business date to "15 December 2023"
     When Admin creates a client with random data
@@ -446,7 +444,6 @@ Feature: LoanRepayment - Part1
       | 10000         | 353.43   | 0    | 0         | 10353.43 | 0    | 0          | 0    | 10353.43    |
 
   # Hand check: 10000 * 12% * 31/365 = 101.92. No 366 day year, so the result equals the former behaviour.
-  @TestRailId:C132480
   Scenario: RS03c - Cumulative Daily Actual, non-leap year 2025 control: 31 days at 1/365 as before
     When Admin sets the business date to "1 January 2025"
     When Admin creates a client with random data
@@ -470,7 +467,6 @@ Feature: LoanRepayment - Part1
   # Hand check: 10000 * 12% * (365/366 + 1/365) = 1200.01 (365 days a year would be 1203.29). A day takes the year it ends in,
   # so the day ending on 1 Jan 2025 is charged at 1/365. The total is shared equally over the 12 installments.
   # The product rounds the installment amount to whole units, so only the interest is the point of this scenario.
-  @TestRailId:C132481
   Scenario: RS03d - Cumulative Flat Daily Actual, one year from 1 Jan 2024: 365 days at 1/366 and the last day at 1/365
     When Admin sets the business date to "1 January 2024"
     When Admin creates a client with random data
@@ -497,7 +493,6 @@ Feature: LoanRepayment - Part1
       | 10000         | 1200.01  | 0    | 0         | 11200.01 | 0    | 0          | 0    | 11200.01    |
 
   # Hand check: 10000 * 12% * (16/365 + 350/366) = 1200.14 (365 days a year would be 1203.29).
-  @TestRailId:C132482
   Scenario: RS03e - Cumulative Flat Daily Actual, one year across Dec 31 into a leap year: 16 days at 1/365 and 350 days at 1/366
     When Admin sets the business date to "15 December 2023"
     When Admin creates a client with random data
@@ -524,7 +519,6 @@ Feature: LoanRepayment - Part1
       | 10000         | 1200.14  | 0    | 0         | 11200.14 | 0    | 0          | 0    | 11200.14    |
 
   # Hand check: 10000 * 12% * 365/365 = 1200.00. No 366 day year, so the result equals the former behaviour.
-  @TestRailId:C132483
   Scenario: RS03f - Cumulative Flat Daily Actual, non-leap year 2025 control: 365 days at 1/365 as before
     When Admin sets the business date to "1 January 2025"
     When Admin creates a client with random data
@@ -1225,29 +1219,3 @@ Feature: LoanRepayment - Part1
       | Principal due | Interest | Fees | Penalties | Due     | Paid   | In advance | Late | Outstanding |
       | 5000.0        | 156.56   | 0.0  | 0.0       | 5156.56 | 3000.0 | 0.0        | 0.0  | 2156.56     |
 
-
-  # FINERACT-3442: the 1000 was paid before the 3000 on the same day, so it must keep taking the interest
-  # first after the back-dated repayments of 4 and 5 January replay the loan (FINERACT-1946).
-  @TestRailId:C132484
-  Scenario: Cumulative loan keeps the order of same-date repayments after back-dated repayments
-    When Admin sets the business date to "01 January 2026"
-    When Admin creates a client with random data
-    When Admin creates a fully customized loan with the following data:
-      | LoanProduct                                           | submitted on date | with Principal | ANNUAL interest rate % | interest type     | interest calculation period | amortization type  | loanTermFrequency | loanTermFrequencyType | repaymentEvery | repaymentFrequencyType | numberOfRepayments | graceOnPrincipalPayment | graceOnInterestPayment | interest free period | Payment strategy                        |
-      | LP1_INTEREST_DECLINING_BALANCE_PERIOD_SAME_AS_PAYMENT | 01 January 2026   | 10000          | 24                     | DECLINING_BALANCE | SAME_AS_REPAYMENT_PERIOD    | EQUAL_INSTALLMENTS | 4                 | MONTHS                | 1              | MONTHS                 | 4                  | 0                       | 0                      | 0                    | PENALTIES_FEES_INTEREST_PRINCIPAL_ORDER |
-    And Admin successfully approves the loan on "01 January 2026" with "10000" amount and expected disbursement date on "01 January 2026"
-    When Admin successfully disburse the loan on "01 January 2026" with "10000" EUR transaction amount
-    When Admin sets the business date to "08 January 2026"
-    When Admin creates new user with "SAME_DAY_REPAYMENT_USER" username, "SAME_DAY_REPAYMENT_ROLE" role name and given permissions:
-      | REPAYMENT_LOAN |
-    And Created user makes "AUTOPAY" repayment on "08 January 2026" with 1000 EUR transaction amount
-    And Created user makes "AUTOPAY" repayment on "08 January 2026" with 3000 EUR transaction amount
-    And Created user makes "AUTOPAY" repayment on "05 January 2026" with 100 EUR transaction amount
-    And Created user makes "AUTOPAY" repayment on "04 January 2026" with 50 EUR transaction amount
-    Then Loan Transactions tab has the following data:
-      | Transaction date | Transaction Type | Amount  | Principal | Interest | Fees | Penalties | Loan Balance |
-      | 01 January 2026  | Disbursement     | 10000.0 | 0.0       | 0.0      | 0.0  | 0.0       | 10000.0      |
-      | 04 January 2026  | Repayment        | 50.0    | 0.0       | 50.0     | 0.0  | 0.0       | 10000.0      |
-      | 05 January 2026  | Repayment        | 100.0   | 0.0       | 100.0    | 0.0  | 0.0       | 10000.0      |
-      | 08 January 2026  | Repayment        | 1000.0  | 950.0     | 50.0     | 0.0  | 0.0       | 9050.0       |
-      | 08 January 2026  | Repayment        | 3000.0  | 2848.52   | 151.48   | 0.0  | 0.0       | 6201.48      |

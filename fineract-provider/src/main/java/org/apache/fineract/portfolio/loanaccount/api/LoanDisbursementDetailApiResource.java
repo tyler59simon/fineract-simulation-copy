@@ -37,11 +37,10 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
-import org.apache.fineract.infrastructure.core.annotation.PartialResponseParameters;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.loanaccount.data.DisbursementData;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementDataReadService;
+import org.apache.fineract.portfolio.loanaccount.service.LoanReadPlatformService;
 import org.springframework.stereotype.Component;
 
 @Path("/v1/loans/{loanId}/disbursements")
@@ -54,7 +53,7 @@ public class LoanDisbursementDetailApiResource {
 
     private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
     private final PlatformSecurityContext context;
-    private final LoanDisbursementDataReadService loanDisbursementDataReadService;
+    private final LoanReadPlatformService loanReadPlatformService;
 
     @PUT
     @Path("{disbursementId}")
@@ -88,13 +87,12 @@ public class LoanDisbursementDetailApiResource {
     @Path("{disbursementId}")
     @Produces({ MediaType.APPLICATION_JSON })
     @ApiResponse(responseCode = "default", description = "default response", content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(type = "string")))
-    @PartialResponseParameters({ "id", "expectedDisbursementDate", "actualDisbursementDate", "principal", "approvedPrincipal" })
     public DisbursementData retriveDetail(@PathParam("loanId") final Long loanId, @PathParam("disbursementId") final Long disbursementId,
             @Context final UriInfo uriInfo) {
 
         this.context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
 
-        return this.loanDisbursementDataReadService.retrieveLoanDisbursementDetail(loanId, disbursementId);
+        return this.loanReadPlatformService.retrieveLoanDisbursementDetail(loanId, disbursementId);
     }
 
 }

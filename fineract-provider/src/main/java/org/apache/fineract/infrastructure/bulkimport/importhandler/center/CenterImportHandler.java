@@ -293,8 +293,7 @@ public class CenterImportHandler implements ImportHandler {
         final CalendarCreateCommand command = new CalendarCreateCommand();
         command.setPayload(
                 ImportHandlerUtils.toCalendarCreateRequest(calendarData, CalendarEntityType.CENTERS, result.getGroupId(), dateFormat));
-        final CalendarCreateResponse response = dispatcher.<CalendarCreateRequest, CalendarCreateResponse>dispatch(command).get();
-        LOG.debug("Imported calendar {}", response.getResourceId());
+        dispatcher.<CalendarCreateRequest, CalendarCreateResponse>dispatch(command).get();
         return 2;
     }
 

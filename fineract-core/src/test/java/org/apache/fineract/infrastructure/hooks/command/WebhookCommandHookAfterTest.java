@@ -38,6 +38,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.fineract.command.core.Command;
 import org.apache.fineract.command.core.CommandContext;
+import org.apache.fineract.command.core.HookableCommand;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
@@ -85,10 +86,10 @@ class WebhookCommandHookAfterTest {
     }
 
     @Test
-    void shouldPublishHookEventForCommand() {
+    void shouldPublishHookEventForHookableCommand() {
         final TestResponse response = new TestResponse(7L);
 
-        underTest.onAfter(afterContext(documentCommand(), response));
+        underTest.onAfter(afterContext(hookableCommand(), response));
 
         final HookEvent event = publishedEvent();
         final HookEventSource source = (HookEventSource) event.getSource();
@@ -113,7 +114,7 @@ class WebhookCommandHookAfterTest {
 
     @Test
     void shouldExposeOfficeAndClientAtTopLevelOfPayload() {
-        underTest.onAfter(afterContext(documentCommand(), new TestClientResponse(7L, 2L, 3L)));
+        underTest.onAfter(afterContext(hookableCommand(), new TestClientResponse(7L, 2L, 3L)));
 
         final JsonNode payload = mapper.readTree(publishedEvent().getPayload());
         assertEquals(2L, payload.get("officeId").asLong());
@@ -124,22 +125,20 @@ class WebhookCommandHookAfterTest {
     }
 
     @Test
-    void shouldPublishHookEventForEveryCommand() {
-        final Command<Object> command = new TestStaffCommand();
-        command.setPayload(new TestRequest("staff", null));
+    void shouldIgnoreCommandThatIsNotHookable() {
+        final Command<Object> command = new TestPlainCommand();
+        command.setPayload(new TestRequest("contract.pdf", null));
 
         underTest.onAfter(afterContext(command, new TestResponse(7L)));
 
-        final HookEventSource source = (HookEventSource) publishedEvent().getSource();
-        assertEquals("STAFF", source.getEntityName());
-        assertEquals("CREATE", source.getActionName());
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
     void shouldDeferPublicationUntilEnclosingTransactionCommits() {
         TransactionSynchronizationManager.initSynchronization();
 
-        underTest.onAfter(afterContext(documentCommand(), new TestResponse(7L)));
+        underTest.onAfter(afterContext(hookableCommand(), new TestResponse(7L)));
 
         verifyNoInteractions(eventPublisher);
 
@@ -152,7 +151,7 @@ class WebhookCommandHookAfterTest {
     void shouldNotFailCommandWhenPublishingFails() {
         doThrow(new IllegalStateException("listener failed")).when(eventPublisher).publishEvent(any(HookEvent.class));
 
-        assertDoesNotThrow(() -> underTest.onAfter(afterContext(documentCommand(), new TestResponse(7L))));
+        assertDoesNotThrow(() -> underTest.onAfter(afterContext(hookableCommand(), new TestResponse(7L))));
     }
 
     private HookEvent publishedEvent() {
@@ -161,18 +160,18 @@ class WebhookCommandHookAfterTest {
         return captor.getValue();
     }
 
-    private static Command<Object> documentCommand() {
-        final TestDocumentCommand command = new TestDocumentCommand();
+    private static Command<Object> hookableCommand() {
+        final TestHookableCommand command = new TestHookableCommand();
         command.setPayload(new TestRequest("contract.pdf", new ByteArrayInputStream(new byte[] { 1, 2, 3 })));
         return command;
     }
 
-    /** A command that declares nothing but its names, like every command migrated to the new command processing. */
-    private static final class TestStaffCommand extends Command<Object> {
+    /** A command that notifies no webhooks, to check that it is left alone. */
+    private static final class TestPlainCommand extends Command<Object> {
 
         @Override
         public String entityName() {
-            return "STAFF";
+            return "DOCUMENT";
         }
 
         @Override
@@ -181,7 +180,7 @@ class WebhookCommandHookAfterTest {
         }
     }
 
-    private static final class TestDocumentCommand extends Command<Object> {
+    private static final class TestHookableCommand extends Command<Object> implements HookableCommand {
 
         @Override
         public String entityName() {
