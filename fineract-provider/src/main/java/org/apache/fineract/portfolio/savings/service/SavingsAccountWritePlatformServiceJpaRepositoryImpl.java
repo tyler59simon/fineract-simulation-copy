@@ -97,7 +97,6 @@ import org.apache.fineract.portfolio.charge.domain.ChargeCalculationType;
 import org.apache.fineract.portfolio.charge.domain.ChargeRepositoryWrapper;
 import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.client.domain.Client;
-import org.apache.fineract.portfolio.client.domain.ClientTransactionRepository;
 import org.apache.fineract.portfolio.client.exception.ClientNotActiveException;
 import org.apache.fineract.portfolio.group.domain.Group;
 import org.apache.fineract.portfolio.group.exception.GroupNotActiveException;
@@ -162,7 +161,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
     private final SavingsAccountDomainService savingsAccountDomainService;
     private final NoteRepository noteRepository;
     private final AccountTransfersReadPlatformService accountTransfersReadPlatformService;
-    private final ClientTransactionRepository clientTransactionRepository;
     private final AccountAssociationsReadPlatformService accountAssociationsReadPlatformService;
     private final ChargeRepositoryWrapper chargeRepository;
     private final SavingsAccountChargeRepositoryWrapper savingsAccountChargeRepository;
@@ -271,95 +269,20 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                     .findBySavingsAccountAndReversedFalseOrderByCreatedDateAsc(account);
         }
 
-        account.validateAccountBalanceConstraints(SavingsAccountTransactionType.PAY_CHARGE.name(), depositAccountOnHoldTransactions, false,
-                this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+        account.validateAccountBalanceConstraints(SavingsAccountTransactionType.PAY_CHARGE.name(), depositAccountOnHoldTransactions, false);
     }
 
     @Transactional
     @Override
     public CommandProcessingResult gsimDeposit(final Long gsimId, final JsonCommand command) {
-        final JsonArray savingsArray = extractSavingsArray(command);
-        validateGsimDeposit(savingsArray);
+        JsonArray savingsArray = command.arrayOfParameterNamed("savingsArray");
 
         CommandProcessingResult result = null;
         for (JsonElement element : savingsArray) {
-            result = deposit(element.getAsJsonObject().get(SavingsApiConstants.childAccountIdParamName).getAsLong(),
+            result = deposit(element.getAsJsonObject().get("childAccountId").getAsLong(),
                     JsonCommand.fromExistingCommand(command, element));
         }
         return result;
-    }
-
-    /**
-     * {@link JsonCommand#arrayOfParameterNamed} calls getAsJsonArray() on whatever member it finds, so an explicit null
-     * or a value that is not an array would throw an IllegalStateException before validateGsimDeposit could report it.
-     * The member is therefore read from the parsed body and type-checked first.
-     */
-    JsonArray extractSavingsArray(final JsonCommand command) {
-        final JsonElement parsedCommand = command.parsedJson();
-        if (parsedCommand == null || !parsedCommand.isJsonObject()) {
-            return null;
-        }
-        final JsonElement savingsArray = parsedCommand.getAsJsonObject().get(SavingsApiConstants.savingsArrayParamName);
-        if (savingsArray == null || savingsArray.isJsonNull()) {
-            return null;
-        }
-        if (!savingsArray.isJsonArray()) {
-            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-            new DataValidatorBuilder(dataValidationErrors).resource(SAVINGS_ACCOUNT_RESOURCE_NAME).reset()
-                    .parameter(SavingsApiConstants.savingsArrayParamName).failWithCode("must.be.an.array");
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-        return savingsArray.getAsJsonArray();
-    }
-
-    /**
-     * The GSIM deposit body is read straight out of the JSON instead of going through a validator, so every malformed
-     * shape used to leave the platform with an HTTP 500: a missing savingsArray arrived as null and failed the loop, an
-     * entry without a numeric childAccountId failed on getAsLong(), and an empty array left the handler returning a
-     * null result. Each of those is a client error, so they are reported as validation errors instead.
-     */
-    void validateGsimDeposit(final JsonArray savingsArray) {
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
-                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME);
-
-        if (savingsArray == null || savingsArray.isEmpty()) {
-            baseDataValidator.reset().parameter(SavingsApiConstants.savingsArrayParamName).failWithCode("cannot.be.blank");
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-
-        for (int i = 0; i < savingsArray.size(); i++) {
-            final JsonElement element = savingsArray.get(i);
-            if (element == null || !element.isJsonObject()) {
-                baseDataValidator.reset().parameter(SavingsApiConstants.savingsArrayParamName).failWithCode("must.contain.objects", i);
-                continue;
-            }
-            final JsonElement childAccountId = element.getAsJsonObject().get(SavingsApiConstants.childAccountIdParamName);
-            if (childAccountId == null || childAccountId.isJsonNull()) {
-                baseDataValidator.reset().parameter(SavingsApiConstants.childAccountIdParamName).failWithCode("cannot.be.blank", i);
-            } else if (!isReadableAsLong(childAccountId)) {
-                baseDataValidator.reset().parameter(SavingsApiConstants.childAccountIdParamName).failWithCode("must.be.a.number", i);
-            }
-        }
-
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-    }
-
-    // Whatever getAsLong() already accepts is left alone, numeric strings included, so only the shapes that used to
-    // throw become validation errors.
-    private static boolean isReadableAsLong(final JsonElement element) {
-        if (!element.isJsonPrimitive()) {
-            return false;
-        }
-        try {
-            element.getAsLong();
-            return true;
-        } catch (final NumberFormatException e) {
-            return false;
-        }
     }
 
     @Transactional
@@ -840,8 +763,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         }
 
         if (!allowAccountTransferModification
-                && (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)
-                        || clientTransactionRepository.existsByFundingSavingsTransactionId(transactionId))) {
+                && this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transfer.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed as it involves in account transfer",
                     transactionId);
@@ -861,16 +783,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         if (isBulk) {
             String transactionRefNo = savingsAccountTransaction.getRefNo();
             savingsAccountTransactions = this.savingsAccountTransactionRepository.findByRefNo(transactionRefNo);
-            if (!allowAccountTransferModification) {
-                for (SavingsAccountTransaction transaction : savingsAccountTransactions) {
-                    if (clientTransactionRepository.existsByFundingSavingsTransactionId(transaction.getId())) {
-                        throw new PlatformServiceUnavailableException(
-                                "error.msg.saving.account.transfer.transaction.update.not.allowed", "Savings account transaction:"
-                                        + transaction.getId() + " update not allowed as it involves in account transfer",
-                                transaction.getId());
-                    }
-                }
-            }
             reversal = this.savingsAccountDomainService.handleReversal(account, savingsAccountTransactions, backdatedTxnsAllowedTill);
         } else {
             reversal = this.savingsAccountDomainService.handleReversal(account, Collections.singletonList(savingsAccountTransaction),
@@ -910,8 +822,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                 account);
 
         if (!allowAccountTransferModification
-                && (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)
-                        || clientTransactionRepository.existsByFundingSavingsTransactionId(transactionId))) {
+                && this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transfer.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed as it involves in account transfer",
                     transactionId);
@@ -952,9 +863,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
             depositAccountOnHoldTransactions = this.depositAccountOnHoldTransactionRepository
                     .findBySavingsAccountAndReversedFalseOrderByCreatedDateAsc(account);
         }
-        account.validateAccountBalanceConstraints(SavingsApiConstants.undoTransactionAction, depositAccountOnHoldTransactions, false,
-                this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+        account.validateAccountBalanceConstraints(SavingsApiConstants.undoTransactionAction, depositAccountOnHoldTransactions, false);
         account.activateAccountBasedOnBalance();
         this.savingAccountRepositoryWrapper.saveAndFlush(account);
         postJournalEntries(account, existingTransactionIds, existingReversedTransactionIds, false);
@@ -986,8 +895,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
             throw new TransactionUpdateNotAllowedException(savingsId, transactionId);
         }
 
-        if (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)
-                || clientTransactionRepository.existsByFundingSavingsTransactionId(transactionId)) {
+        if (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.SAVINGS)) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transfer.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed as it involves in account transfer",
                     transactionId);
@@ -1005,16 +913,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         if (!account.allowModify()) {
             throw new PlatformServiceUnavailableException("error.msg.saving.account.transaction.update.not.allowed",
                     "Savings account transaction:" + transactionId + " update not allowed for this savings type", transactionId);
-        }
-
-        // Adjusting a transaction replaces it with a new one of the same type, so the account's blocked sub-status has
-        // to be honoured here the same way handleWithdrawal and handleDeposit honour it: the status checks above read
-        // the status, and the block is a sub-status, so a blocked account is still active. See FINERACT-3388.
-        account.validateForAccountBlock();
-        if (savingsAccountTransaction.isDeposit()) {
-            account.validateForCreditBlock();
-        } else {
-            account.validateForDebitBlock();
         }
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
@@ -1047,8 +945,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         if (savingsAccountTransaction.isDeposit()) {
             transaction = account.deposit(transactionDTO, false, relaxingDaysConfigForPivotDate, refNo.toString());
         } else {
-            transaction = account.withdraw(transactionDTO, true, false, relaxingDaysConfigForPivotDate, refNo.toString(),
-                    savingsAccountTransaction.isForceTransaction());
+            transaction = account.withdraw(transactionDTO, true, false, relaxingDaysConfigForPivotDate, refNo.toString());
         }
         transaction.updateExternalId(externalId);
         final Long newtransactionId = saveTransactionToGenerateTransactionId(transaction);
@@ -1068,9 +965,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                     .findBySavingsAccountAndReversedFalseOrderByCreatedDateAsc(account);
         }
 
-        account.validateAccountBalanceConstraints(SavingsApiConstants.adjustTransactionAction, depositAccountOnHoldTransactions, false,
-                this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+        account.validateAccountBalanceConstraints(SavingsApiConstants.adjustTransactionAction, depositAccountOnHoldTransactions, false);
         account.activateAccountBasedOnBalance();
 
         this.savingAccountRepositoryWrapper.saveAndFlush(account);
@@ -1556,8 +1451,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         }
 
         account.validateAccountBalanceConstraints(SavingsApiConstants.waiveChargeTransactionAction, depositAccountOnHoldTransactions,
-                backdatedTxnsAllowedTill, this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+                backdatedTxnsAllowedTill);
 
         if (backdatedTxnsAllowedTill) {
             this.savingsAccountTransactionRepository.saveAll(account.getSavingsAccountTransactionsWithPivotConfig());
@@ -1611,13 +1505,6 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
                 .findOneWithNotFoundDetection(savingsAccountChargeId, savingsAccountId);
         this.context.validateAccessRights(savingsAccountCharge.savingsAccount().office().getHierarchy());
-
-        // Paying a charge posts a PAY_CHARGE transaction, which is a debit, so the account's blocked sub-status has to
-        // be honoured here the same way handleWithdrawal honours it. Only the caller-driven command is guarded: the
-        // batch that pays due charges goes through payCharge(SavingsAccountCharge, ..) directly. See FINERACT-3350.
-        final SavingsAccount accountToDebit = savingsAccountCharge.savingsAccount();
-        accountToDebit.validateForAccountBlock();
-        accountToDebit.validateForDebitBlock();
 
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
@@ -1806,9 +1693,7 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
         }
 
         account.validateAccountBalanceConstraints("." + SavingsAccountTransactionType.PAY_CHARGE.getCode(),
-                depositAccountOnHoldTransactions, backdatedTxnsAllowedTill,
-                this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+                depositAccountOnHoldTransactions, backdatedTxnsAllowedTill);
 
         saveTransactionToGenerateTransactionId(chargeTransaction);
 

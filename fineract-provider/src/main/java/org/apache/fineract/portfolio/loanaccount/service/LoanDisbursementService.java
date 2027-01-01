@@ -158,9 +158,6 @@ public class LoanDisbursementService {
                     disbursementDetails.updateActualDisbursementDate(actualDisbursementDate);
                     disburseAmount = disburseAmount.plus(disbursementDetails.getPrincipal());
                 }
-                final BigDecimal totalDisbursed = loan.getDisbursementDetails().stream().map(LoanDisbursementDetails::getPrincipal)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                loanDisbursementValidator.compareDisbursedToApprovedOrProposedPrincipal(loan, totalDisbursed);
             }
         } else {
             if (loan.getLoanProduct().isMultiDisburseLoan()) {
@@ -263,10 +260,6 @@ public class LoanDisbursementService {
                     .equals(ChargeTimeType.TRANCHE_DISBURSEMENT.getValue()) && disbursedOn.equals(actualDisbursementDate)
                     && !charge.isWaived() && !charge.isFullyPaid();
 
-            // Effective with this disbursement/tranche (actual date already set on the detail). Paid by DOWN_PAYMENT
-            // txn, not repayment-at-disbursement. createForEffectiveCharge no-ops when the fee is not amortized.
-            boolean isDownPaymentCharge = charge.isDueAtDownPayment() && !charge.isWaived() && disbursedOn.equals(actualDisbursementDate);
-
             if (charge.isSpecifiedDueDate()) {
                 // Charges already on the loan (e.g. from application, or surviving undo+redisburse): create when due ≤
                 // business date. Kept out of the if/else chain below so specified-due-date charges still reach the
@@ -288,19 +281,14 @@ public class LoanDisbursementService {
                     chargesPayment.getLoanChargesPaid().add(loanChargePaidBy);
                     disbursentMoney = disbursentMoney.plus(charge.amount());
                 }
-            } else {
-                if (isDownPaymentCharge) {
-                    loanDeferredChargeWritePlatformService.createForEffectiveCharge(loan, charge, disbursedOn);
-                }
-                if (disbursedOn.equals(loan.getActualDisbursementDate()) && (configurationDomainService.isAllowCashAndNonCashAccrual()
-                        ? loan.isNoneOrCashOrUpfrontAccrualAccountingEnabledOnLoanProduct()
-                        : loan.isUpfrontAccrualAccountingEnabledOnLoanProduct())) {
-                    final LoanTransaction applyLoanChargeTransaction = loanChargeService.handleChargeAppliedTransaction(loan, charge,
-                            disbursedOn);
-                    if (applyLoanChargeTransaction != null) {
-                        loanTransactionRepository.saveAndFlush(applyLoanChargeTransaction);
-                        loanJournalEntryPoster.postJournalEntriesForLoanTransaction(applyLoanChargeTransaction, false, false);
-                    }
+            } else if (disbursedOn.equals(loan.getActualDisbursementDate()) && (configurationDomainService.isAllowCashAndNonCashAccrual()
+                    ? loan.isNoneOrCashOrUpfrontAccrualAccountingEnabledOnLoanProduct()
+                    : loan.isUpfrontAccrualAccountingEnabledOnLoanProduct())) {
+                final LoanTransaction applyLoanChargeTransaction = loanChargeService.handleChargeAppliedTransaction(loan, charge,
+                        disbursedOn);
+                if (applyLoanChargeTransaction != null) {
+                    loanTransactionRepository.saveAndFlush(applyLoanChargeTransaction);
+                    loanJournalEntryPoster.postJournalEntriesForLoanTransaction(applyLoanChargeTransaction, false, false);
                 }
             }
         }

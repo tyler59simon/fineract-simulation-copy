@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.portfolio.loanaccount.service;
 
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +25,6 @@ import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanRepositoryWrapper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
-import org.apache.fineract.portfolio.loanaccount.domain.ProgressiveLoanModel;
 import org.apache.fineract.portfolio.loanaccount.repository.ProgressiveLoanModelRepository;
 import org.apache.fineract.portfolio.loanproduct.calc.data.ProgressiveLoanInterestScheduleModel;
 import org.jspecify.annotations.NonNull;
@@ -86,18 +84,11 @@ public class ProgressiveLoanModelProcessingService implements ProgressiveLoanMod
         recalculate(loan);
     }
 
-    /**
-     * Rebuilds an outdated model up to the date it was saved for, and keeps that date. The rebuild does not change the
-     * installments of the loan. A later date would hide from the next interest recalculation that the installments are
-     * behind the model, and they would not be updated. A loan without a saved model has no such date, so its model is
-     * built up to the current business date.
-     */
     private void recalculate(Loan loan) {
-        LocalDate tillDate = modelRepositoryWrapper.findOneByLoanId(loan.getId()).map(ProgressiveLoanModel::getBusinessDate)
-                .orElseGet(ThreadLocalContextUtil::getBusinessDate);
-        ProgressiveLoanInterestScheduleModel recalculatedModel = modelProcessingService.getRecalculatedModel(loan.getId(), tillDate);
+        ProgressiveLoanInterestScheduleModel recalculatedModel = modelProcessingService.getRecalculatedModel(loan.getId(),
+                ThreadLocalContextUtil.getBusinessDate());
         if (recalculatedModel != null) {
-            modelRepositoryWrapper.writeInterestScheduleModel(loan, recalculatedModel, tillDate);
+            modelRepositoryWrapper.writeInterestScheduleModel(loan, recalculatedModel);
         }
     }
 }
