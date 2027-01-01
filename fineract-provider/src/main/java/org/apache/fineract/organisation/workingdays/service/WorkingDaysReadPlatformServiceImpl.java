@@ -52,7 +52,7 @@ public class WorkingDaysReadPlatformServiceImpl implements WorkingDaysReadPlatfo
             this.schema = sqlBuilder.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.schema;
         }
 

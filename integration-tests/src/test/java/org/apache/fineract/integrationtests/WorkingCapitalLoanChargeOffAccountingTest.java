@@ -45,14 +45,12 @@ import org.apache.fineract.infrastructure.event.external.data.ExternalEventRespo
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignBusinessDateHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignExternalEventHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignWorkingCapitalLoanHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.WorkingCapitalLoanRequestBuilders;
+import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
-import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.integrationtests.common.workingcapitalloanproduct.WorkingCapitalLoanProductHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloanproduct.WorkingCapitalLoanProductTestBuilder;
@@ -67,7 +65,6 @@ import org.junit.jupiter.api.Test;
  */
 public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationTest {
 
-    private static final FeignClientHelper CLIENT_HELPER = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private static final DateTimeFormatter API_DATE = DateTimeFormatter.ofPattern("dd MMMM yyyy");
     private static final String DISCOUNT_FEE_CODE = "loanTransactionType.discountFee";
     private static final String DISCOUNT_FEE_AMORTIZATION_CODE = "loanTransactionType.discountFeeAmortization";
@@ -111,7 +108,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
 
     @BeforeAll
     public static void setupAccounts() {
-        createdClientId = CLIENT_HELPER.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        createdClientId = ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final FeignAccountHelper accountHelper = new FeignAccountHelper(FineractFeignClientHelper.getFineractFeignClient());
         fundSourceAccount = accountHelper.createLiabilityAccount("wcCoFundSource");
         loanPortfolioAccount = accountHelper.createAssetAccount("wcCoLoanPortfolio");
@@ -146,7 +143,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
         final GetWorkingCapitalLoansLoanIdResponse loanData = loanHelper.getLoanDetails(loanIdHolder[0]);
         assertNotNull(loanData.getStatus());
         assertEquals("loanStatusType.active", loanData.getStatus().getCode());
-        assertEquals(Boolean.valueOf(true), loanData.getChargedOff());
+        assertEquals(Boolean.TRUE, loanData.getChargedOff());
 
         // Only principal was outstanding (no fees/penalties): Dr Charge-off expense 5000, Cr Loan portfolio 5000.
         final List<JournalEntryTransactionItem> entries = getJournalEntriesForWCTransaction(chargeOffTxnIdHolder[0]);
@@ -173,7 +170,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
         final GetWorkingCapitalLoansLoanIdResponse loanData = loanHelper.getLoanDetails(loanIdHolder[0]);
         assertNotNull(loanData.getStatus());
         assertEquals("loanStatusType.active", loanData.getStatus().getCode());
-        assertNotEquals(Boolean.valueOf(true), loanData.getChargedOff());
+        assertNotEquals(Boolean.TRUE, loanData.getChargedOff());
 
         // The original 2 entries are reversed: querying the charge-off transaction now returns the originals plus their
         // reversals (Dr Loan portfolio 5000, Cr Charge-off expense 5000).
@@ -198,11 +195,11 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
             loanHelper.executeTransaction(loanIdHolder[0], "charge-off",
                     WorkingCapitalLoanRequestBuilders.chargeOff(DAY_2.format(API_DATE), null));
         });
-        assertEquals(Boolean.valueOf(true), loanHelper.getLoanDetails(loanIdHolder[0]).getChargedOff());
+        assertEquals(Boolean.TRUE, loanHelper.getLoanDetails(loanIdHolder[0]).getChargedOff());
 
         businessDateHelper.runAt(DAY_3.toString(), () -> loanHelper.executeTransaction(loanIdHolder[0], "UNDO-CHARGE-OFF",
                 WorkingCapitalLoanRequestBuilders.undoChargeOff(null)));
-        assertNotEquals(Boolean.valueOf(true), loanHelper.getLoanDetails(loanIdHolder[0]).getChargedOff());
+        assertNotEquals(Boolean.TRUE, loanHelper.getLoanDetails(loanIdHolder[0]).getChargedOff());
     }
 
     @Test
@@ -226,7 +223,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
         final Long[] loanIdHolder = new Long[1];
         businessDateHelper.runAt(DAY_1.toString(), () -> {
             final String uniqueName = "WCL CoNoAcct " + UUID.randomUUID().toString().substring(0, 8);
-            final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+            final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
             final Long productId = productHelper
                     .createWorkingCapitalLoanProduct(
                             new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -330,7 +327,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
 
         // The loan is still charged off - only the repayment was undone, not the charge-off itself.
         final GetWorkingCapitalLoansLoanIdResponse loanData = loanHelper.getLoanDetails(loanIdHolder[0]);
-        assertEquals(Boolean.valueOf(true), loanData.getChargedOff());
+        assertEquals(Boolean.TRUE, loanData.getChargedOff());
 
         final List<JournalEntryTransactionItem> entries = getJournalEntriesForWCTransaction(repaymentTxnIdHolder[0]);
         assertEquals(4, entries.size(), "Expected 4 journal entries (2 original + 2 reversal)");
@@ -484,7 +481,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
 
         // The final amortization transaction created at charge-off is now reversed...
         final GetWorkingCapitalLoanTransactionIdResponse reversedAmortTxn = loanHelper.getTransaction(loanIdHolder[0], amortTxnId);
-        assertEquals(Boolean.valueOf(true), reversedAmortTxn.getReversed(),
+        assertEquals(Boolean.TRUE, reversedAmortTxn.getReversed(),
                 "Expected the discount fee amortization transaction to be reversed after undo charge-off");
 
         // ...and its journal entries are reversed too (2 original + 2 reversal).
@@ -496,7 +493,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
         assertJournalEntry(entries, "DEBIT", chargeOffExpenseAccount, discount.doubleValue());
 
         final GetWorkingCapitalLoansLoanIdResponse loanData = loanHelper.getLoanDetails(loanIdHolder[0]);
-        assertNotEquals(Boolean.valueOf(true), loanData.getChargedOff());
+        assertNotEquals(Boolean.TRUE, loanData.getChargedOff());
 
         businessDateHelper.runAt(DAY_4.toString(), () -> loanHelper.makeRepayment(loanIdHolder[0],
                 WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(1000), DAY_4.format(API_DATE))));
@@ -548,7 +545,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
             });
 
             final GetWorkingCapitalLoanTransactionIdResponse reversedAmortTxn = loanHelper.getTransaction(loanIdHolder[0], amortTxnId);
-            assertEquals(Boolean.valueOf(true), reversedAmortTxn.getReversed(),
+            assertEquals(Boolean.TRUE, reversedAmortTxn.getReversed(),
                     "Expected the final discount fee amortization to be reversed once the backdated adjustment zeroes the pool");
 
             final List<ExternalEventResponse> events = externalEventHelper.getExternalEventsByType(TRANSACTION_REVERSED_EVENT);
@@ -557,7 +554,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
                     .orElse(null);
             assertNotNull(event,
                     "Expected a " + TRANSACTION_REVERSED_EVENT + " for the reversed final amortization transaction " + amortTxnId);
-            assertEquals(Boolean.valueOf(true), ((HashMap) event.getPayLoad().get("transactionToAdjust")).get("reversed"));
+            assertEquals(Boolean.TRUE, ((HashMap) event.getPayLoad().get("transactionToAdjust")).get("reversed"));
         } finally {
             externalEventHelper.disableBusinessEvent(TRANSACTION_REVERSED_EVENT);
             externalEventHelper.disableBusinessEvent(DISCOUNT_FEE_AMORTIZATION_EVENT);
@@ -599,7 +596,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
             });
 
             final GetWorkingCapitalLoanTransactionIdResponse reversedAmortTxn = loanHelper.getTransaction(loanIdHolder[0], amortTxnId);
-            assertEquals(Boolean.valueOf(true), reversedAmortTxn.getReversed(),
+            assertEquals(Boolean.TRUE, reversedAmortTxn.getReversed(),
                     "Expected the final discount fee amortization to be reversed once the backdated adjustment zeroes the pool");
 
             final List<Long> adjustedTransactionIds = adjustedTransactionIds();
@@ -660,7 +657,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
             });
 
             final GetWorkingCapitalLoanTransactionIdResponse restatedAmortTxn = loanHelper.getTransaction(loanIdHolder[0], amortTxnId);
-            assertNotEquals(Boolean.valueOf(true), restatedAmortTxn.getReversed(), "Expected the final amortization to stay non-reversed");
+            assertNotEquals(Boolean.TRUE, restatedAmortTxn.getReversed(), "Expected the final amortization to stay non-reversed");
             FeignWorkingCapitalLoanHelper.assertEqualBigDecimal(expectedRestatedAmount, restatedAmortTxn.getTransactionAmount(),
                     "Expected the final amortization amount to be restated down to the remaining discount");
 
@@ -669,7 +666,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
                     .orElse(null);
             assertNotNull(event,
                     "Expected a " + DISCOUNT_FEE_AMORTIZATION_EVENT + " for the restated amortization transaction " + amortTxnId);
-            assertEquals(Boolean.valueOf(false), event.getPayLoad().get("reversed"));
+            assertEquals(Boolean.FALSE, event.getPayLoad().get("reversed"));
             FeignWorkingCapitalLoanHelper.assertEqualBigDecimal(expectedRestatedAmount,
                     toBigDecimal(event.getPayLoad().get("transactionAmount")), "Expected the event payload to carry the restated amount");
         } finally {
@@ -702,7 +699,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
         final Long[] adjustmentTxnIdHolder = new Long[1];
         businessDateHelper.runAt(DAY_3.toString(), () -> adjustmentTxnIdHolder[0] = loanHelper.makeDiscountFeeAdjustment(loanIdHolder[0],
                 WorkingCapitalLoanRequestBuilders.discountFeeAdjustment(discountTxnIdHolder[0], discount, DAY_1.format(API_DATE))));
-        assertEquals(Boolean.valueOf(true), loanHelper.getTransaction(loanIdHolder[0], amortTxnId).getReversed(),
+        assertEquals(Boolean.TRUE, loanHelper.getTransaction(loanIdHolder[0], amortTxnId).getReversed(),
                 "Expected the final amortization to be reversed once the pool is fully depleted");
 
         externalEventHelper.enableBusinessEvent(DISCOUNT_FEE_AMORTIZATION_EVENT);
@@ -715,8 +712,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
             });
 
             final GetWorkingCapitalLoanTransactionIdResponse revivedAmortTxn = loanHelper.getTransaction(loanIdHolder[0], amortTxnId);
-            assertNotEquals(Boolean.valueOf(true), revivedAmortTxn.getReversed(),
-                    "Expected the final amortization to be revived (non-reversed)");
+            assertNotEquals(Boolean.TRUE, revivedAmortTxn.getReversed(), "Expected the final amortization to be revived (non-reversed)");
             FeignWorkingCapitalLoanHelper.assertEqualBigDecimal(discount, revivedAmortTxn.getTransactionAmount(),
                     "Expected the revived amortization amount to be restored to the full discount");
 
@@ -725,7 +721,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
                     .orElse(null);
             assertNotNull(event,
                     "Expected a " + DISCOUNT_FEE_AMORTIZATION_EVENT + " for the revived amortization transaction " + amortTxnId);
-            assertEquals(Boolean.valueOf(false), event.getPayLoad().get("reversed"));
+            assertEquals(Boolean.FALSE, event.getPayLoad().get("reversed"));
             FeignWorkingCapitalLoanHelper.assertEqualBigDecimal(discount, toBigDecimal(event.getPayLoad().get("transactionAmount")),
                     "Expected the event payload to carry the revived amount");
         } finally {
@@ -759,7 +755,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
 
     private Long createAccrualWithDeferredRevenueAmortizationProduct() {
         final String uniqueName = "WCL CoAcct " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
         final Long productId = productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                 .withShortName(uniqueShortName).withAccountingRule(AccountingRuleEnum.ACC_DEF_REV_AM)
                 .withFundSourceAccountId(fundSourceAccount.getAccountID().longValue())
@@ -788,7 +784,7 @@ public class WorkingCapitalLoanChargeOffAccountingTest extends FeignIntegrationT
      */
     private Long createAccrualWithDeferredRevenueAmortizationProductWithDiscountOverride() {
         final String uniqueName = "WCL CoDiscAcct " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
         final Long productId = productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                 .withShortName(uniqueShortName).withAllowAttributeOverrides(Map.of("discountDefault", Boolean.TRUE))
                 .withAccountingRule(AccountingRuleEnum.ACC_DEF_REV_AM).withFundSourceAccountId(fundSourceAccount.getAccountID().longValue())

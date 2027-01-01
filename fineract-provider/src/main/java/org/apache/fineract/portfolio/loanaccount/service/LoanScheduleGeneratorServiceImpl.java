@@ -59,8 +59,7 @@ public class LoanScheduleGeneratorServiceImpl implements LoanScheduleGeneratorSe
                 loanProductRelatedDetail.getDaysInYearCustomStrategy(), //
                 loanProductRelatedDetail.getInterestMethod(), //
                 loanProductRelatedDetail.isAllowPartialPeriodInterestCalculation(), false, //
-                loanProductRelatedDetail.getMonthEndDueDateStrategy(), //
-                loanProductRelatedDetail.getFirstRepaymentDayOfMonth(), loanProductRelatedDetail.getSecondRepaymentDayOfMonth());
+                loanProductRelatedDetail.getMonthEndDueDateStrategy());
 
         return scheduleGenerator.generate(mc, modelData).getTotalInterestAmount();
     }

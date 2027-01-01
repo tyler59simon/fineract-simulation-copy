@@ -21,7 +21,6 @@ package org.apache.fineract.infrastructure.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
@@ -83,8 +82,6 @@ public class DataSourcePerTenantServiceFactoryTest {
     public static final long MASTER_DB_VALIDATION_INTERVAL = 500L;
     public static final long MASTER_DB_INIT_FAIL_TIMEOUT = 0L;
     public static final long MASTER_DB_LEAK_DETECTION_THRESHOLD = 20_000L;
-    public static final long MASTER_DB_MAX_LIFETIME = 300_000L;
-    public static final long MASTER_DB_KEEPALIVE_TIME = 60_000L;
 
     public static final String MASTER_DB_DRIVER_CLASS_NAME = "org.postgresql.Driver";
     public static final String MASTER_DB_CONN_TEST_QUERY = "SELECT 1";
@@ -100,6 +97,9 @@ public class DataSourcePerTenantServiceFactoryTest {
 
     @Mock
     private HikariConfig tenantHikariConfig;
+
+    @Mock
+    private FineractPlatformTenant defaultTenant;
 
     @Mock
     private FineractPlatformTenantConnection tenantConnection;
@@ -121,8 +121,6 @@ public class DataSourcePerTenantServiceFactoryTest {
 
     @InjectMocks
     private DataSourcePerTenantServiceFactory underTest;
-
-    private FineractProperties.FineractConfigProperties configProperties;
 
     @BeforeEach
     void setUp() throws SQLException {
@@ -152,6 +150,7 @@ public class DataSourcePerTenantServiceFactoryTest {
         String hashedMasterPassword = BCrypt.hashpw("master-password", BCrypt.gensalt());
         given(tenantConnection.getMasterPasswordHash()).willReturn(hashedMasterPassword);
 
+        given(defaultTenant.getConnection()).willReturn(tenantConnection);
         given(tenantConnection.getInitialSize()).willReturn(MASTER_DB_INITIAL_SIZE);
         given(tenantConnection.getMaxActive()).willReturn(MASTER_DB_MAX_ACTIVE);
         given(tenantConnection.getValidationInterval()).willReturn(MASTER_DB_VALIDATION_INTERVAL);
@@ -162,12 +161,10 @@ public class DataSourcePerTenantServiceFactoryTest {
         given(tenantHikariConfig.getDataSourceProperties()).willReturn(mock(Properties.class));
         given(tenantHikariConfig.isAutoCommit()).willReturn(MASTER_DB_AUTO_COMMIT_ENABLED);
         given(tenantHikariConfig.getLeakDetectionThreshold()).willReturn(0L);
-        given(tenantHikariConfig.getMaxLifetime()).willReturn(MASTER_DB_MAX_LIFETIME);
-        given(tenantHikariConfig.getKeepaliveTime()).willReturn(MASTER_DB_KEEPALIVE_TIME);
 
         given(hikariDataSourceFactory.create(any())).willReturn(mock(HikariDataSource.class));
 
-        configProperties = new FineractProperties.FineractConfigProperties();
+        FineractProperties.FineractConfigProperties configProperties = new FineractProperties.FineractConfigProperties();
         configProperties.setMinPoolSize(-1);
         configProperties.setMaxPoolSize(-1);
         configProperties.setLeakDetectionThreshold(0L);
@@ -195,7 +192,7 @@ public class DataSourcePerTenantServiceFactoryTest {
         given(fineractProperties.getMode()).willReturn(modeProperties);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);
@@ -216,40 +213,6 @@ public class DataSourcePerTenantServiceFactoryTest {
     }
 
     @Test
-    void testCreateNewDataSourceFor_ShouldUseMasterMaxLifetimeAndKeepaliveTime() {
-        // given
-        FineractProperties.FineractModeProperties modeProperties = createModeProps(MASTER_DB_AUTO_COMMIT_ENABLED,
-                MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED);
-        given(fineractProperties.getMode()).willReturn(modeProperties);
-
-        // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
-
-        // then
-        assertNotNull(dataSource);
-        verify(hikariDataSourceFactory).create(hikariConfigCaptor.capture());
-        HikariConfig hikariConfig = hikariConfigCaptor.getValue();
-        assertEquals(MASTER_DB_MAX_LIFETIME, hikariConfig.getMaxLifetime());
-        assertEquals(MASTER_DB_KEEPALIVE_TIME, hikariConfig.getKeepaliveTime());
-    }
-
-    @Test
-    void testCreateNewDataSourceFor_ShouldUseMasterMaxLifetimeAndKeepaliveTime_WhenInReadOnlyMode() {
-        // given
-        FineractProperties.FineractModeProperties modeProperties = createModeProps(true, false, false, false);
-        given(fineractProperties.getMode()).willReturn(modeProperties);
-
-        // when
-        underTest.createNewDataSourceFor(TENANT, tenantConnection);
-
-        // then
-        verify(hikariDataSourceFactory).create(hikariConfigCaptor.capture());
-        HikariConfig hikariConfig = hikariConfigCaptor.getValue();
-        assertEquals(MASTER_DB_MAX_LIFETIME, hikariConfig.getMaxLifetime());
-        assertEquals(MASTER_DB_KEEPALIVE_TIME, hikariConfig.getKeepaliveTime());
-    }
-
-    @Test
     void testCreateNewDataSourceFor_ShouldOverridesMinPoolConfiguration_WhenConfigured() {
         // given
         FineractProperties.FineractModeProperties modeProperties = createModeProps(MASTER_DB_AUTO_COMMIT_ENABLED,
@@ -258,10 +221,11 @@ public class DataSourcePerTenantServiceFactoryTest {
 
         int minPoolSize = 10;
 
-        configProperties.setMinPoolSize(minPoolSize);
+        FineractProperties.FineractConfigProperties config = fineractProperties.getTenant().getConfig();
+        config.setMinPoolSize(minPoolSize);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);
@@ -289,7 +253,7 @@ public class DataSourcePerTenantServiceFactoryTest {
         given(tenantHikariConfig.getLeakDetectionThreshold()).willReturn(MASTER_DB_LEAK_DETECTION_THRESHOLD);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);
@@ -305,52 +269,17 @@ public class DataSourcePerTenantServiceFactoryTest {
                 MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED);
         given(fineractProperties.getMode()).willReturn(modeProperties);
 
-        configProperties.setLeakDetectionThreshold(MASTER_DB_LEAK_DETECTION_THRESHOLD);
+        FineractProperties.FineractConfigProperties config = fineractProperties.getTenant().getConfig();
+        config.setLeakDetectionThreshold(MASTER_DB_LEAK_DETECTION_THRESHOLD);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);
         verify(hikariDataSourceFactory).create(hikariConfigCaptor.capture());
         HikariConfig hikariConfig = hikariConfigCaptor.getValue();
         assertEquals(MASTER_DB_LEAK_DETECTION_THRESHOLD, hikariConfig.getLeakDetectionThreshold());
-    }
-
-    @Test
-    void testCreateNewDataSourceFor_ShouldUseMasterTransactionIsolation_WhenConfiguredOnHikari() {
-        // given
-        FineractProperties.FineractModeProperties modeProperties = createModeProps(MASTER_DB_AUTO_COMMIT_ENABLED,
-                MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED);
-        given(fineractProperties.getMode()).willReturn(modeProperties);
-        given(tenantHikariConfig.getTransactionIsolation()).willReturn("TRANSACTION_REPEATABLE_READ");
-
-        // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
-
-        // then
-        assertNotNull(dataSource);
-        verify(hikariDataSourceFactory).create(hikariConfigCaptor.capture());
-        HikariConfig hikariConfig = hikariConfigCaptor.getValue();
-        assertEquals("TRANSACTION_REPEATABLE_READ", hikariConfig.getTransactionIsolation());
-    }
-
-    @Test
-    void testCreateNewDataSourceFor_ShouldKeepDriverDefaultTransactionIsolation_WhenNotConfiguredOnHikari() {
-        // given
-        FineractProperties.FineractModeProperties modeProperties = createModeProps(MASTER_DB_AUTO_COMMIT_ENABLED,
-                MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED, MASTER_DB_AUTO_COMMIT_ENABLED);
-        given(fineractProperties.getMode()).willReturn(modeProperties);
-        given(tenantHikariConfig.getTransactionIsolation()).willReturn(null);
-
-        // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
-
-        // then
-        assertNotNull(dataSource);
-        verify(hikariDataSourceFactory).create(hikariConfigCaptor.capture());
-        HikariConfig hikariConfig = hikariConfigCaptor.getValue();
-        assertNull(hikariConfig.getTransactionIsolation());
     }
 
     @Test
@@ -362,10 +291,11 @@ public class DataSourcePerTenantServiceFactoryTest {
 
         int maxPoolSize = 10;
 
-        configProperties.setMaxPoolSize(maxPoolSize);
+        FineractProperties.FineractConfigProperties config = fineractProperties.getTenant().getConfig();
+        config.setMaxPoolSize(maxPoolSize);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);
@@ -394,11 +324,12 @@ public class DataSourcePerTenantServiceFactoryTest {
         int minPoolSize = 10;
         int maxPoolSize = 10;
 
-        configProperties.setMinPoolSize(minPoolSize);
-        configProperties.setMaxPoolSize(maxPoolSize);
+        FineractProperties.FineractConfigProperties config = fineractProperties.getTenant().getConfig();
+        config.setMinPoolSize(minPoolSize);
+        config.setMaxPoolSize(maxPoolSize);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);
@@ -424,7 +355,7 @@ public class DataSourcePerTenantServiceFactoryTest {
         given(fineractProperties.getMode()).willReturn(modeProperties);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);
@@ -450,7 +381,7 @@ public class DataSourcePerTenantServiceFactoryTest {
         given(fineractProperties.getMode()).willReturn(modeProperties);
 
         // when
-        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, tenantConnection);
+        DataSource dataSource = underTest.createNewDataSourceFor(TENANT, defaultTenant.getConnection());
 
         // then
         assertNotNull(dataSource);

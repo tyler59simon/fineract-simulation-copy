@@ -191,7 +191,7 @@ public class MeetingWriteServiceImpl implements MeetingWriteService {
                 entityType.getValue());
 
         if (calendarInstance == null) {
-            throw new CalendarInstanceNotFoundException("for." + entityType.name().toLowerCase(Locale.ROOT) + "not.found",
+            throw new CalendarInstanceNotFoundException("for." + entityType.name().toLowerCase() + "not.found",
                     "No Calendar Instance details found for group with identifier " + entityId + " and calendar with identifier "
                             + calendarId,
                     entityId, calendarId);
@@ -200,7 +200,7 @@ public class MeetingWriteServiceImpl implements MeetingWriteService {
         return calendarInstance;
     }
 
-    Set<MeetingAttendance> getClientsAttendance(Meeting meeting, List<MeetingAttendanceData> attendances) {
+    HashSet<MeetingAttendance> getClientsAttendance(Meeting meeting, List<MeetingAttendanceData> attendances) {
         var meetingAttendances = new HashSet<MeetingAttendance>();
 
         if (attendances == null) {
@@ -239,6 +239,6 @@ public class MeetingWriteServiceImpl implements MeetingWriteService {
         }
 
         return ErrorHandler.getMappable(dve, "error.msg.meeting.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }
