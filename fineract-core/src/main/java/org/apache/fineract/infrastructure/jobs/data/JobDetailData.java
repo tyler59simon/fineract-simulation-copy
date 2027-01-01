@@ -18,8 +18,7 @@
  */
 package org.apache.fineract.infrastructure.jobs.data;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
-import java.time.Instant;
+import java.util.Date;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
@@ -39,8 +38,7 @@ public class JobDetailData {
     private String shortName;
 
     @SuppressWarnings("unused")
-    @JsonFormat(shape = JsonFormat.Shape.STRING)
-    private Instant nextRunTime;
+    private Date nextRunTime;
 
     @SuppressWarnings("unused")
     private String initializingError;
@@ -56,8 +54,8 @@ public class JobDetailData {
     @SuppressWarnings("unused")
     private JobDetailHistoryData lastRunHistory;
 
-    public JobDetailData(Long jobId, String displayName, String shortName, Instant nextRunTime, String initializingError,
-            String cronExpression, boolean active, boolean currentlyRunning, Long version, Instant jobRunStartTime, Instant jobRunEndTime,
+    public JobDetailData(Long jobId, String displayName, String shortName, Date nextRunTime, String initializingError,
+            String cronExpression, boolean active, boolean currentlyRunning, Long version, Date jobRunStartTime, Date jobRunEndTime,
             String status, String jobRunErrorMessage, String triggerType, String jobRunErrorLog) {
         this.jobId = jobId;
         this.displayName = displayName;

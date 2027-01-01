@@ -18,10 +18,6 @@
  */
 package org.apache.fineract.accounting.glaccount.service;
 
-import static org.apache.fineract.query.QAccProductMapping.accProductMapping;
-
-import com.querydsl.core.types.dsl.Wildcard;
-import com.querydsl.sql.SQLQueryFactory;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.accounting.common.AccountingConstants;
@@ -51,7 +47,9 @@ import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.dao.NonTransientDataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,7 +66,7 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
     private final ProductToGLAccountMappingRepository productToGLAccountMappingRepository;
     private final GLAccountCommandFromApiJsonDeserializer fromApiJsonDeserializer;
     private final CodeValueRepositoryWrapper codeValueRepositoryWrapper;
-    private final SQLQueryFactory queryFactory;
+    private final JdbcTemplate jdbcTemplate;
 
     @Transactional
     @Override
@@ -177,10 +175,14 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
     }
 
     private void validateForAttachedProduct(Long glAccountId) {
-        Long count = queryFactory.select(Wildcard.count).from(accProductMapping).where(accProductMapping.glAccountId.eq(glAccountId))
-                .fetchOne();
-        if (count == null || count > 0) {
-            throw new GLAccountDisableException();
+        String sql = "select count(*) from acc_product_mapping acc where acc.gl_account_id = ?";
+        try {
+            Integer count = this.jdbcTemplate.queryForObject(sql, Integer.class, glAccountId);
+            if (count == null || count > 0) {
+                throw new GLAccountDisableException();
+            }
+        } catch (EmptyResultDataAccessException e) {
+            LOG.error("Problem encountered in validateForAttachedProduct()", e);
         }
     }
 
@@ -214,6 +216,10 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
                 .build();
     }
 
+    /**
+     * @param command
+     * @return
+     */
     private GLAccount validateParentGLAccount(final Long parentAccountId) {
         GLAccount parentGLAccount = null;
         if (parentAccountId != null) {
@@ -227,6 +233,10 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
         return parentGLAccount;
     }
 
+    /**
+     * @param command
+     * @param dve
+     */
     private void handleGLAccountDataIntegrityIssues(final JsonCommand command, final Throwable realCause,
             final NonTransientDataAccessException dve) {
         if (realCause.getMessage().contains("acc_gl_code")) {
@@ -236,7 +246,7 @@ public class GLAccountWritePlatformServiceJpaRepositoryImpl implements GLAccount
 
         LOG.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.glAccount.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource GL Account.");
+                "Unknown data integrity issue with resource GL Account: " + realCause.getMessage());
     }
 
     private CodeValue retrieveTagId(final Long tagId, final GLAccountType accountType) {
