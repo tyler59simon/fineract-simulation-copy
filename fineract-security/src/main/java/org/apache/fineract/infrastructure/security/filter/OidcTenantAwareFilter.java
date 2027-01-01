@@ -26,7 +26,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.config.FineractProperties.FineractSecurityProperties.FineractSecurityOidcFederationProperties.OidcIssuerProperties;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
@@ -117,7 +116,7 @@ public class OidcTenantAwareFilter extends OncePerRequestFilter {
                     var yamlIssuers = fineractProperties.getSecurity().getOidcFederation().getIssuers();
                     if (yamlIssuers != null) {
                         var match = yamlIssuers.stream().filter(i -> issuer.equals(i.getIssuerUri())).map(OidcIssuerProperties::getTenantId)
-                                .filter(StringUtils::isNotBlank).findFirst();
+                                .findFirst();
                         if (match.isPresent()) {
                             return match.get();
                         }
