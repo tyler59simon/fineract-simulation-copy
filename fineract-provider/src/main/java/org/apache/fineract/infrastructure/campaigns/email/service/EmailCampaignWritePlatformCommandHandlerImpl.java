@@ -18,6 +18,7 @@
  */
 package org.apache.fineract.infrastructure.campaigns.email.service;
 
+import com.github.mustachejava.DefaultMustacheFactory;
 import com.github.mustachejava.Mustache;
 import com.github.mustachejava.MustacheFactory;
 import com.google.gson.Gson;
@@ -32,24 +33,18 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.infrastructure.campaigns.email.ScheduledEmailConstants;
 import org.apache.fineract.infrastructure.campaigns.email.data.EmailCampaignValidator;
 import org.apache.fineract.infrastructure.campaigns.email.data.PreviewCampaignMessage;
 import org.apache.fineract.infrastructure.campaigns.email.domain.EmailCampaign;
 import org.apache.fineract.infrastructure.campaigns.email.domain.EmailCampaignRepository;
-import org.apache.fineract.infrastructure.campaigns.email.domain.EmailCampaignType;
 import org.apache.fineract.infrastructure.campaigns.email.domain.EmailMessage;
 import org.apache.fineract.infrastructure.campaigns.email.domain.EmailMessageRepository;
-import org.apache.fineract.infrastructure.campaigns.email.domain.ScheduledEmailAttachmentFileFormat;
 import org.apache.fineract.infrastructure.campaigns.email.exception.EmailCampaignMustBeClosedToBeDeletedException;
 import org.apache.fineract.infrastructure.campaigns.email.exception.EmailCampaignMustBeClosedToEditException;
 import org.apache.fineract.infrastructure.campaigns.email.exception.EmailCampaignNotFound;
@@ -67,14 +62,11 @@ import org.apache.fineract.infrastructure.dataqueries.domain.ReportRepository;
 import org.apache.fineract.infrastructure.dataqueries.exception.ReportNotFoundException;
 import org.apache.fineract.infrastructure.dataqueries.service.GenericDataService;
 import org.apache.fineract.infrastructure.dataqueries.service.ReadReportingService;
-import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.calendar.service.CalendarUtils;
-import org.apache.fineract.portfolio.client.api.ClientApiConstants;
 import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
-import org.apache.fineract.template.service.NoPartialsMustacheFactory;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.NonTransientDataAccessException;
@@ -128,8 +120,7 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
             }
         }
 
-        EmailCampaign emailCampaign = newCampaign(currentUser, businessRule, report, command);
-        validateReportPermissions(currentUser, emailCampaign);
+        EmailCampaign emailCampaign = EmailCampaign.instance(currentUser, businessRule, report, command);
         if (stretchyReportParams != null) {
             emailCampaign.setStretchyReportParamMap(new Gson().toJson(stretchyReportParams));
         }
@@ -146,7 +137,7 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
     @Override
     public CommandProcessingResult update(final Long resourceId, final JsonCommand command) {
         try {
-            final AppUser currentUser = this.context.authenticatedUser();
+            this.context.authenticatedUser();
             this.emailCampaignValidator.validateForUpdate(command.json());
             final EmailCampaign emailCampaign = this.emailCampaignRepository.findById(resourceId)
                     .orElseThrow(() -> new EmailCampaignNotFound(resourceId));
@@ -154,18 +145,13 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
             if (emailCampaign.isActive()) {
                 throw new EmailCampaignMustBeClosedToEditException(emailCampaign.getId());
             }
-            final Map<String, Object> changes = updateCampaign(emailCampaign, command);
+            final Map<String, Object> changes = emailCampaign.update(command);
 
             if (changes.containsKey(EmailCampaignValidator.businessRuleId)) {
                 final Long newValue = command.longValueOfParameterNamed(EmailCampaignValidator.businessRuleId);
                 final Report reportId = this.reportRepository.findById(newValue).orElseThrow(() -> new ReportNotFoundException(newValue));
                 emailCampaign.setBusinessRuleId(reportId);
 
-            }
-
-            if (changes.containsKey(EmailCampaignValidator.businessRuleId) || changes.containsKey(EmailCampaignValidator.paramValue)
-                    || changes.containsKey(EmailCampaignValidator.emailMessage)) {
-                validateReportPermissions(currentUser, emailCampaign);
             }
 
             if (!changes.isEmpty()) {
@@ -209,12 +195,13 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
 
     @Override
     public void insertDirectCampaignIntoEmailOutboundTable(final Loan loan, final EmailCampaign emailCampaign,
-            Map<String, String> campaignParams) {
+            HashMap<String, String> campaignParams) {
         try {
-            List<Map<String, Object>> runReportObject = this.getRunReportByServiceImpl(campaignParams.get("reportName"), campaignParams);
+            List<HashMap<String, Object>> runReportObject = this.getRunReportByServiceImpl(campaignParams.get("reportName"),
+                    campaignParams);
 
             if (runReportObject != null) {
-                for (Map<String, Object> entry : runReportObject) {
+                for (HashMap<String, Object> entry : runReportObject) {
                     String message = this.compileEmailTemplate(emailCampaign.getEmailMessage(), emailCampaign.getCampaignName(), entry);
                     Client client = loan.getClient();
                     String emailAddress = client.emailAddress();
@@ -242,11 +229,11 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
             HashMap<String, String> queryParamForRunReport = new ObjectMapper().readValue(emailParams,
                     new TypeReference<HashMap<String, String>>() {});
 
-            List<Map<String, Object>> runReportObject = this.getRunReportByServiceImpl(campaignParams.get("reportName"),
+            List<HashMap<String, Object>> runReportObject = this.getRunReportByServiceImpl(campaignParams.get("reportName"),
                     queryParamForRunReport);
 
             if (runReportObject != null) {
-                for (Map<String, Object> entry : runReportObject) {
+                for (HashMap<String, Object> entry : runReportObject) {
                     String message = this.compileEmailTemplate(messageTemplate, campaignName, entry);
                     Integer clientId = (Integer) entry.get("id");
                     EmailCampaign emailCampaign = this.emailCampaignRepository.findById(campaignId).orElse(null);
@@ -297,8 +284,6 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
         final LocalDate activationDate = command.localDateValueOfParameterNamed("activationDate");
 
-        emailCampaign.requireNotActive(activationDate, fmt);
-        emailCampaignValidator.validateActivationDates(emailCampaign.getSubmittedOnDate(), activationDate);
         emailCampaign.activate(currentUser, fmt, activationDate);
 
         this.emailCampaignRepository.saveAndFlush(emailCampaign);
@@ -347,8 +332,6 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
         final LocalDate closureDate = command.localDateValueOfParameterNamed("closureDate");
 
-        emailCampaign.requireNotClosed();
-        emailCampaignValidator.validateClosureDate(closureDate);
         emailCampaign.close(currentUser, fmt, closureDate);
 
         this.emailCampaignRepository.saveAndFlush(emailCampaign);
@@ -361,7 +344,7 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
 
     private String compileEmailTemplate(final String textMessageTemplate, final String campaignName,
             final Map<String, Object> emailParams) {
-        final MustacheFactory mf = new NoPartialsMustacheFactory();
+        final MustacheFactory mf = new DefaultMustacheFactory();
         final Mustache mustache = mf.compile(Reader.of(textMessageTemplate), campaignName);
 
         final StringWriter stringWriter = new StringWriter();
@@ -372,17 +355,17 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
 
     @SuppressWarnings({ "unused", "rawtypes" })
     @Override
-    public List<Map<String, Object>> getRunReportByServiceImpl(final String reportName, final Map<String, String> queryParams) {
+    public List<HashMap<String, Object>> getRunReportByServiceImpl(final String reportName, final Map<String, String> queryParams) {
         final String reportType = "report";
 
-        List<Map<String, Object>> resultList;
+        List<HashMap<String, Object>> resultList;
         final GenericResultsetData results = this.readReportingService.retrieveGenericResultSetForSmsEmailCampaign(reportName, reportType,
                 queryParams);
         final String response = this.genericDataService.generateJsonFromGenericResultsetData(results);
         resultList = new ObjectMapper().readValue(response, new TypeReference<>() {});
         // loop changes array date to string date
-        for (Iterator<Map<String, Object>> it = resultList.iterator(); it.hasNext();) {
-            Map<String, Object> entry = it.next();
+        for (Iterator<HashMap<String, Object>> it = resultList.iterator(); it.hasNext();) {
+            HashMap<String, Object> entry = it.next();
             for (Iterator<Map.Entry<String, Object>> iter = entry.entrySet().iterator(); iter.hasNext();) {
                 Map.Entry<String, Object> map = iter.next();
                 String key = map.getKey();
@@ -400,7 +383,7 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
     @Override
     public PreviewCampaignMessage previewMessage(final JsonQuery query) {
         PreviewCampaignMessage campaignMessage = null;
-        final AppUser currentUser = this.context.authenticatedUser();
+        this.context.authenticatedUser();
         this.emailCampaignValidator.validatePreviewMessage(query.json());
         final String emailParams = this.fromJsonHelper.extractStringNamed("paramValue", query.parsedJson());
         final String textMessageTemplate = this.fromJsonHelper.extractStringNamed("emailMessage", query.parsedJson());
@@ -411,13 +394,12 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
 
             HashMap<String, String> queryParamForRunReport = new ObjectMapper().readValue(emailParams,
                     new TypeReference<HashMap<String, String>>() {});
-            validateReportPermission(currentUser, campaignParams.get("reportName"));
 
-            List<Map<String, Object>> runReportObject = this.getRunReportByServiceImpl(campaignParams.get("reportName"),
+            List<HashMap<String, Object>> runReportObject = this.getRunReportByServiceImpl(campaignParams.get("reportName"),
                     queryParamForRunReport);
 
             if (runReportObject != null) {
-                for (Map<String, Object> entry : runReportObject) {
+                for (HashMap<String, Object> entry : runReportObject) {
                     // add string object to campaignParam object
                     String textMessage = this.compileEmailTemplate(textMessageTemplate, "EmailCampaign", entry);
                     if (!textMessage.isEmpty()) {
@@ -449,8 +431,6 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
         final Locale locale = command.extractLocale();
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
         final LocalDate reactivationDate = command.localDateValueOfParameterNamed("activationDate");
-        emailCampaign.requireClosedForReactivation();
-        emailCampaignValidator.validateReactivationDates(emailCampaign.getSubmittedOnDate(), reactivationDate);
         emailCampaign.reactivate(currentUser, fmt, reactivationDate);
         if (emailCampaign.isSchedule()) {
             // if recurrence start date is in the past, calculate next trigger date, otherwise use recurrence start date
@@ -482,140 +462,6 @@ public class EmailCampaignWritePlatformCommandHandlerImpl implements EmailCampai
     private void handleDataIntegrityIssues(@SuppressWarnings("unused") final JsonCommand command, final Throwable realCause,
             final NonTransientDataAccessException dve) {
         throw ErrorHandler.getMappable(dve, "error.msg.email.campaign.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
-    }
-
-    private static EmailCampaign newCampaign(final AppUser submittedBy, final Report businessRuleId, final Report stretchyReport,
-            final JsonCommand command) {
-
-        final String campaignName = command.stringValueOfParameterNamed(EmailCampaignValidator.campaignName);
-        final Long campaignType = command.longValueOfParameterNamed(EmailCampaignValidator.campaignType);
-
-        final String paramValue = command.stringValueOfParameterNamed(EmailCampaignValidator.paramValue);
-        final String emailSubject = command.stringValueOfParameterNamed(EmailCampaignValidator.emailSubject);
-        final String emailMessage = command.stringValueOfParameterNamed(EmailCampaignValidator.emailMessage);
-        final String stretchyReportParamMap = command
-                .stringValueOfParameterNamed(ScheduledEmailConstants.STRETCHY_REPORT_PARAM_MAP_PARAM_NAME);
-        final Integer emailAttachmentFileFormatId = command
-                .integerValueOfParameterNamed(ScheduledEmailConstants.EMAIL_ATTACHMENT_FILE_FORMAT_ID_PARAM_NAME);
-        final ScheduledEmailAttachmentFileFormat emailAttachmentFileFormat;
-        if (emailAttachmentFileFormatId != null) {
-            emailAttachmentFileFormat = ScheduledEmailAttachmentFileFormat.instance(emailAttachmentFileFormatId);
-        } else {
-            emailAttachmentFileFormat = ScheduledEmailAttachmentFileFormat.instance(2);
-        }
-        LocalDate submittedOnDate = DateUtils.getBusinessLocalDate();
-        if (command.hasParameter(EmailCampaignValidator.submittedOnDateParamName)) {
-            submittedOnDate = command.localDateValueOfParameterNamed(EmailCampaignValidator.submittedOnDateParamName);
-        }
-
-        final String recurrence = command.stringValueOfParameterNamed(EmailCampaignValidator.recurrenceParamName);
-        final Locale locale = command.extractLocale();
-        final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
-
-        LocalDateTime recurrenceStartDate = DateUtils.getLocalDateTimeOfTenant();
-        if (EmailCampaignType.fromInt(campaignType.intValue()).isSchedule()) {
-            if (command.hasParameter(EmailCampaignValidator.recurrenceStartDate)) {
-                recurrenceStartDate = LocalDateTime.parse(command.stringValueOfParameterNamed(EmailCampaignValidator.recurrenceStartDate),
-                        fmt);
-            }
-        } else {
-            recurrenceStartDate = null;
-        }
-
-        return EmailCampaign.createNew(campaignName, campaignType.intValue(), businessRuleId, paramValue, emailSubject, emailMessage,
-                submittedOnDate, submittedBy, stretchyReport, emailAttachmentFileFormat.getValue(), recurrence, recurrenceStartDate,
-                stretchyReportParamMap);
-    }
-
-    private static Map<String, Object> updateCampaign(final EmailCampaign emailCampaign, final JsonCommand command) {
-        final Map<String, Object> actualChanges = new LinkedHashMap<>(5);
-
-        if (command.isChangeInStringParameterNamed(EmailCampaignValidator.campaignName, emailCampaign.getCampaignName())) {
-            final String newValue = command.stringValueOfParameterNamed(EmailCampaignValidator.campaignName);
-            actualChanges.put(EmailCampaignValidator.campaignName, newValue);
-            emailCampaign.updateCampaignName(newValue);
-        }
-        if (command.isChangeInStringParameterNamed(EmailCampaignValidator.emailMessage, emailCampaign.getEmailMessage())) {
-            final String newValue = command.stringValueOfParameterNamed(EmailCampaignValidator.emailMessage);
-            actualChanges.put(EmailCampaignValidator.emailMessage, newValue);
-            emailCampaign.updateEmailMessage(newValue);
-        }
-        if (command.isChangeInStringParameterNamed(EmailCampaignValidator.paramValue, emailCampaign.getParamValue())) {
-            final String newValue = command.stringValueOfParameterNamed(EmailCampaignValidator.paramValue);
-            actualChanges.put(EmailCampaignValidator.paramValue, newValue);
-            emailCampaign.updateParamValue(newValue);
-        }
-        if (command.isChangeInIntegerParameterNamed(EmailCampaignValidator.campaignType, emailCampaign.getCampaignType())) {
-            final Integer newValue = command.integerValueOfParameterNamed(EmailCampaignValidator.campaignType);
-            actualChanges.put(EmailCampaignValidator.campaignType, EmailCampaignType.fromInt(newValue));
-            emailCampaign.updateCampaignType(EmailCampaignType.fromInt(newValue));
-        }
-        if (command.isChangeInLongParameterNamed(EmailCampaignValidator.businessRuleId,
-                (emailCampaign.getBusinessRuleId() != null) ? emailCampaign.getBusinessRuleId().getId() : null)) {
-            final String newValue = command.stringValueOfParameterNamed(EmailCampaignValidator.businessRuleId);
-            actualChanges.put(EmailCampaignValidator.businessRuleId, newValue);
-        }
-        if (command.isChangeInStringParameterNamed(EmailCampaignValidator.recurrenceParamName, emailCampaign.getRecurrence())) {
-            final String newValue = command.stringValueOfParameterNamed(EmailCampaignValidator.recurrenceParamName);
-            actualChanges.put(EmailCampaignValidator.recurrenceParamName, newValue);
-            emailCampaign.updateRecurrence(newValue);
-        }
-        if (command.hasParameter(EmailCampaignValidator.recurrenceStartDate)) {
-            final String dateFormatAsInput = command.dateFormat();
-            final String localeAsInput = command.locale();
-            final Locale locale = command.extractLocale();
-            final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(dateFormatAsInput).withLocale(locale);
-
-            final String valueAsInput = command.stringValueOfParameterNamed(EmailCampaignValidator.recurrenceStartDate);
-            final LocalDateTime newRecurrenceStartDate = LocalDateTime.parse(valueAsInput, fmt);
-
-            if (!Objects.equals(emailCampaign.getRecurrenceStartDate(), newRecurrenceStartDate)) {
-                actualChanges.put(EmailCampaignValidator.recurrenceStartDate, valueAsInput);
-                actualChanges.put(ClientApiConstants.dateFormatParamName, dateFormatAsInput);
-                actualChanges.put(ClientApiConstants.localeParamName, localeAsInput);
-
-                emailCampaign.updateRecurrenceStartDate(newRecurrenceStartDate);
-            }
-        }
-
-        return actualChanges;
-    }
-
-    /**
-     * Whoever decides what a campaign sends must be allowed to run its reports. The report that selects the recipients
-     * is the one named in the parameters, which need not be the selected one, so both are checked, and so is the report
-     * that is attached to the emails.
-     */
-    private static void validateReportPermissions(final AppUser user, final EmailCampaign campaign) {
-        validateReportPermission(user, campaign.getBusinessRuleId());
-        validateReportPermission(user, reportNameOf(campaign.getParamValue()));
-        validateReportPermission(user, campaign.getStretchyReport());
-    }
-
-    private static void validateReportPermission(final AppUser user, final Report report) {
-        if (report != null) {
-            validateReportPermission(user, report.getReportName());
-        }
-    }
-
-    private static String reportNameOf(final String paramValue) {
-        if (StringUtils.isBlank(paramValue)) {
-            return null;
-        }
-        try {
-            final Map<String, String> params = new ObjectMapper().readValue(paramValue, new TypeReference<HashMap<String, String>>() {});
-            return params == null ? null : params.get("reportName");
-        } catch (final JacksonException e) {
-            // the campaign reads its parameters in the same way, so it cannot run a report with these either
-            log.debug("Campaign parameters name no report", e);
-            return null;
-        }
-    }
-
-    private static void validateReportPermission(final AppUser user, final String reportName) {
-        if (reportName != null && user.hasNotPermissionForReport(reportName)) {
-            throw new NoAuthorizationException("Not authorised to run report: " + reportName);
-        }
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

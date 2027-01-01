@@ -123,8 +123,7 @@ public class EntityDatatableChecksWritePlatformServiceImpl implements EntityData
                 }
             }
 
-            final boolean systemDefined = command.booleanPrimitiveValueOfParameterNamed("systemDefined");
-            final EntityDatatableChecks check = new EntityDatatableChecks(entity, datatableName, status, systemDefined, productId);
+            final EntityDatatableChecks check = EntityDatatableChecks.fromJson(command);
 
             this.entityDatatableChecksRepository.saveAndFlush(check);
 
@@ -254,7 +253,7 @@ public class EntityDatatableChecksWritePlatformServiceImpl implements EntityData
     private void handleReportDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dae) {
         String msgCode = "error.msg.entityDatatableCheck";
         Throwable checkEx = realCause == null ? dae : realCause;
-        String msg = "Unknown data integrity issue with resource.";
+        String msg = "Unknown data integrity issue with resource: " + checkEx.getMessage();
         String param = null;
         Object[] msgArgs;
         if (checkEx.getMessage().contains("FOREIGN KEY (x_registered_table_name)")) {
