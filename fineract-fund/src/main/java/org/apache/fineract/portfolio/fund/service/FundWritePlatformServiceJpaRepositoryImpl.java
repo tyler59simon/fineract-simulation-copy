@@ -144,6 +144,7 @@ public class FundWritePlatformServiceJpaRepositoryImpl implements FundWritePlatf
         }
 
         log.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.fund.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.fund.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }
