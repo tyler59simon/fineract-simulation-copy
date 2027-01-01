@@ -22,7 +22,6 @@ import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
-import org.apache.fineract.cob.data.COBIdAndExternalIdAndAccountNo;
 import org.apache.fineract.cob.data.COBIdAndLastClosedBusinessDate;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.portfolio.savings.data.SavingsAccrualData;
@@ -43,9 +42,6 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select sa from SavingsAccount sa where sa.id = :savingsId")
     SavingsAccount findOneLocked(@Param("savingsId") Long id);
-
-    @Query("select sa.currency.digitsAfterDecimal from SavingsAccount sa where sa.id = :savingsId")
-    Integer findCurrencyDigitsById(@Param("savingsId") Long savingsId);
 
     // the rows are locked in ascending id order, see SavingsAccountRepositoryWrapper#lockInIdOrder
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -89,7 +85,7 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
     @Query("SELECT sa.id FROM SavingsAccount sa WHERE sa.externalId = :externalId")
     Long findIdByExternalId(@Param("externalId") ExternalId externalId);
 
-    String ACCRUAL_DATA_QUERY = """
+    @Query("""
             SELECT new org.apache.fineract.portfolio.savings.data.SavingsAccrualData(
                 savings.id,
                 savings.accountNumber,
@@ -106,14 +102,9 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
               AND msp.accountingRule = :accountingRule
               AND ( savings.closedOnDate <= :tillDate OR savings.closedOnDate IS NULL)
               AND ( savings.accruedTillDate <= :tillDate OR savings.accruedTillDate IS NULL )
-            """;
-
-    @Query(ACCRUAL_DATA_QUERY + " ORDER BY savings.id")
-    List<SavingsAccrualData> findAccrualData(@Param("tillDate") LocalDate tillDate, @Param("status") Integer status,
-            @Param("accountingRule") Integer accountingRule);
-
-    @Query(ACCRUAL_DATA_QUERY + " AND savings.id = :savingsId")
-    List<SavingsAccrualData> findAccrualDataOfAccount(@Param("tillDate") LocalDate tillDate, @Param("savingsId") Long savingsId,
+            ORDER BY savings.id
+            """)
+    List<SavingsAccrualData> findAccrualData(@Param("tillDate") LocalDate tillDate, @Param("savingsId") Long savingsId,
             @Param("status") Integer status, @Param("accountingRule") Integer accountingRule);
 
     @Query("SELECT sa.id FROM SavingsAccount sa WHERE sa.status = :status")
@@ -169,10 +160,4 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
 
     @Query("select coalesce(co.id, go.id) from SavingsAccount sa left join sa.client c left join c.office co left join sa.group g left join g.office go where sa.id = :savingsAccountId")
     Long findOfficeIdBySavingsAccountId(@Param("savingsAccountId") Long savingsAccountId);
-
-    @Query("select sa.id, sa.externalId, sa.accountNumber from SavingsAccountLock lock left join SavingsAccount sa on lock.loanId = sa.id where lock.lockPlacedOnCobBusinessDate = :cobBusinessDate")
-    List<COBIdAndExternalIdAndAccountNo> findAllStayedLockedByCobBusinessDate(@Param("cobBusinessDate") LocalDate cobBusinessDate);
-
-    @Query("select sa.client.id from SavingsAccount sa where sa.id = :savingsAccountId")
-    Long findClientIdById(@Param("savingsAccountId") Long savingsAccountId);
 }

@@ -43,7 +43,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class FineractEntityAccessUtil implements FineractEntityVisibilityService {
+public class FineractEntityAccessUtil {
 
     private final PlatformSecurityContext context;
     private final GlobalConfigurationRepositoryWrapper globalConfigurationRepository;
@@ -69,10 +69,9 @@ public class FineractEntityAccessUtil implements FineractEntityVisibilityService
         this.fineractEntityToEntityMappingRepository = fineractEntityToEntityMappingRepository;
     }
 
-    @Override
     @Transactional
     @CacheEvict(value = FineractEntityAccessReadServiceImpl.OFFICE_ENTITY_ACCESS_CACHE_NAME, allEntries = true)
-    public void checkConfigurationAndAddProductRestrictionsForUserOffice(final FineractEntityAccessType fineractEntityAccessType,
+    public void checkConfigurationAndAddProductResrictionsForUserOffice(final FineractEntityAccessType fineractEntityAccessType,
             final Long productOrChargeId) {
 
         AppUser thisUser = this.context.authenticatedUser();
@@ -106,7 +105,6 @@ public class FineractEntityAccessUtil implements FineractEntityVisibilityService
 
     }
 
-    @Override
     public <T> List<T> filterVisibleToOffice_ifGlobalConfigEnabled(final FineractEntityAccessType accessType, final Long officeId,
             final Collection<T> entities, final Function<T, Long> idExtractor) {
         final GlobalConfigurationPropertyData property = this.globalConfigurationRepository
@@ -121,7 +119,6 @@ public class FineractEntityAccessUtil implements FineractEntityVisibilityService
         return entities.stream().filter(entity -> access.isVisible(idExtractor.apply(entity))).collect(Collectors.toList());
     }
 
-    @Override
     public boolean isVisibleToOffice_ifGlobalConfigEnabled(final FineractEntityAccessType accessType, final Long officeId,
             final Long entityId) {
         return !filterVisibleToOffice_ifGlobalConfigEnabled(accessType, officeId, List.of(entityId), Function.identity()).isEmpty();

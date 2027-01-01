@@ -30,7 +30,6 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
-import org.apache.fineract.infrastructure.core.data.OffsetValidator;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.Page;
@@ -42,7 +41,7 @@ import org.apache.fineract.portfolio.accounts.constants.ShareAccountApiConstants
 import org.apache.fineract.portfolio.accounts.data.AccountData;
 import org.apache.fineract.portfolio.accounts.exceptions.ShareAccountNotFoundException;
 import org.apache.fineract.portfolio.charge.data.ChargeData;
-import org.apache.fineract.portfolio.charge.service.ChargeReadService;
+import org.apache.fineract.portfolio.charge.service.ChargeReadPlatformService;
 import org.apache.fineract.portfolio.charge.util.ConvertChargeDataToSpecificChargeData;
 import org.apache.fineract.portfolio.client.data.ClientData;
 import org.apache.fineract.portfolio.client.service.ClientReadPlatformService;
@@ -61,6 +60,7 @@ import org.apache.fineract.portfolio.shareaccounts.data.ShareAccountTransactionD
 import org.apache.fineract.portfolio.shareaccounts.domain.PurchasedSharesStatusType;
 import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccountStatusType;
 import org.apache.fineract.portfolio.shareproducts.data.ShareProductData;
+import org.apache.fineract.portfolio.shareproducts.data.ShareProductMarketPriceData;
 import org.apache.fineract.portfolio.shareproducts.service.ShareProductDropdownReadPlatformService;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -71,7 +71,7 @@ import org.springframework.jdbc.core.RowMapper;
 public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlatformService {
 
     private final ApplicationContext applicationContext;
-    private final ChargeReadService chargeReadService;
+    private final ChargeReadPlatformService chargeReadPlatformService;
     private final ShareProductDropdownReadPlatformService shareProductDropdownReadPlatformService;
     private final SavingsAccountReadPlatformService savingsAccountReadPlatformService;
     private final ClientReadPlatformService clientReadPlatformService;
@@ -92,8 +92,9 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
 
         if (productId != null) {
             final ShareProductData productData = (ShareProductData) service.retrieveOne(productId, false);
-            final BigDecimal marketPrice = productData.deriveMarketPrice(DateUtils.getBusinessLocalDate());
-            final Collection<ChargeData> productCharges = this.chargeReadService.retrieveShareProductCharges(productId, clientOfficeId);
+            final BigDecimal marketPrice = deriveMarketPrice(productData);
+            final Collection<ChargeData> productCharges = this.chargeReadPlatformService.retrieveShareProductCharges(productId,
+                    clientOfficeId);
             final Collection<ShareAccountChargeData> charges = convertChargesToShareAccountCharges(productCharges);
             final Collection<EnumOptionData> lockinPeriodFrequencyTypeOptions = this.shareProductDropdownReadPlatformService
                     .retrieveLockinPeriodFrequencyTypeOptions();
@@ -106,10 +107,25 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
                     productData.getNominalShares());
         } else {
             Collection<ProductData> productOptions = service.retrieveAllForLookup();
-            final Collection<ChargeData> chargeOptions = this.chargeReadService.retrieveSharesApplicableCharges(clientOfficeId);
+            final Collection<ChargeData> chargeOptions = this.chargeReadPlatformService.retrieveSharesApplicableCharges(clientOfficeId);
             toReturn = new ShareAccountData(client.getId(), client.getDisplayName(), productOptions, chargeOptions);
         }
         return toReturn;
+    }
+
+    private BigDecimal deriveMarketPrice(final ShareProductData shareProductData) {
+        BigDecimal marketValue = shareProductData.getUnitPrice();
+        Collection<ShareProductMarketPriceData> marketDataSet = shareProductData.getMarketPrice();
+        if (marketDataSet != null && !marketDataSet.isEmpty()) {
+            LocalDate currentDate = DateUtils.getBusinessLocalDate();
+            for (ShareProductMarketPriceData data : marketDataSet) {
+                LocalDate fromDate = data.getFromDate();
+                if (DateUtils.isBefore(fromDate, currentDate)) {
+                    marketValue = data.getShareValue();
+                }
+            }
+        }
+        return marketValue;
     }
 
     @Override
@@ -123,7 +139,7 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
         String serviceName = "share" + ProductsApiConstants.READPLATFORM_NAME;
         ShareProductReadPlatformService service = (ShareProductReadPlatformService) this.applicationContext.getBean(serviceName);
         final ShareProductData productData = (ShareProductData) service.retrieveOne(data.getProductId(), false);
-        final BigDecimal currentMarketPrice = productData.deriveMarketPrice(DateUtils.getBusinessLocalDate());
+        final BigDecimal currentMarketPrice = deriveMarketPrice(productData);
         data.setCurrentMarketPrice(currentMarketPrice);
         if (!includeTemplate) {
             Collection<ShareAccountDividendData> dividends = this.retrieveAssociatedDividends(id);
@@ -139,7 +155,7 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
             final Long clientOfficeId = data.getClientId() != null
                     ? this.clientReadPlatformService.retrieveOne(data.getClientId()).getOfficeId()
                     : null;
-            final Collection<ChargeData> chargeOptions = this.chargeReadService.retrieveSharesApplicableCharges(clientOfficeId);
+            final Collection<ChargeData> chargeOptions = this.chargeReadPlatformService.retrieveSharesApplicableCharges(clientOfficeId);
             data = ShareAccountData.template(data, productOptions, chargeOptions, clientSavingsAccounts, lockinPeriodFrequencyTypeOptions,
                     minimumActivePeriodFrequencyTypeOptions);
         }
@@ -154,7 +170,6 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
 
     @Override
     public Page<AccountData> retrieveAll(final Integer offSet, final Integer limit) {
-        OffsetValidator.validate(offSet);
         final Collection<ShareAccountChargeData> charges = null;
         final Collection<ShareAccountTransactionData> purchasedShares = null;
         ShareAccountMapper mapper = new ShareAccountMapper(charges, purchasedShares);
@@ -344,7 +359,7 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
 
         }
 
-        private String schema() {
+        public String schema() {
             return SHARE_ACCOUNT_SCHEMA;
         }
     }
@@ -439,7 +454,7 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
                     amount, chargeAmount, amountPaid, null);
         }
 
-        private String schema() {
+        public String schema() {
             return PURCHASED_SHARES_SCHEMA;
         }
     }
@@ -466,7 +481,7 @@ public class ShareAccountReadPlatformServiceImpl implements ShareAccountReadPlat
             return new ShareAccountDividendData(id, postedDate, shareAccountData, postedAmount, statusEnum, savingTransactionId);
         }
 
-        private String schema() {
+        public String schema() {
             return SHARE_ACCOUNT_DIVIDEND_SCHEMA;
         }
     }

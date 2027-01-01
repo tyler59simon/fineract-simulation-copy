@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
+import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.Page;
 import org.apache.fineract.infrastructure.core.service.PaginationHelper;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
@@ -44,15 +45,15 @@ import org.springframework.jdbc.core.RowMapper;
 
 public class StandingInstructionHistoryReadServiceImpl implements StandingInstructionHistoryReadService {
 
-    protected final JdbcTemplate jdbcTemplate;
-    protected final DatabaseSpecificSQLGenerator sqlGenerator;
-    protected final ColumnValidator columnValidator;
+    private final JdbcTemplate jdbcTemplate;
+    private final DatabaseSpecificSQLGenerator sqlGenerator;
+    private final ColumnValidator columnValidator;
 
     // mapper
-    protected final StandingInstructionHistoryMapper standingInstructionHistoryMapper;
+    private final StandingInstructionHistoryMapper standingInstructionHistoryMapper;
 
     // pagination
-    protected final PaginationHelper paginationHelper;
+    private final PaginationHelper paginationHelper;
 
     public StandingInstructionHistoryReadServiceImpl(final JdbcTemplate jdbcTemplate, final ColumnValidator columnValidator,
             DatabaseSpecificSQLGenerator sqlGenerator, PaginationHelper paginationHelper) {
@@ -122,7 +123,7 @@ public class StandingInstructionHistoryReadServiceImpl implements StandingInstru
                 sqlBuilder.append(" and ");
             }
             sqlBuilder.append(" atsih.execution_time >= ? ");
-            paramObj.add(standingInstructionDTO.startDateRange());
+            paramObj.add(DateUtils.DEFAULT_DATE_FORMATTER.format(standingInstructionDTO.startDateRange()));
             addAndCaluse = true;
         }
 
@@ -131,7 +132,7 @@ public class StandingInstructionHistoryReadServiceImpl implements StandingInstru
                 sqlBuilder.append(" and ");
             }
             sqlBuilder.append(" atsih.execution_time < ? ");
-            paramObj.add(standingInstructionDTO.endDateRange());
+            paramObj.add(DateUtils.DEFAULT_DATE_FORMATTER.format(standingInstructionDTO.endDateRange()));
             addAndCaluse = true;
         }
 
@@ -199,7 +200,7 @@ public class StandingInstructionHistoryReadServiceImpl implements StandingInstru
             this.schemaSql = sqlBuilder.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.schemaSql;
         }
 

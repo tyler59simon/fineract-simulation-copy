@@ -34,10 +34,10 @@ import org.apache.fineract.infrastructure.jobs.exception.JobExecutionException;
 public class RecalculateInterestPoster implements Callable<Void> {
 
     @Setter
-    protected Collection<Long> loanIds;
+    private Collection<Long> loanIds;
     @Setter
-    protected FineractContext fineractContext;
-    protected final LoanWritePlatformService loanWritePlatformService;
+    private FineractContext fineractContext;
+    private final LoanWritePlatformService loanWritePlatformService;
 
     @Override
     public Void call() throws JobExecutionException {
