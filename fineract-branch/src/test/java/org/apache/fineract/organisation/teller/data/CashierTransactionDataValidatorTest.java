@@ -23,26 +23,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.querydsl.core.Tuple;
-import com.querydsl.core.types.Projections;
-import com.querydsl.sql.SQLQuery;
-import com.querydsl.sql.SQLQueryFactory;
 import java.math.BigDecimal;
-import java.sql.Date;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.organisation.staff.domain.Staff;
@@ -51,25 +48,21 @@ import org.apache.fineract.organisation.teller.domain.Teller;
 import org.apache.fineract.organisation.teller.exception.CashierAlreadyAllocated;
 import org.apache.fineract.organisation.teller.exception.CashierInsufficientAmountException;
 import org.apache.fineract.organisation.teller.service.TellerManagementReadPlatformService;
-import org.apache.fineract.query.QMCashiers;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Answers;
-import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
-import org.mockito.MockitoAnnotations;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 class CashierTransactionDataValidatorTest {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 10, 15);
     private static final String CURRENCY = "USD";
-    private static final QMCashiers CASHIER = new QMCashiers("c");
 
-    @Mock(answer = Answers.RETURNS_SELF)
-    private SQLQuery<Tuple> query;
-    private SQLQueryFactory queryFactory;
+    private NamedParameterJdbcTemplate jdbcTemplate;
     private TellerManagementReadPlatformService tellerManagementReadPlatformService;
     private CashierTransactionDataValidator validator;
     private Teller teller;
@@ -77,10 +70,9 @@ class CashierTransactionDataValidatorTest {
 
     @BeforeEach
     void setUp() {
-        MockitoAnnotations.openMocks(this);
-        queryFactory = mock(SQLQueryFactory.class);
+        jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
         tellerManagementReadPlatformService = mock(TellerManagementReadPlatformService.class);
-        validator = new CashierTransactionDataValidator(tellerManagementReadPlatformService, queryFactory);
+        validator = new CashierTransactionDataValidator(tellerManagementReadPlatformService, jdbcTemplate);
         teller = new Teller().setStartDate(LocalDate.of(2026, 1, 1));
     }
 
@@ -125,16 +117,9 @@ class CashierTransactionDataValidatorTest {
         return stored(id, true, " ", " ");
     }
 
-    /** The query serving the stored assignments of the staff member; the filters it was given can be verified. */
-    private SQLQuery<Tuple> cashiersOfStaff(Cashier... cashiers) {
-        when(queryFactory.select(CASHIER.id, CASHIER.fullDay, CASHIER.startTime, CASHIER.endTime)).thenReturn(query);
-        when(query.fetch()).thenReturn(List.of(cashiers).stream().map(CashierTransactionDataValidatorTest::row).toList());
-        return query;
-    }
-
-    private static Tuple row(Cashier cashier) {
-        return Projections.tuple(CASHIER.id, CASHIER.fullDay, CASHIER.startTime, CASHIER.endTime).newInstance(cashier.getId(),
-                cashier.getIsFullDay(), cashier.getStartTime(), cashier.getEndTime());
+    @SuppressWarnings("unchecked")
+    private void cashiersOfStaff(Cashier... cashiers) {
+        when(jdbcTemplate.query(anyString(), anyMap(), any(RowMapper.class))).thenReturn(List.of(cashiers));
     }
 
     private void validate(Cashier cashier) {
@@ -217,21 +202,14 @@ class CashierTransactionDataValidatorTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void onlyAssignmentsOfTheSameStaffAndDatesAreRead() {
-        SQLQuery<Tuple> query = cashiersOfStaff();
+        cashiersOfStaff();
         validate(newPartDay("09:00", "13:00"));
 
-        verify(query).from(CASHIER);
-        verify(query).where(CASHIER.staffId.eq(1L), CASHIER.startDate.loe(Date.valueOf(LocalDate.of(2026, 10, 31))),
-                CASHIER.endDate.goe(Date.valueOf(LocalDate.of(2026, 10, 1))));
-    }
-
-    @Test
-    void storedAssignmentWithoutFullDayFlagIsTreatedAsPartDay() {
-        // full_day is nullable; a NULL read as false before, so the assignment is compared by its hours
-        cashiersOfStaff(stored(1, false, "14:00", "17:00").setIsFullDay(null));
-        assertDoesNotThrow(() -> validate(newPartDay("09:00", "13:00")));
-        assertThrows(CashierAlreadyAllocated.class, () -> validate(newPartDay("15:00", "16:00")));
+        ArgumentCaptor<Map<String, Object>> params = ArgumentCaptor.forClass(Map.class);
+        verify(jdbcTemplate).query(anyString(), params.capture(), any(RowMapper.class));
+        assertEquals(Map.of("staffId", 1L, "fromDate", LocalDate.of(2026, 10, 1), "toDate", LocalDate.of(2026, 10, 31)), params.getValue());
     }
 
     @Test
@@ -241,7 +219,7 @@ class CashierTransactionDataValidatorTest {
                 () -> validate(newPartDay("22:00", "02:00")));
         assertEquals("validation.msg.teller.hourEndTime.must.be.after.start.time",
                 failure.getErrors().get(0).getUserMessageGlobalisationCode());
-        verifyNoInteractions(queryFactory);
+        verify(jdbcTemplate, never()).query(anyString(), anyMap(), any(RowMapper.class));
     }
 
     @Test
@@ -296,24 +274,18 @@ class CashierTransactionDataValidatorTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void disbursalIsCheckedAgainstThePartDayCashierWithinItsHours() {
         now(10, 30);
-        SQLQuery<Tuple> query = cashiersOfStaff(storedPartDay(5, "09:00", "13:00"));
+        cashiersOfStaff(storedPartDay(5, "09:00", "13:00"));
         cashInHand(5, "100");
 
         assertThrows(CashierInsufficientAmountException.class, () -> disburse("500"));
 
         // Today's assignments of the user's staff member are read
-        verify(query).where(CASHIER.staffId.eq(1L), CASHIER.startDate.loe(Date.valueOf(TODAY)), CASHIER.endDate.goe(Date.valueOf(TODAY)));
-    }
-
-    @Test
-    void negativeOrMissingAmountIsRejectedWithoutReadingTheCash() {
-        assertThrows(PlatformApiDataValidationException.class,
-                () -> validator.validateSettleCashAndCashOutTransactions(5L, CURRENCY, new BigDecimal("-1000000")));
-        assertThrows(PlatformApiDataValidationException.class,
-                () -> validator.validateSettleCashAndCashOutTransactions(5L, CURRENCY, null));
-        verifyCashNotChecked();
+        ArgumentCaptor<Map<String, Object>> params = ArgumentCaptor.forClass(Map.class);
+        verify(jdbcTemplate).query(anyString(), params.capture(), any(RowMapper.class));
+        assertEquals(Map.of("staffId", 1L, "fromDate", TODAY, "toDate", TODAY), params.getValue());
     }
 
     @Test

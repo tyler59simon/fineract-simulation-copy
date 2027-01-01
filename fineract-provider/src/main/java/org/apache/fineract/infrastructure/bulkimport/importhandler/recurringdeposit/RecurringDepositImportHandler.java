@@ -24,15 +24,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.bulkimport.constants.RecurringDepositConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandlerUtils;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.helper.DateSerializer;
@@ -75,38 +72,29 @@ public class RecurringDepositImportHandler implements ImportHandler {
         List<SavingsApproval> approvalDates = new ArrayList<>();
         List<SavingsActivation> activationDates = new ArrayList<>();
         List<String> statuses = new ArrayList<>();
-        AtomicInteger errorCount = new AtomicInteger();
-        readExcelFile(workbook, savings, approvalDates, activationDates, statuses, locale, dateFormat, errorCount);
-        return importEntity(workbook, savings, approvalDates, activationDates, statuses, dateFormat, errorCount.get());
+        readExcelFile(workbook, savings, approvalDates, activationDates, statuses, locale, dateFormat);
+        return importEntity(workbook, savings, approvalDates, activationDates, statuses, dateFormat);
     }
 
     private void readExcelFile(final Workbook workbook, final List<RecurringDepositAccountData> savings,
             final List<SavingsApproval> approvalDates, final List<SavingsActivation> activationDates, final List<String> statuses,
-            final String locale, final String dateFormat, final AtomicInteger errorCount) {
+            final String locale, final String dateFormat) {
         Sheet savingsSheet = workbook.getSheet(TemplatePopulateImportConstants.RECURRING_DEPOSIT_SHEET_NAME);
-        Integer noOfEntries = BulkImportTemplateLayout.of(GlobalEntityType.RECURRING_DEPOSIT_ACCOUNTS).countRows(savingsSheet);
+        Integer noOfEntries = ImportHandlerUtils.getNumberOfRows(savingsSheet, TemplatePopulateImportConstants.ROWHEADER_INDEX);
         for (int rowIndex = 1; rowIndex <= noOfEntries; rowIndex++) {
             Row row;
             row = savingsSheet.getRow(rowIndex);
             if (ImportHandlerUtils.isNotImported(row, RecurringDepositConstants.STATUS_COL)) {
-                try {
-                    String status = ImportHandlerUtils.readAsString(RecurringDepositConstants.STATUS_COL, row);
-                    RecurringDepositAccountData savingsAccount = readSavings(workbook, row, locale, dateFormat);
-                    SavingsApproval approvalDate = readSavingsApproval(row, locale, dateFormat);
-                    SavingsActivation activationDate = readSavingsActivation(row, locale, dateFormat);
-                    statuses.add(status);
-                    savings.add(savingsAccount);
-                    approvalDates.add(approvalDate);
-                    activationDates.add(activationDate);
-                } catch (RuntimeException re) {
-                    ImportHandlerUtils.logReadExcelError(re, savingsSheet, rowIndex, RecurringDepositConstants.STATUS_COL, errorCount);
-                }
+                savings.add(readSavings(workbook, row, statuses, locale, dateFormat));
+                approvalDates.add(readSavingsApproval(row, locale, dateFormat));
+                activationDates.add(readSavingsActivation(row, locale, dateFormat));
             }
         }
+
     }
 
     private SavingsActivation readSavingsActivation(final Row row, final String locale, final String dateFormat) {
-        LocalDate activationDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.ACTIVATION_DATE_COL, row, dateFormat, locale);
+        LocalDate activationDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.ACTIVATION_DATE_COL, row);
         if (activationDate != null) {
             return SavingsActivation.importInstance(activationDate, row.getRowNum(), locale, dateFormat);
         } else {
@@ -115,7 +103,7 @@ public class RecurringDepositImportHandler implements ImportHandler {
     }
 
     private SavingsApproval readSavingsApproval(final Row row, final String locale, final String dateFormat) {
-        LocalDate approvalDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.APPROVED_DATE_COL, row, dateFormat, locale);
+        LocalDate approvalDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.APPROVED_DATE_COL, row);
         if (approvalDate != null) {
             return SavingsApproval.importInstance(approvalDate, row.getRowNum(), locale, dateFormat);
         } else {
@@ -123,14 +111,15 @@ public class RecurringDepositImportHandler implements ImportHandler {
         }
     }
 
-    private RecurringDepositAccountData readSavings(final Workbook workbook, final Row row, final String locale, final String dateFormat) {
+    private RecurringDepositAccountData readSavings(final Workbook workbook, final Row row, final List<String> statuses,
+            final String locale, final String dateFormat) {
 
         String productName = ImportHandlerUtils.readAsString(RecurringDepositConstants.PRODUCT_COL, row);
         Long productId = ImportHandlerUtils.getIdByName(workbook.getSheet(TemplatePopulateImportConstants.PRODUCT_SHEET_NAME), productName);
         String fieldOfficerName = ImportHandlerUtils.readAsString(RecurringDepositConstants.FIELD_OFFICER_NAME_COL, row);
         Long fieldOfficerId = ImportHandlerUtils.getIdByName(workbook.getSheet(TemplatePopulateImportConstants.STAFF_SHEET_NAME),
                 fieldOfficerName);
-        LocalDate submittedOnDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.SUBMITTED_ON_DATE_COL, row, dateFormat, locale);
+        LocalDate submittedOnDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.SUBMITTED_ON_DATE_COL, row);
         String interestCompoundingPeriodType = ImportHandlerUtils.readAsString(RecurringDepositConstants.INTEREST_COMPOUNDING_PERIOD_COL,
                 row);
         Long interestCompoundingPeriodTypeId = null;
@@ -239,8 +228,7 @@ public class RecurringDepositImportHandler implements ImportHandler {
             }
             recurringFrequencyTypeEnum = new EnumOptionData(recurringFrequencyTypeId, null, null);
         }
-        LocalDate depositStartDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.DEPOSIT_START_DATE_COL, row, dateFormat,
-                locale);
+        LocalDate depositStartDate = ImportHandlerUtils.readAsDate(RecurringDepositConstants.DEPOSIT_START_DATE_COL, row);
         Boolean allowWithdrawal = ImportHandlerUtils.readAsBoolean(RecurringDepositConstants.ALLOW_WITHDRAWAL_COL, row);
         Boolean isMandatoryDeposit = ImportHandlerUtils.readAsBoolean(RecurringDepositConstants.IS_MANDATORY_DEPOSIT_COL, row);
         Boolean inheritCalendar = ImportHandlerUtils.readAsBoolean(RecurringDepositConstants.FREQ_SAME_AS_GROUP_CENTER_COL, row);
@@ -256,10 +244,10 @@ public class RecurringDepositImportHandler implements ImportHandler {
             if (ImportHandlerUtils.readAsDouble(RecurringDepositConstants.CHARGE_AMOUNT_1, row) != null) {
                 charges.add(new SavingsAccountChargeData(ImportHandlerUtils.readAsLong(RecurringDepositConstants.CHARGE_ID_1, row),
                         BigDecimal.valueOf(ImportHandlerUtils.readAsDouble(RecurringDepositConstants.CHARGE_AMOUNT_1, row)),
-                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_1, row, dateFormat, locale)));
+                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_1, row)));
             } else {
                 charges.add(new SavingsAccountChargeData(ImportHandlerUtils.readAsLong(RecurringDepositConstants.CHARGE_ID_1, row), null,
-                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_1, row, dateFormat, locale)));
+                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_1, row)));
             }
         }
 
@@ -267,12 +255,14 @@ public class RecurringDepositImportHandler implements ImportHandler {
             if (ImportHandlerUtils.readAsDouble(RecurringDepositConstants.CHARGE_AMOUNT_2, row) != null) {
                 charges.add(new SavingsAccountChargeData(ImportHandlerUtils.readAsLong(RecurringDepositConstants.CHARGE_ID_2, row),
                         BigDecimal.valueOf(ImportHandlerUtils.readAsDouble(RecurringDepositConstants.CHARGE_AMOUNT_2, row)),
-                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_2, row, dateFormat, locale)));
+                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_2, row)));
             } else {
                 charges.add(new SavingsAccountChargeData(ImportHandlerUtils.readAsLong(RecurringDepositConstants.CHARGE_ID_2, row), null,
-                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_2, row, dateFormat, locale)));
+                        ImportHandlerUtils.readAsDate(RecurringDepositConstants.CHARGE_DUE_DATE_2, row)));
             }
         }
+        String status = ImportHandlerUtils.readAsString(RecurringDepositConstants.STATUS_COL, row);
+        statuses.add(status);
         Long clientId = ImportHandlerUtils.getIdByName(workbook.getSheet(TemplatePopulateImportConstants.CLIENT_SHEET_NAME), clientName);
         return RecurringDepositAccountData.importInstance(clientId, productId, fieldOfficerId, submittedOnDate,
                 interestCompoundingPeriodTypeEnum, interestPostingPeriodTypeEnum, interestCalculationTypeEnum,
@@ -283,10 +273,10 @@ public class RecurringDepositImportHandler implements ImportHandler {
 
     private Count importEntity(final Workbook workbook, final List<RecurringDepositAccountData> savings,
             final List<SavingsApproval> approvalDates, final List<SavingsActivation> activationDates, final List<String> statuses,
-            final String dateFormat, final int readErrorCount) {
-        int errorCount = readErrorCount;
+            final String dateFormat) {
         Sheet savingsSheet = workbook.getSheet(TemplatePopulateImportConstants.RECURRING_DEPOSIT_SHEET_NAME);
         int successCount = 0;
+        int errorCount = 0;
         int progressLevel = 0;
         Long savingsId = null;
         String errorMessage = "";

@@ -70,7 +70,7 @@ import org.apache.fineract.portfolio.loanaccount.loanschedule.data.LoanScheduleD
 import org.apache.fineract.portfolio.loanaccount.repository.LoanCapitalizedIncomeBalanceRepository;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanChargeValidator;
 import org.apache.fineract.portfolio.loanaccount.service.LoanAssembler;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementDataReadService;
+import org.apache.fineract.portfolio.loanaccount.service.LoanReadPlatformService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanRepaymentScheduleService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanScheduleService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanUtilService;
@@ -98,7 +98,7 @@ public class LoanReAgingService {
     private final ReprocessLoanTransactionsService reprocessLoanTransactionsService;
     private final CodeValueRepository codeValueRepository;
     private final LoanRepaymentScheduleService loanRepaymentScheduleService;
-    private final LoanDisbursementDataReadService loanDisbursementDataReadService;
+    private final LoanReadPlatformService loanReadPlatformService;
     private final LoanCapitalizedIncomeBalanceRepository loanCapitalizedIncomeBalanceRepository;
 
     public CommandProcessingResult reAge(final Long loanId, final JsonCommand command) {
@@ -156,7 +156,7 @@ public class LoanReAgingService {
         final RepaymentScheduleRelatedLoanData repaymentScheduleRelatedLoanData = new RepaymentScheduleRelatedLoanData(
                 loan.getDisbursementDate(), loan.getDisbursementDate(), currencyData, loan.getPrincipal().getAmount(),
                 loan.getInArrearsTolerance().getAmount(), ZERO);
-        final Collection<DisbursementData> disbursementData = loanDisbursementDataReadService.retrieveLoanDisbursementDetails(loan.getId());
+        final Collection<DisbursementData> disbursementData = loanReadPlatformService.retrieveLoanDisbursementDetails(loan.getId());
         final Collection<LoanTransactionRepaymentPeriodData> capitalizedIncomeData = loanCapitalizedIncomeBalanceRepository
                 .findRepaymentPeriodDataByLoanId(loan.getId());
         final List<LoanRepaymentScheduleInstallment> sortedInstallments = loan.getRepaymentScheduleInstallments().stream()
@@ -178,13 +178,11 @@ public class LoanReAgingService {
         if (reAgeTransaction == null) {
             throw new LoanTransactionNotFoundException("Re-Age transaction for loan was not found");
         }
-        // reversed first, so that the regenerated schedule no longer counts it: the installment fee waivers made on its
-        // installments are then waived again on the regular installments
-        reverseReAgeTransaction(reAgeTransaction, command);
         if (loan.isProgressiveSchedule()) {
             final ScheduleGeneratorDTO scheduleGeneratorDTO = loanUtilService.buildScheduleGeneratorDTO(loan, null);
             loanScheduleService.regenerateRepaymentSchedule(loan, scheduleGeneratorDTO);
         }
+        reverseReAgeTransaction(reAgeTransaction, command);
         loanTransactionRepository.saveAndFlush(reAgeTransaction);
         reprocessLoanTransactionsService.reprocessTransactions(loan);
         loan.updateLoanScheduleDependentDerivedFields();
@@ -298,7 +296,8 @@ public class LoanReAgingService {
 
     private LoanTransaction createReAgeTransactionFromPreviewRequest(final Loan loan, final ReAgePreviewRequest reAgePreviewRequest) {
         LocalDate transactionDate = DateUtils.getBusinessLocalDate();
-        final Locale locale = resolveLocale(reAgePreviewRequest.getLocale());
+        final Locale locale = reAgePreviewRequest.getLocale() != null ? Locale.forLanguageTag(reAgePreviewRequest.getLocale())
+                : Locale.getDefault();
         final LocalDate startDate = JsonParserHelper.convertFrom(reAgePreviewRequest.getStartDate(), LoanReAgingApiConstants.startDate,
                 reAgePreviewRequest.getDateFormat(), locale);
         if (transactionDate.isAfter(startDate)) {
@@ -320,7 +319,7 @@ public class LoanReAgingService {
     private LoanReAgeParameter createReAgeParameterFromPreviewRequest(final LoanTransaction reAgeTransaction,
             final ReAgePreviewRequest reAgePreviewRequest) {
         final PeriodFrequencyType periodFrequencyType = PeriodFrequencyType.valueOf(reAgePreviewRequest.getFrequencyType());
-        final Locale locale = resolveLocale(reAgePreviewRequest.getLocale());
+        final Locale locale = Optional.ofNullable(reAgePreviewRequest.getLocale()).map(Locale::forLanguageTag).orElse(Locale.getDefault());
         final LocalDate startDate = JsonParserHelper.convertFrom(reAgePreviewRequest.getStartDate(), LoanReAgingApiConstants.startDate,
                 reAgePreviewRequest.getDateFormat(), locale);
         final Integer numberOfInstallments = reAgePreviewRequest.getNumberOfInstallments();
@@ -331,10 +330,6 @@ public class LoanReAgingService {
 
         return new LoanReAgeParameter(reAgeTransaction, periodFrequencyType, periodFrequencyNumber, startDate, numberOfInstallments,
                 reAgeInterestHandlingType, null);
-    }
-
-    private Locale resolveLocale(final String locale) {
-        return locale != null ? Locale.forLanguageTag(locale.replace('_', '-')) : Locale.getDefault();
     }
 
     private void validateUserProvidedTransactionAmount(BigDecimal userProvidedTxnAmount, LoanTransaction reAgeTransaction) {

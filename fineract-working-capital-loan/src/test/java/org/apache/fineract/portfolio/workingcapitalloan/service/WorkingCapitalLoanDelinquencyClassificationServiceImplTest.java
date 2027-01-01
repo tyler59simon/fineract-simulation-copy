@@ -61,9 +61,8 @@ class WorkingCapitalLoanDelinquencyClassificationServiceImplTest {
     private final WorkingCapitalLoan loan = mock(WorkingCapitalLoan.class, RETURNS_DEEP_STUBS);
     private WorkingCapitalLoanDelinquencyClassificationServiceImpl service;
 
-    // Identity on purpose: the saveAll stub stores each tag instance once
     @BeforeEach
-    @SuppressWarnings({ "unchecked", "ReferenceEquality" })
+    @SuppressWarnings("unchecked")
     void setUp() {
         when(tagHistoryRepository.findByRangeScheduleAndLiftedOnDateOrderByAddedOnDateAsc(any(), isNull()))
                 .thenAnswer(invocation -> tagHistory.stream().filter(tag -> tag.getLiftedOnDate() == null)

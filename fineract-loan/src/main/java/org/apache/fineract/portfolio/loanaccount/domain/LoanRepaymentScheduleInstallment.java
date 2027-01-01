@@ -27,8 +27,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.LocalDate;
-import java.util.Collection;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -42,7 +43,6 @@ import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
-import org.apache.fineract.portfolio.loanaccount.calculate.ProratedInterestCalculator;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.data.InterestRecalculationAdditionalDetailData;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleModelPeriod;
 import org.apache.fineract.portfolio.loanproduct.domain.AllocationType;
@@ -353,8 +353,13 @@ public class LoanRepaymentScheduleInstallment extends AbstractAuditableWithUTCDa
         if (!interestCharged.isGreaterThanZero()) {
             return interestCharged;
         }
+        final long daysInInstallment = ChronoUnit.DAYS.between(getFromDate(), getDueDate());
+        final long daysTillDate = ChronoUnit.DAYS.between(getFromDate(), date);
+        final MathContext mc = MoneyHelper.getMathContext();
+        final Money prorated = Money.of(currency, interestCharged.getAmount().divide(BigDecimal.valueOf(daysInInstallment), mc)
+                .multiply(BigDecimal.valueOf(daysTillDate), mc), mc);
         final Money interestSettled = interestCharged.minus(getInterestOutstanding(currency));
-        return ProratedInterestCalculator.calculate(interestCharged, getFromDate(), getDueDate(), date, interestSettled);
+        return prorated.isGreaterThan(interestSettled) ? prorated : interestSettled;
     }
 
     public Money getInterestOutstandingProratedTill(final LocalDate date, final MonetaryCurrency currency) {
@@ -1168,15 +1173,7 @@ public class LoanRepaymentScheduleInstallment extends AbstractAuditableWithUTCDa
         // Reset fields and relations
         resetBalances();
         updateLoanCompoundingDetails(InterestRecalculationAdditionalDetailData.toEntities(period.getLoanCompoundingDetails()));
-        if (isReAged() || isAdditional()) {
-            // The transaction processor made these installment charges for the re-age or the additional installment.
-            // They are stale once this becomes a regular installment again, so they leave their loan charge too
-            removeInstallmentCharges();
-        } else {
-            // The loan charge made these installment charges, so they stay with it: recalculating the loan charge
-            // replaces them, and a waived loan charge, which is not recalculated, keeps its waiver in them
-            getInstallmentCharges().clear();
-        }
+        getInstallmentCharges().clear();
         getPostDatedChecks().clear();
         // Update fields
         setFromDate(period.periodFromDate());
@@ -1192,8 +1189,6 @@ public class LoanRepaymentScheduleInstallment extends AbstractAuditableWithUTCDa
         setReAged(false);
     }
 
-    // Identity on purpose: copying an installment onto itself is a no-op
-    @SuppressWarnings("ReferenceEquality")
     public void copyFrom(final LoanRepaymentScheduleInstallment installment) {
         if (installment == this || nonNullAndEqual(getId(), installment.getId())) {
             return;
@@ -1281,28 +1276,7 @@ public class LoanRepaymentScheduleInstallment extends AbstractAuditableWithUTCDa
                         .findAny().ifPresentOrElse(retainedInstallmentCharges::add, () -> retainedInstallmentCharges.add(nic));
             });
         }
-        detachFromLoanCharges(getInstallmentCharges().stream().filter(ic -> !retainedInstallmentCharges.contains(ic)).toList());
         setInstallmentCharges(retainedInstallmentCharges);
-    }
-
-    /**
-     * Removes the installment charges of this installment, from the loan charges they belong to as well. Call it when
-     * the installment leaves the repayment schedule.
-     */
-    public void removeInstallmentCharges() {
-        detachFromLoanCharges(List.copyOf(getInstallmentCharges()));
-        getInstallmentCharges().clear();
-    }
-
-    /**
-     * An installment charge is held by its installment and by its loan charge, and both remove orphans. One that leaves
-     * the installment, or whose installment leaves the schedule, is deleted, so it must leave the loan charge too: left
-     * there, the loan charge still holds the deleted row, and saving the loan either fails or keeps the row and its
-     * installment.
-     */
-    private static void detachFromLoanCharges(final Collection<LoanInstallmentCharge> installmentCharges) {
-        installmentCharges.stream().filter(ic -> ic.getLoanCharge() != null)
-                .forEach(ic -> ic.getLoanCharge().getLoanInstallmentCharge().remove(ic));
     }
 
     private void updatePostDatedChecks(Set<PostDatedChecks> postDatedChecks) {
