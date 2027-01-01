@@ -62,9 +62,9 @@ public class DatabaseSpecificSQLGenerator {
 
     public String escape(String arg) {
         if (databaseTypeResolver.isMySQL()) {
-            return format("`%s`", arg.replace("`", "``"));
+            return format("`%s`", arg);
         } else if (databaseTypeResolver.isPostgreSQL()) {
-            return format("\"%s\"", arg.replace("\"", "\"\""));
+            return format("\"%s\"", arg);
         }
         return arg;
     }
