@@ -50,7 +50,6 @@ import org.apache.fineract.portfolio.loanaccount.domain.transactionprocessor.imp
 import org.apache.fineract.portfolio.loanaccount.loanschedule.data.LoanScheduleDTO;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanApplicationTerms;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleGenerator;
-import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.ScheduledDateGenerator;
 import org.apache.fineract.portfolio.loanaccount.mapper.LoanTermVariationsMapper;
 import org.apache.fineract.portfolio.loanproduct.calc.data.ProgressiveLoanInterestScheduleModel;
 import org.apache.fineract.portfolio.loanproduct.domain.InterestMethod;
@@ -67,7 +66,6 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
     private final LoanTermVariationsMapper loanMapper;
     private final InterestScheduleModelRepositoryWrapper modelRepository;
     private final LoanTransactionService loanTransactionService;
-    private final ScheduledDateGenerator scheduledDateGenerator;
 
     @Override
     public boolean canProcessLatestTransactionOnly(Loan loan, LoanTransaction loanTransaction,
@@ -123,9 +121,7 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
             Pair<ChangedTransactionDetail, ProgressiveLoanInterestScheduleModel> result = advancedProcessor
                     .reprocessProgressiveLoanTransactions(disbursementDate, currentDate, loanTransactions, currency, installments, charges);
             if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
-                final Loan loan = getLoan(loanTransactions, installments, charges);
-                modelRepository.writeInterestScheduleModel(loan, result.getRight());
-                updateInterestRecalculatedOn(loan);
+                modelRepository.writeInterestScheduleModel(getLoan(loanTransactions, installments, charges), result.getRight());
             }
             return result.getLeft();
         } else {
@@ -158,13 +154,6 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
 
         return loanScheduleGenerator.rescheduleNextInstallments(mc, loanApplicationTerms, loan, generatorDTO.getHolidayDetailDTO(),
                 loanRepaymentScheduleTransactionProcessor, generatorDTO.getRecalculateFrom(), generatorDTO.getRecalculateTill());
-    }
-
-    @Override
-    public LocalDate calculatePrepaymentCutoff(ScheduleGeneratorDTO scheduleGeneratorDTO, LocalDate onDate, Loan loan) {
-        LoanApplicationTerms loanApplicationTerms = loanMapper.constructLoanApplicationTerms(scheduleGeneratorDTO, loan);
-        return scheduledDateGenerator.getPrepaymentInterestCalculationDate(onDate, loanApplicationTerms,
-                scheduleGeneratorDTO.getHolidayDetailDTO());
     }
 
     @Override
@@ -322,15 +311,8 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
         advancedProcessor.applyTransactionChanges(progressiveContext);
         if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             modelRepository.writeInterestScheduleModel(loan, model);
-            updateInterestRecalculatedOn(loan);
         }
         return result;
-    }
-
-    private static void updateInterestRecalculatedOn(final Loan loan) {
-        if (loan.isInterestBearingAndInterestRecalculationEnabled() && !loan.isNpa()) {
-            loan.setInterestRecalculatedOn(DateUtils.getBusinessLocalDate());
-        }
     }
 
     private Money getTotalRefundInterestAmount(Loan loan) {

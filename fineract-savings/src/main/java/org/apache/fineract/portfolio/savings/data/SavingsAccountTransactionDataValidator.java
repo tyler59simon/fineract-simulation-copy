@@ -57,7 +57,6 @@ import org.apache.fineract.infrastructure.core.exception.InvalidJsonException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.portfolio.savings.SavingsApiConstants;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountSubStatusEnum;
@@ -279,14 +278,12 @@ public class SavingsAccountTransactionDataValidator {
             lienAllowed = this.fromApiJsonHelper.extractBooleanNamed(lienAllowedParamName, element);
             if (isAccountLienEnabled) {
                 if (isOverdraftEnabled) {
-                    // max_allowed_lien_limit and overdraft_limit are both nullable, and a lien limit sent as 0 is
-                    // stored as null, so neither can be dereferenced here.
-                    if (MathUtil.isGreaterThan(account.getOverdraftLimit(), account.getMaxAllowedLienLimit())) {
+                    if (account.getOverdraftLimit().compareTo(account.getMaxAllowedLienLimit()) > 0) {
                         baseDataValidator.reset().failWithCodeNoParameterAddedToErrorCode(
                                 "Overdraft.limit.can.not.be.greater.than.lien.limit", account.getId());
                     }
                 }
-                if (MathUtil.isGreaterThan(amount, account.getMaxAllowedLienLimit())) {
+                if (amount.compareTo(account.getMaxAllowedLienLimit()) > 0) {
                     baseDataValidator.reset().failWithCodeNoParameterAddedToErrorCode("lien.limit.exceeded", account.getId());
                 }
             } else {
