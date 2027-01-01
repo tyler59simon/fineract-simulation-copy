@@ -55,7 +55,7 @@ public class SmsCampaignDropdownReadPlatformServiceImpl implements SmsCampaignDr
 
     @Autowired
     public SmsCampaignDropdownReadPlatformServiceImpl(final SmsConfigUtils smsConfigUtils) {
-        this.restTemplate = SmsConfigUtils.createGatewayRestTemplate();
+        this.restTemplate = new RestTemplate();
         this.smsConfigUtils = smsConfigUtils;
     }
 

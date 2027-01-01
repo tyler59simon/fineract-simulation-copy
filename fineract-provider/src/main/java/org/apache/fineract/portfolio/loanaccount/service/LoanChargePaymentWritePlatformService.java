@@ -104,7 +104,6 @@ public class LoanChargePaymentWritePlatformService {
     private final LoanAccountService loanAccountService;
     private final LoanJournalEntryPoster loanJournalEntryPoster;
     private final LoanChargeWriteHelper loanChargeWriteHelper;
-    private final LoanDeferredChargeWritePlatformService loanDeferredChargeWritePlatformService;
 
     @Transactional
     public CommandProcessingResult payLoanCharge(final Long loanId, Long loanChargeId, final JsonCommand command,
@@ -115,7 +114,7 @@ public class LoanChargePaymentWritePlatformService {
             loanChargeId = command.longValueOfParameterNamed("chargeId");
         }
         final Loan loan = this.loanAssembler.assembleFromInUserScope(loanId);
-        this.loanUtilService.checkClientOrGroupActive(loan);
+        this.loanChargeWriteHelper.checkClientOrGroupActive(loan);
         final LoanCharge loanCharge = this.loanChargeWriteHelper.retrieveLoanChargeBy(loanId, loanChargeId);
         final ExternalId externalId = externalIdFactory.createFromCommand(command, LoanApiConstants.externalIdParameterName);
 
@@ -298,8 +297,6 @@ public class LoanChargePaymentWritePlatformService {
             }
         }
         if (newChargeRefundTxn != null) {
-            loanDeferredChargeWritePlatformService.applyChargeRefund(loanCharge, newChargeRefundTxn);
-            loanJournalEntryPoster.postJournalEntriesForLoanTransaction(newChargeRefundTxn, false, false);
             businessEventNotifierService.notifyPostBusinessEvent(new LoanBalanceChangedBusinessEvent(newChargeRefundTxn.getLoan()));
         }
         businessEventNotifierService.notifyPostBusinessEvent(new LoanChargeRefundBusinessEvent(newChargeRefundTxn));
@@ -309,12 +306,6 @@ public class LoanChargePaymentWritePlatformService {
     private LoanTransaction applyChargeAdjustment(final Loan loan, final LoanCharge loanCharge, final BigDecimal transactionAmount,
             final LocalDate transactionDate, final ExternalId txnExternalId, PaymentDetail paymentDetail) {
         businessEventNotifierService.notifyPreBusinessEvent(new LoanChargeAdjustmentPreBusinessEvent(loan));
-
-        // An amortized charge that is due already but not deferred by COB yet: defer it first, so that the charge
-        // adjustment reduces the deferred income.
-        if (loanCharge.isSpecifiedDueDate()) {
-            loanDeferredChargeWritePlatformService.createForEffectiveCharge(loan, loanCharge, loanCharge.getDueLocalDate());
-        }
 
         LoanTransaction loanChargeAdjustmentTransaction = LoanTransaction.chargeAdjustment(loan, transactionAmount, transactionDate,
                 txnExternalId, paymentDetail);
@@ -333,8 +324,6 @@ public class LoanChargePaymentWritePlatformService {
         }
         loan.addLoanTransaction(loanChargeAdjustmentTransaction);
         loanAccountService.saveLoanTransactionWithDataIntegrityViolationChecks(loanChargeAdjustmentTransaction);
-        loanDeferredChargeWritePlatformService.applyChargeLifecycleAdjustment(loanCharge, loanChargeAdjustmentTransaction,
-                transactionAmount);
         loanLifecycleStateMachine.determineAndTransition(loan, loan.getLastUserTransactionDate());
 
         loanAccountService.saveAndFlushLoanWithDataIntegrityViolationChecks(loan);
@@ -348,7 +337,7 @@ public class LoanChargePaymentWritePlatformService {
         final Loan loan = loanCharge.getLoan();
         loanChargeValidator.validateLoanStatusForChargeAdjustment(loan);
         loanChargeValidator.validateChargeAdjustmentAmount(loanCharge, transactionAmount, null);
-        this.loanUtilService.checkClientOrGroupActive(loan);
+        this.loanChargeWriteHelper.checkClientOrGroupActive(loan);
         loanDownPaymentTransactionValidator.validateAccountStatus(loan, LoanEvent.LOAN_CHARGE_ADJUSTMENT);
     }
 

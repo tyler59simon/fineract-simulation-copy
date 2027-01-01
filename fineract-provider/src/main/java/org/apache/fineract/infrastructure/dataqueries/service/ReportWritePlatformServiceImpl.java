@@ -34,7 +34,6 @@ import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
-import org.apache.fineract.infrastructure.dataqueries.data.ReportDataValidator;
 import org.apache.fineract.infrastructure.dataqueries.domain.Report;
 import org.apache.fineract.infrastructure.dataqueries.domain.ReportParameter;
 import org.apache.fineract.infrastructure.dataqueries.domain.ReportParameterRepository;
@@ -219,9 +218,7 @@ public class ReportWritePlatformServiceImpl implements ReportWritePlatformServic
         final boolean useReport = command.parameterExists("useReport") && command.booleanPrimitiveValueOfParameterNamed("useReport");
         final String reportSql = optionalString(command, "reportSql");
 
-        final Report report = new Report(reportName, reportType, reportSubType, reportCategory, description, useReport, reportSql);
-        ReportDataValidator.validate(report, reportTypes);
-        return report;
+        return new Report(reportName, reportType, reportSubType, reportCategory, description, useReport, reportSql, reportTypes);
     }
 
     private static String optionalString(final JsonCommand command, final String paramName) {
@@ -282,7 +279,7 @@ public class ReportWritePlatformServiceImpl implements ReportWritePlatformServic
             }
         }
 
-        ReportDataValidator.validate(report, reportTypes);
+        report.validate(reportTypes);
 
         if (!changes.isEmpty() && report.isCoreReport()) {
             for (final String key : changes.keySet()) {
@@ -307,7 +304,8 @@ public class ReportWritePlatformServiceImpl implements ReportWritePlatformServic
         }
 
         LOG.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.report.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.report.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private Set<ReportParameterUsage> assembleSetOfReportParameterUsages(final Report report, final JsonCommand command) {
