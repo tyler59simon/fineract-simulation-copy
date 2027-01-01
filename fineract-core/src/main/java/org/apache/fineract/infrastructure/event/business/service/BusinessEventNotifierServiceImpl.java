@@ -18,12 +18,11 @@
  */
 package org.apache.fineract.infrastructure.event.business.service;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Stack;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -58,7 +57,7 @@ public class BusinessEventNotifierServiceImpl implements BusinessEventNotifierSe
 
     private final ExternalEventService externalEventService;
     private final FineractProperties fineractProperties;
-    private final ThreadLocal<Deque<List<BusinessEventWithContext>>> transactionBusinessEvents = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Stack<List<BusinessEventWithContext>>> transactionBusinessEvents = ThreadLocal.withInitial(Stack::new);
     private final TransactionHelper transactionHelper;
     private final ExternalBusinessEventConfigurationService externalBusinessEventConfigurationService;
 
@@ -266,21 +265,7 @@ public class BusinessEventNotifierServiceImpl implements BusinessEventNotifierSe
 
     @Override
     public void afterBegin(TransactionExecution transaction, Throwable beginFailure) {
-        if (beginFailure != null) {
-            // The transaction never started, so neither afterCommit nor afterRollback follows to take a frame back
-            // off the stack. Pushing one here would leave it on the pooled thread for the rest of its life, and a
-            // database outage would add one per attempt.
-            return;
-        }
         transactionBusinessEvents.get().push(new ArrayList<>());
-    }
-
-    /**
-     * Visible for testing: how many transaction frames this thread is holding. One is pushed when a transaction begins
-     * and taken back when it completes, so between transactions this is zero.
-     */
-    int pendingTransactionFrames() {
-        return transactionBusinessEvents.get().size();
     }
 
     @Override
