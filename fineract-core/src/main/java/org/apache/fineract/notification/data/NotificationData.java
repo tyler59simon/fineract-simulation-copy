@@ -20,12 +20,10 @@ package org.apache.fineract.notification.data;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
 import java.util.Set;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
-import org.apache.fineract.infrastructure.core.service.DateUtils;
 
 @Data
 @NoArgsConstructor
@@ -44,7 +42,6 @@ public class NotificationData implements Serializable {
     private boolean isSystemGenerated;
     private String tenantIdentifier;
     private String createdAt;
-    private OffsetDateTime createdAtTenant;
     private Long officeId;
     private Set<Long> userIds;
 
@@ -59,11 +56,5 @@ public class NotificationData implements Serializable {
         this.isSystemGenerated = isSystemGenerated;
         this.isRead = isRead;
         this.createdAt = createdAt == null ? null : createdAt.toString();
-        this.createdAtTenant = createdAt == null ? null : toTenantDateTime(createdAt);
-    }
-
-    private static OffsetDateTime toTenantDateTime(final LocalDateTime systemDateTime) {
-        return systemDateTime.atZone(DateUtils.getSystemZoneId()).withZoneSameInstant(DateUtils.getDateTimeZoneOfTenant())
-                .toOffsetDateTime();
     }
 }

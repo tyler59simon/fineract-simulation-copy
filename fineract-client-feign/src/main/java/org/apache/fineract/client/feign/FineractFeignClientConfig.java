@@ -121,11 +121,14 @@ public final class FineractFeignClientConfig {
     }
 
     private Client createHttpClient() {
-        return switch (clientType) {
-            case APACHE -> createApacheHttpClient();
-            case OKHTTP -> createOkHttpClient();
-            default -> throw new IllegalStateException("Unsupported HTTP client type: " + clientType);
-        };
+        switch (clientType) {
+            case APACHE:
+                return createApacheHttpClient();
+            case OKHTTP:
+                return createOkHttpClient();
+            default:
+                throw new IllegalStateException("Unsupported HTTP client type: " + clientType);
+        }
     }
 
     private Client createApacheHttpClient() {
