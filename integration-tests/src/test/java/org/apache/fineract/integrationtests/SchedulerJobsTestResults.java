@@ -604,7 +604,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
 
         // Create the LocalDate with the Zone used by default
-        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        final LocalDate localDate = LocalDate.now(this.systemTimeZone.toZoneId());
         ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
         // When the Stanging Instruction will be applied
         final String MONTH_DAY = monthDayFormat.format(currentDate.toLocalDate());
@@ -671,7 +671,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
 
         final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
         final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
-        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        final LocalDate localDate = LocalDate.now(this.systemTimeZone.toZoneId());
         ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
         final String today = dateFormat.format(currentDate.toLocalDate());
         final String monthDay = monthDayFormat.format(currentDate.toLocalDate());
@@ -752,7 +752,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
 
         final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
         final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
-        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        final LocalDate localDate = LocalDate.now(this.systemTimeZone.toZoneId());
         ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
         final String today = dateFormat.format(currentDate.toLocalDate());
         final String monthDay = monthDayFormat.format(currentDate.toLocalDate());
@@ -834,7 +834,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
         final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
 
-        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        final LocalDate localDate = LocalDate.now(this.systemTimeZone.toZoneId());
         ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
         final String MONTH_DAY = monthDayFormat.format(currentDate.toLocalDate());
         currentDate = currentDate.minus(Duration.ofDays(7));
@@ -888,7 +888,7 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd MMMM yyyy", Locale.US);
         final DateTimeFormatter monthDayFormat = DateTimeFormatter.ofPattern("dd MMMM", Locale.US);
 
-        final LocalDate localDate = Utils.getLocalDateOfTenant();
+        final LocalDate localDate = LocalDate.now(this.systemTimeZone.toZoneId());
         ZonedDateTime currentDate = ZonedDateTime.of(localDate, LocalTime.MIDNIGHT, this.systemTimeZone.toZoneId());
         final String MONTH_DAY = monthDayFormat.format(currentDate.toLocalDate());
         currentDate = currentDate.minus(Duration.ofDays(7));
@@ -1370,13 +1370,13 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
         FeignFixedDepositHelper fixedDepositHelper = new FeignFixedDepositHelper(fineractClient());
 
         DateFormat dateFormat = new SimpleDateFormat("dd MMMM yyyy", Locale.US);
-        Calendar todaysDate = Utils.getCalendarOfTenant(TimeZone.getDefault());
+        Calendar todaysDate = Calendar.getInstance();
         todaysDate.add(Calendar.MONTH, -3);
         final String VALID_FROM = dateFormat.format(todaysDate.getTime());
         todaysDate.add(Calendar.YEAR, 10);
         final String VALID_TO = dateFormat.format(todaysDate.getTime());
 
-        todaysDate = Utils.getCalendarOfTenant(TimeZone.getDefault());
+        todaysDate = Calendar.getInstance();
         todaysDate.add(Calendar.MONTH, -2);
         final String SUBMITTED_ON_DATE = dateFormat.format(todaysDate.getTime());
         final String APPROVED_ON_DATE = dateFormat.format(todaysDate.getTime());
@@ -1466,13 +1466,12 @@ public class SchedulerJobsTestResults extends FeignLoanTestBase {
 
             addSpecifiedDueDateCharge(loanId, penalty, penaltyCharge1AddedDate, "10");
 
-            SchedulerJobHelper.startSchedulerWithoutMissedJobs();
+            SchedulerJobHelper.updateSchedulerStatus(true);
             SchedulerJobHelper.updateSchedulerJob(16L, new JobUpdateRequest().active(true).cronExpression("0/1 * * * * ?"));
             Thread.sleep(2000);
             GetLoansLoanIdResponse loanDetails = loanHelper.getLoanDetails(loanId, "transactions");
             assertEquals(LocalDate.of(2022, 9, 5), loanDetails.getTransactions().get(1).getDate());
         } finally {
-            SchedulerJobHelper.stopSchedulerAndAwaitRunningJobs();
             globalConfigurationHelper.updateGlobalConfiguration(GlobalConfigurationConstants.ENABLE_BUSINESS_DATE,
                     new PutGlobalConfigurationsRequest().enabled(false));
             SchedulerJobHelper.updateSchedulerJob(16L, new JobUpdateRequest().cronExpression("0 2 0 1/1 * ? *"));
