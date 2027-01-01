@@ -22,8 +22,7 @@ public enum RepaymentFrequencyType {
 
     DAYS(0), //
     WEEKS(1), //
-    MONTHS(2), //
-    SEMI_MONTHLY(6); //
+    MONTHS(2); //
 
     public final Integer value;
 

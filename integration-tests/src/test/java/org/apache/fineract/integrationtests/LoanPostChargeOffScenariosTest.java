@@ -44,18 +44,18 @@ import org.apache.fineract.client.models.PostLoansLoanIdTransactionsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdTransactionsResponse;
 import org.apache.fineract.client.models.PostLoansRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignFundHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanRequestBuilders;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
+import org.apache.fineract.integrationtests.common.ClientHelper;
+import org.apache.fineract.integrationtests.common.PaymentTypeHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
+import org.apache.fineract.integrationtests.common.funds.FundsResourceHandler;
 import org.apache.fineract.integrationtests.common.loans.LoanTestLifecycleExtension;
+import org.apache.fineract.integrationtests.common.products.DelinquencyBucketsHelper;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleType;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -65,7 +65,6 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
 
     private static final DateTimeFormatter DATE_FORMATTER = new DateTimeFormatterBuilder().appendPattern("dd MMMM yyyy").toFormatter();
     // asset
-    private final FeignFundHelper fundHelper = new FeignFundHelper(FineractFeignClientHelper.getFineractFeignClient());
     private Account loansReceivable;
     private Account interestFeeReceivable;
     private Account suspenseAccount;
@@ -85,10 +84,8 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     private Account writtenOff;
     private Account goodwillExpenseAccount;
 
-    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
-
-    @BeforeAll
-    public void createGlAccounts() {
+    @BeforeEach
+    public void setup() {
         this.loansReceivable = accountHelper.createAssetAccount("loansReceivable");
         this.interestFeeReceivable = accountHelper.createAssetAccount("interestFeeReceivable");
         this.suspenseAccount = accountHelper.createAssetAccount("suspenseAccount");
@@ -111,7 +108,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
         runAt("14 September 2022", () -> {
             String loanExternalIdStr = UUID.randomUUID().toString();
             final Long loanProductId = createLoanProductWithPeriodicAccrualAccounting();
-            final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+            final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
             final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
             // apply charges
@@ -284,7 +281,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     public void postChargeOffBackdatedTransactionReverseTest() {
         String loanExternalIdStr = UUID.randomUUID().toString();
         final Long loanProductId = createLoanProductWithPeriodicAccrualAccounting();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
         // apply charges
@@ -406,7 +403,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     public void postChargeOffBackdatedTransactionReverseReplayTest() {
         String loanExternalIdStr = UUID.randomUUID().toString();
         final Long loanProductId = createLoanProductWithPeriodicAccrualAccounting();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
         // apply charges
@@ -550,7 +547,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     public void transactionOnChargeOffDatePreChargeOffReverseReplayTest() {
         String loanExternalIdStr = UUID.randomUUID().toString();
         final Long loanProductId = createLoanProductWithPeriodicAccrualAccounting();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
         // apply charges
@@ -693,7 +690,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     public void transactionOnChargeOffDatePostChargeOffReverseReplayTest() {
         String loanExternalIdStr = UUID.randomUUID().toString();
         final Long loanProductId = createLoanProductWithPeriodicAccrualAccounting();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
         // apply charges
@@ -835,7 +832,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     public void transactionsOnChargeOffDatePreAndPostChargeOffDateTest() {
         String loanExternalIdStr = UUID.randomUUID().toString();
         final Long loanProductId = createLoanProductWithPeriodicAccrualAccounting();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
         // apply charges
@@ -940,7 +937,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     public void transactionOnChargeOffDateReverseTest() {
         String loanExternalIdStr = UUID.randomUUID().toString();
         final Long loanProductId = createLoanProductWithPeriodicAccrualAccounting();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final Long loanId = createLoanAccount(clientId, loanProductId, loanExternalIdStr);
 
         // apply charges
@@ -1075,7 +1072,7 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
     private Long createLoanProductWithPeriodicAccrualAccounting() {
 
         String name = Utils.uniqueRandomStringGenerator("LOAN_PRODUCT_", 6);
-        String shortName = Utils.uniqueRandomStringGenerator("", 8);
+        String shortName = Utils.uniqueRandomStringGenerator("", 4);
 
         List<Integer> principalVariationsForBorrowerCycle = new ArrayList<>();
         List<Integer> numberOfRepaymentVariationsForBorrowerCycle = new ArrayList<>();
@@ -1084,12 +1081,12 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
         List<LoanProductChargeToGLAccountMapper> penaltyToIncomeAccountMappings = new ArrayList<>();
         List<LoanProductChargeToGLAccountMapper> feeToIncomeAccountMappings = new ArrayList<>();
 
-        String paymentTypeName = Utils.randomStringGenerator("P_T", 5);
-        String description = Utils.randomStringGenerator("PT_Desc", 15);
+        String paymentTypeName = PaymentTypeHelper.randomNameGenerator("P_T", 5);
+        String description = PaymentTypeHelper.randomNameGenerator("PT_Desc", 15);
         Boolean isCashPayment = false;
         Long position = 1L;
 
-        var paymentTypesResponse = paymentTypeHelper.createPaymentType(new PaymentTypeCreateRequest().name(paymentTypeName)
+        var paymentTypesResponse = PaymentTypeHelper.createPaymentType(new PaymentTypeCreateRequest().name(paymentTypeName)
                 .description(description).isCashPayment(isCashPayment).position(position));
         Long paymentTypeIdOne = paymentTypesResponse.getResourceId();
         Assertions.assertNotNull(paymentTypeIdOne);
@@ -1100,10 +1097,10 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
         loanPaymentChannelToFundSourceMappings.paymentTypeId(paymentTypeIdOne.longValue());
         paymentChannelToFundSourceMappings.add(loanPaymentChannelToFundSourceMappings);
 
-        final Long fundId = fundHelper.createFund().getResourceId();
+        final Long fundId = FundsResourceHandler.createFund().getResourceId();
         Assertions.assertNotNull(fundId);
 
-        final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+        final Long delinquencyBucketId = DelinquencyBucketsHelper.createDefaultBucket();
 
         PostLoanProductsRequest loanProductsRequest = new PostLoanProductsRequest().name(name)//
                 .shortName(shortName)//
@@ -1124,9 +1121,9 @@ public class LoanPostChargeOffScenariosTest extends FeignLoanTestBase {
                 .numberOfRepayments(1)//
                 .maxNumberOfRepayments(30)//
                 .isLinkedToFloatingInterestRates(false)//
-                .minInterestRatePerPeriod(0.0)//
-                .interestRatePerPeriod(0.0)//
-                .maxInterestRatePerPeriod(0.0)//
+                .minInterestRatePerPeriod((double) 0)//
+                .interestRatePerPeriod((double) 0)//
+                .maxInterestRatePerPeriod((double) 0)//
                 .interestRateFrequencyType(2)//
                 .repaymentEvery(30)//
                 .repaymentFrequencyType(0L)//
