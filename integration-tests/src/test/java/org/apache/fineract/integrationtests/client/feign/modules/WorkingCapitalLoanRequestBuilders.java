@@ -289,10 +289,6 @@ public final class WorkingCapitalLoanRequestBuilders {
         return request;
     }
 
-    public static ExecuteWorkingCapitalLoanTransactionCommandRequest chargeback(BigDecimal amount) {
-        return new ExecuteWorkingCapitalLoanTransactionCommandRequest().transactionAmount(amount).locale(LOCALE);
-    }
-
     public static ExecuteWorkingCapitalLoanTransactionCommandRequest reversal() {
         return new ExecuteWorkingCapitalLoanTransactionCommandRequest();
     }
