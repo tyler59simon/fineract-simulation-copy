@@ -471,7 +471,7 @@ Feature: LoanReAgingPreview
       | 1  | 0    | 01 January 2025  | 01 April 2025 | 500.0           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0  | 0.0        | 0.0  | 0.0         |
       |    |      | 16 January 2025  |               | 100.0           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0  |            |      |             |
       | 2  | 0    | 16 January 2025  | 01 April 2025 | 600.0           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0  | 0.0        | 0.0  | 0.0         |
-      | 3  | 31   | 01 February 2025 | 01 April 2025 | 600.0           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0  | 0.0        | 0.0  | 0.0         |
+      | 3  | 16   | 01 February 2025 | 01 April 2025 | 600.0           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0  | 0.0        | 0.0  | 0.0         |
       | 4  | 28   | 01 March 2025    | 01 April 2025 | 600.0           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0  | 0.0        | 0.0  | 0.0         |
       | 5  | 31   | 01 April 2025    | 01 April 2025 | 600.0           | 0.0           | 0.0      | 0.0  | 0.0       | 0.0   | 0.0  | 0.0        | 0.0  | 0.0         |
       | 6  | 0    | 01 April 2025    |               | 0.0             | 600.0         | 0.0      | 0.0  | 0.0       | 600.0 | 0.0  | 0.0        | 0.0  | 600.0       |
@@ -2866,7 +2866,7 @@ Feature: LoanReAgingPreview
       | 12 October 2025   | Accrual Activity | 9.99    | 0.0       | 9.99     | 0.0  | 0.0       | 0.0          | false    | false    |
       | 12 February 2026  | Accrual Activity | 3.54    | 0.0       | 3.54     | 0.0  | 0.0       | 0.0          | false    | true     |
       | 12 February 2026  | Re-age           | 1045.41 | 1009.99   | 35.42    | 0.0  | 0.0       | 0.0          | false    | false    |
-      | 23 February 2026  | Accrual          | 46.93   | 0.0       | 46.93    | 0.0  | 0.0       | 0.0          | false    | false    |
+      | 23 February 2026  | Accrual          | 36.82   | 0.0       | 36.82    | 0.0  | 0.0       | 0.0          | false    | false    |
     When Loan Pay-off is made on "24 February 2026"
     Then Loan is closed with zero outstanding balance and it's all installments have obligations met
 

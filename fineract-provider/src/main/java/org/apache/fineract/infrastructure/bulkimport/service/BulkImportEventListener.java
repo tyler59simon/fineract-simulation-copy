@@ -23,9 +23,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.command.core.CommandDispatcher;
 import org.apache.fineract.infrastructure.bulkimport.data.BulkImportEvent;
-import org.apache.fineract.infrastructure.bulkimport.data.Count;
 import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.domain.ImportDocument;
 import org.apache.fineract.infrastructure.bulkimport.domain.ImportDocumentRepository;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.contentstore.util.ContentPipe;
@@ -33,8 +31,8 @@ import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRu
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.documentmanagement.command.DocumentUpdateCommand;
+import org.apache.fineract.infrastructure.documentmanagement.data.DocumentCreateResponse;
 import org.apache.fineract.infrastructure.documentmanagement.data.DocumentUpdateRequest;
-import org.apache.fineract.infrastructure.documentmanagement.data.DocumentUpdateResponse;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
 import org.springframework.stereotype.Service;
@@ -51,7 +49,6 @@ public class BulkImportEventListener implements ApplicationListener<BulkImportEv
 
     @Override
     public void onApplicationEvent(final BulkImportEvent event) {
-        Count count = null;
         try {
             ThreadLocalContextUtil.init(event.getContext());
 
@@ -83,7 +80,7 @@ public class BulkImportEventListener implements ApplicationListener<BulkImportEv
                     throw new GeneralPlatformDomainRuleException("error.msg.unable.to.find.resource", "Unable to find requested resource");
             };
 
-            count = importHandler.process(event.getWorkbook(), event.getLocale(), event.getDateFormat());
+            final var count = importHandler.process(event.getWorkbook(), event.getLocale(), event.getDateFormat());
 
             event.getImportDocument().update(DateUtils.getLocalDateTimeOfTenant(), count.getSuccessCount(), count.getErrorCount());
 
@@ -96,49 +93,15 @@ public class BulkImportEventListener implements ApplicationListener<BulkImportEv
             command.setPayload(DocumentUpdateRequest.builder().id(event.getImportDocument().getDocumentId()).entityId(event.getEntityId())
                     .entityType("IMPORT").stream(pipedInputStream).build());
 
-            final Supplier<DocumentUpdateResponse> response = dispatcher.dispatch(command);
+            final Supplier<DocumentCreateResponse> response = dispatcher.dispatch(command);
 
-            log.debug("Updated import document {}", response.get().getResourceId());
+            response.get();
 
             importRepository.saveAndFlush(event.getImportDocument());
         } catch (Exception e) {
             log.error("Bulk import error:", e);
-            recordFailedImport(event, count);
         } finally {
-            closeWorkbook(event);
             ThreadLocalContextUtil.reset();
-        }
-    }
-
-    /**
-     * The import owns the workbook from here on: BulkImportWorkbookServiceImpl hands it over with the event and closes
-     * it itself only when the event never goes out. Nothing closed it on this side, so every import left a POI workbook
-     * open - an OPC package for an .xlsx, a POIFS file system for an .xls, and the temporary files that the zip parts
-     * of a large .xlsx are spooled to.
-     */
-    private void closeWorkbook(final BulkImportEvent event) {
-        try {
-            event.getWorkbook().close();
-        } catch (Exception e) {
-            log.warn("Could not close the workbook of bulk import {}", event.getImportDocument().getId(), e);
-        }
-    }
-
-    /**
-     * An import that stops early must still end as a finished document: without this it stays not completed with 0
-     * successes and 0 failures, and nothing tells the user it failed. Rows already counted keep their counts; when the
-     * handler never returned any (a file without the sheet it reads, for example), every record is a failure.
-     */
-    private void recordFailedImport(final BulkImportEvent event, final Count count) {
-        try {
-            ThreadLocalContextUtil.init(event.getContext());
-            final ImportDocument importDocument = event.getImportDocument();
-            final int successCount = count == null ? 0 : count.getSuccessCount();
-            final int failureCount = count == null ? importDocument.getTotalRecords() : count.getErrorCount();
-            importDocument.update(DateUtils.getLocalDateTimeOfTenant(), successCount, failureCount);
-            importRepository.saveAndFlush(importDocument);
-        } catch (Exception e) {
-            log.error("Could not record the failed bulk import:", e);
         }
     }
 }

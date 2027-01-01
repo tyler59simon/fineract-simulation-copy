@@ -32,8 +32,8 @@ import org.apache.fineract.portfolio.loanaccount.repository.LoanBuyDownFeeBalanc
 @RequiredArgsConstructor
 public class BuyDownFeeReadPlatformServiceImpl implements BuyDownFeeReadPlatformService {
 
-    protected final LoanBuyDownFeeBalanceRepository loanBuyDownFeeBalanceRepository;
-    protected final LoanRepository loanRepository;
+    private final LoanBuyDownFeeBalanceRepository loanBuyDownFeeBalanceRepository;
+    private final LoanRepository loanRepository;
 
     @Override
     public List<BuyDownFeeAmortizationDetails> retrieveLoanBuyDownFeeAmortizationDetails(final Long loanId) {
