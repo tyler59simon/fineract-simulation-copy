@@ -18,9 +18,6 @@
  */
 package org.apache.fineract.cob.savings;
 
-import static org.apache.fineract.query.QMSavingsAccountLocks.mSavingsAccountLocks;
-
-import com.querydsl.sql.SQLQueryFactory;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.cob.domain.AbstractLockingService;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
@@ -37,10 +34,13 @@ public class SavingsLockingServiceImpl extends AbstractLockingService {
                 INSERT INTO m_savings_account_locks (savings_id, version, lock_owner, lock_placed_on, lock_placed_on_cob_business_date) VALUES (?,?,?,?,?)
             """;
 
-    public SavingsLockingServiceImpl(final JdbcTemplate jdbcTemplate, final DatabaseSpecificSQLGenerator sqlGenerator,
-            final FineractProperties fineractProperties, final SQLQueryFactory queryFactory) {
-        super(jdbcTemplate, sqlGenerator, fineractProperties, queryFactory, mSavingsAccountLocks, mSavingsAccountLocks.savingsId,
-                mSavingsAccountLocks.lockOwner, mSavingsAccountLocks.version, mSavingsAccountLocks.lockPlacedOn);
+    private static final String BATCH_SAVINGS_LOCK_UPGRADE = """
+                UPDATE m_savings_account_locks SET version = version + 1, lock_owner = ?, lock_placed_on = ? WHERE savings_id = ?
+            """;
+
+    public SavingsLockingServiceImpl(JdbcTemplate jdbcTemplate, DatabaseSpecificSQLGenerator sqlGenerator,
+            FineractProperties fineractProperties) {
+        super(jdbcTemplate, sqlGenerator, fineractProperties);
     }
 
     @Override
@@ -56,5 +56,10 @@ public class SavingsLockingServiceImpl extends AbstractLockingService {
     @Override
     protected String getBatchLoanLockInsert() {
         return BATCH_SAVINGS_LOCK_INSERT;
+    }
+
+    @Override
+    protected String getBatchLoanLockUpgrade() {
+        return BATCH_SAVINGS_LOCK_UPGRADE;
     }
 }

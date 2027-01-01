@@ -139,8 +139,6 @@ public class ExternalAssetOwnersWriteServiceTest {
 
         when(testContext.loanRepository.findLoanDataForExternalTransferByLoanId(testContext.loanId))
                 .thenReturn(Optional.of(testContext.loanDataForExternalTransfer));
-        String loanProductShortName = "LP1";
-        when(testContext.loanDataForExternalTransfer.getLoanProductShortName()).thenReturn(loanProductShortName);
         when(testContext.delayedSettlementAttributeService.isEnabled(testContext.loanId, testContext.loanProductId)).thenReturn(false);
 
         // when
@@ -152,8 +150,8 @@ public class ExternalAssetOwnersWriteServiceTest {
         verify(testContext.externalAssetOwnerRepository, times(0)).saveAndFlush(any(ExternalAssetOwner.class));
         verify(testContext.loanRepository).findLoanDataForExternalTransferByLoanId(testContext.loanId);
         verify(testContext.delayedSettlementAttributeService).isEnabled(testContext.loanId, testContext.loanProductId);
-        Assertions.assertEquals(thrownException.getMessage(),
-                "Delayed Settlement Configuration is not enabled for the loan product: " + loanProductShortName);
+        Assertions.assertEquals(thrownException.getMessage(), "Delayed Settlement Configuration is not enabled for the loan product: "
+                + testContext.loanDataForExternalTransfer.getLoanProductShortName());
     }
 
     @ParameterizedTest
@@ -236,7 +234,7 @@ public class ExternalAssetOwnersWriteServiceTest {
         verify(testContext.fromApiJsonHelper, times(2)).parse(command.json());
         verify(testContext.loanRepository, times(1)).findLoanDataForExternalTransferByLoanId(testContext.loanId);
         verify(testContext.delayedSettlementAttributeService).isEnabled(testContext.loanId, testContext.loanProductId);
-        verify(testContext.externalAssetOwnerTransferRepository, times(1)).exists(anyTransferSpecification());
+        verify(testContext.externalAssetOwnerTransferRepository, times(1)).exists(any(Specification.class));
         verifyNoInteractions(testContext.externalAssetOwnerRepository);
     }
 
@@ -305,7 +303,7 @@ public class ExternalAssetOwnersWriteServiceTest {
         verify(testContext.fromApiJsonHelper, times(2)).parse(command.json());
         verify(testContext.loanRepository, times(1)).findLoanDataForExternalTransferByLoanId(testContext.loanId);
         verify(testContext.delayedSettlementAttributeService).isEnabled(testContext.loanId, testContext.loanProductId);
-        verify(testContext.externalAssetOwnerTransferRepository, times(1)).exists(anyTransferSpecification());
+        verify(testContext.externalAssetOwnerTransferRepository, times(1)).exists(any(Specification.class));
         verifyNoInteractions(testContext.externalAssetOwnerRepository);
     }
 
@@ -643,7 +641,7 @@ public class ExternalAssetOwnersWriteServiceTest {
         when(testContext.delayedSettlementAttributeService.isEnabled(testContext.loanId, testContext.loanProductId)).thenReturn(false);
         when(testContext.loanRepository.findLoanDataForExternalTransferByLoanId(testContext.loanId))
                 .thenReturn(Optional.of(testContext.loanDataForExternalTransfer));
-        when(testContext.externalAssetOwnerTransferRepository.exists(anyTransferSpecification())).thenReturn(true);
+        when(testContext.externalAssetOwnerTransferRepository.exists(any(Specification.class))).thenReturn(true);
 
         // when
         assertThrows(ExternalAssetOwnerInitiateTransferException.class,
@@ -653,7 +651,7 @@ public class ExternalAssetOwnersWriteServiceTest {
         verify(testContext.fromApiJsonHelper, times(2)).parse(command.json());
         verify(testContext.loanRepository, times(1)).findLoanDataForExternalTransferByLoanId(testContext.loanId);
         verify(testContext.delayedSettlementAttributeService).isEnabled(testContext.loanId, testContext.loanProductId);
-        verify(testContext.externalAssetOwnerTransferRepository, times(1)).exists(anyTransferSpecification());
+        verify(testContext.externalAssetOwnerTransferRepository, times(1)).exists(any(Specification.class));
         verifyNoInteractions(testContext.externalAssetOwnerRepository);
     }
 
@@ -682,7 +680,7 @@ public class ExternalAssetOwnersWriteServiceTest {
         verify(testContext.fromApiJsonHelper, times(2)).parse(command.json());
         verify(testContext.loanRepository).findLoanDataForExternalTransferByLoanId(testContext.loanId);
         verify(testContext.delayedSettlementAttributeService).isEnabled(testContext.loanId, testContext.loanProductId);
-        verify(testContext.externalAssetOwnerTransferRepository).exists(anyTransferSpecification());
+        verify(testContext.externalAssetOwnerTransferRepository).exists(any(Specification.class));
         verify(testContext.externalAssetOwnerTransferRepository, times(1)).findEffectiveTransfersOrderByIdDesc(eq(testContext.loanId),
                 any(LocalDate.class));
         verify(testContext.externalAssetOwnerRepository).findByExternalId(any(ExternalId.class));
@@ -714,7 +712,7 @@ public class ExternalAssetOwnersWriteServiceTest {
         verify(testContext.fromApiJsonHelper, times(2)).parse(command.json());
         verify(testContext.loanRepository).findLoanDataForExternalTransferByLoanId(testContext.loanId);
         verify(testContext.delayedSettlementAttributeService).isEnabled(testContext.loanId, testContext.loanProductId);
-        verify(testContext.externalAssetOwnerTransferRepository).exists(anyTransferSpecification());
+        verify(testContext.externalAssetOwnerTransferRepository).exists(any(Specification.class));
         verify(testContext.externalAssetOwnerTransferRepository, times(1)).findEffectiveTransfersOrderByIdDesc(eq(testContext.loanId),
                 any(LocalDate.class));
         verify(testContext.externalAssetOwnerRepository).findByExternalId(any(ExternalId.class));
@@ -748,7 +746,7 @@ public class ExternalAssetOwnersWriteServiceTest {
         verify(testContext.fromApiJsonHelper, times(2)).parse(command.json());
         verify(testContext.loanRepository).findLoanDataForExternalTransferByLoanId(testContext.loanId);
         verify(testContext.delayedSettlementAttributeService).isEnabled(testContext.loanId, testContext.loanProductId);
-        verify(testContext.externalAssetOwnerTransferRepository).exists(anyTransferSpecification());
+        verify(testContext.externalAssetOwnerTransferRepository).exists(any(Specification.class));
         verify(testContext.externalAssetOwnerTransferRepository, times(1)).findEffectiveTransfersOrderByIdDesc(eq(testContext.loanId),
                 any(LocalDate.class));
         verify(testContext.externalAssetOwnerRepository).findByExternalId(any(ExternalId.class));
@@ -1047,9 +1045,5 @@ public class ExternalAssetOwnersWriteServiceTest {
                             LoanStatus.OVERPAID, LoanStatus.CLOSED_OBLIGATIONS_MET));
             lenient().when(externalAssetOwnersReadService.retrieveActiveTransferData(any(Long.class), any(), any())).thenReturn(null);
         }
-    }
-
-    private static Specification<ExternalAssetOwnerTransfer> anyTransferSpecification() {
-        return any();
     }
 }

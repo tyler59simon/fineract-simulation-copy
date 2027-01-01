@@ -19,7 +19,6 @@
 package org.apache.fineract.portfolio.loanaccount.service;
 
 import java.math.BigDecimal;
-import java.util.List;
 import org.apache.fineract.portfolio.loanaccount.data.LoanAmortizationAllocationData;
 import org.apache.fineract.portfolio.loanaccount.domain.AmortizationType;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanAmortizationAllocationMapping;
@@ -46,11 +45,4 @@ public interface LoanAmortizationAllocationService {
 
     void setAmortizationTransactionDataAndSaveAmortizationAllocationMapping(LoanAmortizationAllocationMapping amortizationAllocationMapping,
             LoanTransaction amortizationTransaction);
-
-    /**
-     * Mappings that attach an amortization (or amortization-adjustment) transaction to its base deferred / capitalized
-     * / buy-down transaction(s).
-     */
-    List<LoanAmortizationAllocationMapping> fetchLoanTransactionAllocationByAmortizationLoanTransactionId(
-            Long amortizationLoanTransactionId, Long loanId);
 }

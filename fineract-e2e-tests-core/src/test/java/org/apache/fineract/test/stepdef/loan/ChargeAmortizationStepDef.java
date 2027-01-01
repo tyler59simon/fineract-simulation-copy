@@ -25,15 +25,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.cucumber.datatable.DataTable;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
-import org.apache.fineract.client.models.ChargeCreateRequest;
 import org.apache.fineract.client.models.ChargeData;
-import org.apache.fineract.client.models.ChargeUpdateRequest;
+import org.apache.fineract.client.models.ChargeRequest;
+import org.apache.fineract.client.models.GetChargesResponse;
 import org.apache.fineract.client.models.StringEnumOptionData;
 import org.apache.fineract.test.data.ChargeCalculationType;
 import org.apache.fineract.test.data.ChargePaymentMode;
@@ -49,10 +48,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 public class ChargeAmortizationStepDef extends AbstractStepDef {
 
-    static final String CHARGE_ID = "chargeAmortizationChargeId";
-    static final String CHARGE_IDS = "chargeAmortizationChargeIds";
-    static final String CHARGE_NAME = "chargeAmortizationChargeName";
-    static final String CHARGE_NAMES = "chargeAmortizationChargeNames";
+    private static final String CHARGE_ID = "chargeAmortizationChargeId";
     private static final String CURRENCY_CODE = "EUR";
     private static final String LOCALE_EN = "en";
     private static final String PERIOD_TYPE = "amortizationPeriodType";
@@ -65,51 +61,21 @@ public class ChargeAmortizationStepDef extends AbstractStepDef {
 
     @When("Admin creates a loan fee with {string} charge time type and the following amortization configuration:")
     public void createLoanFeeWithAmortization(final String chargeTimeType, final DataTable table) {
-        final String chargeName = Utils.randomStringGenerator("AMORTIZED_FEE_", 8);
-        final ChargeCreateRequest request = withAmortization(loanCharge(ChargeTimeType.valueOf(chargeTimeType), false, chargeName),
-                table.asMaps().get(0));
+        final ChargeRequest request = withAmortization(loanCharge(ChargeTimeType.valueOf(chargeTimeType), false), table.asMaps().get(0));
         final Long chargeId = ok(() -> fineractClient.charges().createCharge(request)).getResourceId();
         testContext().set(CHARGE_ID, chargeId);
-        testContext().set(CHARGE_NAME, chargeName);
-        List<String> chargeNames = testContext().get(CHARGE_NAMES);
-        if (chargeNames == null) {
-            chargeNames = new ArrayList<>();
-            testContext().set(CHARGE_NAMES, chargeNames);
-        }
-        chargeNames.add(chargeName);
-        List<Long> chargeIds = testContext().get(CHARGE_IDS);
-        if (chargeIds == null) {
-            chargeIds = new ArrayList<>();
-            testContext().set(CHARGE_IDS, chargeIds);
-        }
-        chargeIds.add(chargeId);
-    }
-
-    @When("Admin creates a loan fee in {string} currency with {string} charge time type")
-    public void createLoanFeeInCurrency(final String currencyCode, final String chargeTimeType) {
-        final String chargeName = Utils.randomStringGenerator("CURRENCY_FEE_", 8);
-        final ChargeCreateRequest request = loanCharge(ChargeTimeType.valueOf(chargeTimeType), false, chargeName)
-                .currencyCode(currencyCode);
-        final Long chargeId = ok(() -> fineractClient.charges().createCharge(request)).getResourceId();
-        testContext().set(CHARGE_ID, chargeId);
-        testContext().set(CHARGE_NAME, chargeName);
     }
 
     @When("Admin updates the amortization configuration of the charge to:")
     public void updateAmortization(final DataTable table) {
-        final Map<String, String> data = table.asMaps().get(0);
-        final String days = cell(data, DAYS);
-        final ChargeUpdateRequest request = new ChargeUpdateRequest().locale(LOCALE_EN).amortizationPeriodType(cell(data, PERIOD_TYPE)) //
-                .amortizationDays(days == null ? null : Integer.valueOf(days)) //
-                .amortizationCalculationType(cell(data, CALCULATION_TYPE)) //
-                .amortizationIncomeType(cell(data, INCOME_TYPE));
+        final ChargeRequest request = withAmortization(new ChargeRequest().locale(LOCALE_EN), table.asMaps().get(0));
         ok(() -> fineractClient.charges().updateCharge(createdChargeId(), request));
     }
 
     @Then("The charge has the following amortization configuration:")
     public void verifyAmortization(final DataTable table) {
         final Map<String, String> expected = table.asMaps().get(0);
-        final ChargeData charge = ok(() -> fineractClient.charges().retrieveOneCharge(createdChargeId(), (Boolean) null));
+        final GetChargesResponse charge = ok(() -> fineractClient.charges().retrieveOneCharge(createdChargeId()));
 
         assertThat(idOf(charge.getAmortizationPeriodType())).as(PERIOD_TYPE).isEqualTo(cell(expected, PERIOD_TYPE));
         assertThat(charge.getAmortizationDays() == null ? null : String.valueOf(charge.getAmortizationDays())).as(DAYS)
@@ -121,38 +87,14 @@ public class ChargeAmortizationStepDef extends AbstractStepDef {
     @Then("Creating a loan charge with {string} charge time type, penalty {string} and the following amortization configuration results an error:")
     public void createLoanChargeWithAmortizationFails(final String chargeTimeType, final String penalty, final DataTable table) {
         final Map<String, String> data = table.asMaps().get(0);
-        final ChargeCreateRequest request = withAmortization(loanCharge(ChargeTimeType.valueOf(chargeTimeType),
-                Boolean.parseBoolean(penalty), Utils.randomStringGenerator("AMORTIZED_FEE_", 8)), data);
-        assertFailure(fail(() -> fineractClient.charges().createCharge(request)), data);
-    }
-
-    @Then("Creating a savings charge with the following amortization configuration results an error:")
-    public void createSavingsChargeWithAmortizationFails(final DataTable table) {
-        final Map<String, String> data = table.asMaps().get(0);
-        final ChargeCreateRequest request = withAmortization(
-                loanCharge(ChargeTimeType.SAVINGS_ACTIVATION, false, Utils.randomStringGenerator("AMORTIZED_SAVINGS_FEE_", 8))
-                        .chargeAppliesTo(ChargeProductAppliesTo.SAVINGS.value),
+        final ChargeRequest request = withAmortization(loanCharge(ChargeTimeType.valueOf(chargeTimeType), Boolean.parseBoolean(penalty)),
                 data);
         assertFailure(fail(() -> fineractClient.charges().createCharge(request)), data);
     }
 
-    @Then("Updating the charge with the following values results an error:")
-    public void updateChargeFails(final DataTable table) {
-        final Map<String, String> data = table.asMaps().get(0);
-        final String chargeTimeType = cell(data, "chargeTimeType");
-        final String days = cell(data, DAYS);
-        final ChargeUpdateRequest request = new ChargeUpdateRequest().locale(LOCALE_EN) //
-                .chargeTimeType(chargeTimeType == null ? null : ChargeTimeType.valueOf(chargeTimeType).value) //
-                .amortizationPeriodType(cell(data, PERIOD_TYPE)) //
-                .amortizationDays(days == null ? null : Integer.valueOf(days)) //
-                .amortizationCalculationType(cell(data, CALCULATION_TYPE)) //
-                .amortizationIncomeType(cell(data, INCOME_TYPE));
-        assertFailure(fail(() -> fineractClient.charges().updateCharge(createdChargeId(), request)), data);
-    }
-
     @Then("Turning the charge into a penalty results an error:")
     public void turnChargeIntoPenaltyFails(final DataTable table) {
-        final ChargeUpdateRequest request = new ChargeUpdateRequest().penalty(true).locale(LOCALE_EN);
+        final ChargeRequest request = new ChargeRequest().penalty(true).locale(LOCALE_EN);
         assertFailure(fail(() -> fineractClient.charges().updateCharge(createdChargeId(), request)), table.asMaps().get(0));
     }
 
@@ -176,13 +118,13 @@ public class ChargeAmortizationStepDef extends AbstractStepDef {
         return chargeId;
     }
 
-    private static ChargeCreateRequest loanCharge(final ChargeTimeType chargeTimeType, final boolean penalty, final String chargeName) {
-        return new ChargeCreateRequest() //
+    private static ChargeRequest loanCharge(final ChargeTimeType chargeTimeType, final boolean penalty) {
+        return new ChargeRequest() //
                 .chargeAppliesTo(ChargeProductAppliesTo.LOAN.value) //
                 .chargeTimeType(chargeTimeType.value) //
                 .chargeCalculationType(ChargeCalculationType.FLAT.value) //
                 .chargePaymentMode(ChargePaymentMode.REGULAR.value) //
-                .name(chargeName) //
+                .name(Utils.randomStringGenerator("AMORTIZED_FEE_", 8)) //
                 .amount(10.0D) //
                 .active(true) //
                 .currencyCode(CURRENCY_CODE) //
@@ -190,7 +132,7 @@ public class ChargeAmortizationStepDef extends AbstractStepDef {
                 .penalty(penalty);
     }
 
-    private static ChargeCreateRequest withAmortization(final ChargeCreateRequest request, final Map<String, String> data) {
+    private static ChargeRequest withAmortization(final ChargeRequest request, final Map<String, String> data) {
         final String days = cell(data, DAYS);
         return request.amortizationPeriodType(cell(data, PERIOD_TYPE)) //
                 .amortizationDays(days == null ? null : Integer.valueOf(days)) //

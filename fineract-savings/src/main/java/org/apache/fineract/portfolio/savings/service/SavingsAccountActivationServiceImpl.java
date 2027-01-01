@@ -35,8 +35,7 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccountCharge;
 @RequiredArgsConstructor
 public class SavingsAccountActivationServiceImpl implements SavingsAccountActivationService {
 
-    protected final SavingsAccountPostInterestService savingsAccountPostInterestService;
-    protected final SavingsAccountInterestCalculationService savingsAccountInterestCalculationService;
+    private final SavingsAccountPostInterestService savingsAccountPostInterestService;
 
     @Override
     public void processAccountUponActivation(final SavingsAccount account, final boolean isSavingsInterestPostingAtCurrentPeriodEnd,
@@ -76,9 +75,8 @@ public class SavingsAccountActivationServiceImpl implements SavingsAccountActiva
                         backdatedTxnsAllowedTill, postReversals);
             } else {
                 final LocalDate today = DateUtils.getBusinessLocalDate();
-                this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
-                        isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestAsOnDate,
-                        backdatedTxnsAllowedTill, postReversals);
+                account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
+                        financialYearBeginningMonth, postInterestAsOnDate, backdatedTxnsAllowedTill, postReversals);
             }
         }
     }

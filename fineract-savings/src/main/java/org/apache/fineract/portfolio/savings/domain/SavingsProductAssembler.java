@@ -68,7 +68,6 @@ import org.apache.fineract.portfolio.savings.SavingsInterestCalculationDaysInYea
 import org.apache.fineract.portfolio.savings.SavingsInterestCalculationType;
 import org.apache.fineract.portfolio.savings.SavingsPeriodFrequencyType;
 import org.apache.fineract.portfolio.savings.SavingsPostingInterestPeriodType;
-import org.apache.fineract.portfolio.savings.data.SavingsProductValidator;
 import org.apache.fineract.portfolio.tax.domain.TaxGroup;
 import org.apache.fineract.portfolio.tax.domain.TaxGroupRepositoryWrapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -194,17 +193,12 @@ public class SavingsProductAssembler {
         final Long daysToDormancy = command.longValueOfParameterNamed(daysToDormancyParamName);
         final Long daysToEscheat = command.longValueOfParameterNamed(daysToEscheatParamName);
 
-        final SavingsProduct product = SavingsProduct.createNew(name, shortName, description, currency, interestRate,
-                interestCompoundingPeriodType, interestPostingPeriodType, interestCalculationType, interestCalculationDaysInYearType,
-                minRequiredOpeningBalance, lockinPeriodFrequency, lockinPeriodFrequencyType, iswithdrawalFeeApplicableForTransfer,
-                accountingRuleType, charges, allowOverdraft, overdraftLimit, enforceMinRequiredBalance, minRequiredBalance, lienAllowed,
-                maxAllowedLienLimit, minBalanceForInterestCalculation, nominalAnnualInterestRateOverdraft,
-                minOverdraftForInterestCalculation, withHoldTax, taxGroup, isDormancyTrackingActive, daysToInactive, daysToDormancy,
-                daysToEscheat);
-
-        SavingsProductValidator.validateLockinDetails(product);
-
-        return product;
+        return SavingsProduct.createNew(name, shortName, description, currency, interestRate, interestCompoundingPeriodType,
+                interestPostingPeriodType, interestCalculationType, interestCalculationDaysInYearType, minRequiredOpeningBalance,
+                lockinPeriodFrequency, lockinPeriodFrequencyType, iswithdrawalFeeApplicableForTransfer, accountingRuleType, charges,
+                allowOverdraft, overdraftLimit, enforceMinRequiredBalance, minRequiredBalance, lienAllowed, maxAllowedLienLimit,
+                minBalanceForInterestCalculation, nominalAnnualInterestRateOverdraft, minOverdraftForInterestCalculation, withHoldTax,
+                taxGroup, isDormancyTrackingActive, daysToInactive, daysToDormancy, daysToEscheat);
     }
 
     public Set<Charge> assembleListOfSavingsProductCharges(final JsonCommand command, final String savingsProductCurrencyCode) {
@@ -228,7 +222,10 @@ public class SavingsProductAssembler {
                             throw new ChargeCannotBeAppliedToException("savings.product", errorMessage, charge.getId());
                         }
 
-                        validateChargeCurrency(charge, savingsProductCurrencyCode);
+                        if (!savingsProductCurrencyCode.equals(charge.getCurrencyCode())) {
+                            final String errorMessage = "Charge and Savings Product must have the same currency.";
+                            throw new InvalidCurrencyException("charge", "attach.to.savings.product", errorMessage);
+                        }
                         charges.add(charge);
                     }
                 }
@@ -236,19 +233,6 @@ public class SavingsProductAssembler {
         }
 
         return charges;
-    }
-
-    public void validateChargesCurrency(final Set<Charge> charges, final String savingsProductCurrencyCode) {
-        if (charges != null) {
-            charges.forEach(charge -> validateChargeCurrency(charge, savingsProductCurrencyCode));
-        }
-    }
-
-    private void validateChargeCurrency(final Charge charge, final String savingsProductCurrencyCode) {
-        if (!savingsProductCurrencyCode.equals(charge.getCurrencyCode())) {
-            final String errorMessage = "Charge and Savings Product must have the same currency.";
-            throw new InvalidCurrencyException("charge", "attach.to.savings.product", errorMessage);
-        }
     }
 
     public TaxGroup assembleTaxGroup(final JsonCommand command) {

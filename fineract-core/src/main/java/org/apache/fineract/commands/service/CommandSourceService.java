@@ -26,7 +26,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -46,8 +45,6 @@ import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.IdempotentCommandProcessUnderProcessingException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
-import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.core.service.IpAddressUtils;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.jspecify.annotations.NonNull;
 import org.springframework.orm.jpa.JpaSystemException;
@@ -169,31 +166,8 @@ public class CommandSourceService {
     }
 
     public CommandSource getInitialCommandSource(CommandWrapper wrapper, JsonCommand jsonCommand, AppUser maker, String idempotencyKey) {
-        CommandSource commandSourceResult = CommandSource.builder() //
-                .actionName(wrapper.actionName()) //
-                .entityName(wrapper.entityName()) //
-                .resourceGetUrl(wrapper.getHref()) //
-                .resourceId(jsonCommand.entityId()) //
-                .subResourceId(jsonCommand.subentityId()) //
-                .commandAsJson(jsonCommand.json()) //
-                .maker(maker) //
-                .madeOnDate(DateUtils.getAuditOffsetDateTime()) //
-                .status(UNDER_PROCESSING.getValue()) //
-                .idempotencyKey(idempotencyKey) //
-                .officeId(wrapper.getOfficeId()) //
-                .groupId(jsonCommand.getGroupId()) //
-                .clientId(jsonCommand.getClientId()) //
-                .loanId(jsonCommand.getLoanId()) //
-                .savingsId(jsonCommand.getSavingsId()) //
-                .productId(jsonCommand.getProductId()) //
-                .transactionId(jsonCommand.getTransactionId()) //
-                .creditBureauId(jsonCommand.getCreditBureauId()) //
-                .organisationCreditBureauId(jsonCommand.getOrganisationCreditBureauId()) //
-                .clientIp(IpAddressUtils.getClientIp()) //
-                .loanExternalId(jsonCommand.getLoanExternalId()) //
-                .sanitized(false) //
-                .submittedIdsKept(true) //
-                .build();
+        CommandSource commandSourceResult = CommandSource.fullEntryFrom(wrapper, jsonCommand, maker, idempotencyKey,
+                UNDER_PROCESSING.getValue(), false);
         sanitizeJson(commandSourceResult, wrapper.getSanitizeJsonKeys());
         if (commandSourceResult.getCommandAsJson() == null) {
             commandSourceResult.setCommandAsJson("{}");
@@ -233,10 +207,6 @@ public class CommandSourceService {
     public record CommandExecutionResult(CommandProcessingResult result, CommandSource commandSource) {
     }
 
-    /**
-     * Masks the secrets of the request. The command is marked as sanitized only if something was masked: such a command
-     * cannot be run again from what is stored, while one that carries none of the keys is stored complete.
-     */
     private void sanitizeJson(@NonNull CommandSource commandSource, Set<String> sanitizeKeys) {
         if (sanitizeKeys == null || sanitizeKeys.isEmpty()) {
             return;
@@ -254,11 +224,11 @@ public class CommandSourceService {
             sanitizedJson = "";
         } else {
             JsonObject jsonObject = parsedCommand.getAsJsonObject();
-            final List<String> keysToMask = sanitizeKeys.stream().filter(jsonObject::has).toList();
-            if (keysToMask.isEmpty()) {
-                return;
+            for (String key : sanitizeKeys) {
+                if (jsonObject.has(key)) {
+                    jsonObject.addProperty(key, COMMAND_MASK_VALUE);
+                }
             }
-            keysToMask.forEach(key -> jsonObject.addProperty(key, COMMAND_MASK_VALUE));
             sanitizedJson = jsonObject.toString();
         }
         commandSource.setCommandAsJson(sanitizedJson);

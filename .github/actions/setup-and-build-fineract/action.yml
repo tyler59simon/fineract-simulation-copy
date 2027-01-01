@@ -23,13 +23,13 @@ runs:
   using: composite
   steps:
     - name: Set up JDK 25
-      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
       with:
         java-version: '25'
         distribution: 'zulu'
 
     - name: Setup Gradle and Validate Wrapper
-      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
       with:
         validate-wrappers: true
         cache-read-only: ${{ inputs.cache-read-only }}
@@ -42,24 +42,43 @@ runs:
         WORKERS_MAX: ${{ inputs.workers-max }}
       run: "$GITHUB_ACTION_PATH/../../scripts/gradle-memory-budget.sh"
 
-    # One Gradle run. Several runs with different tasks compiled most of the code twice and took 40% longer.
-    # More than 2 workers do not help, because the OpenAPI generators run one at a time.
-    - name: Build Fineract
+    - name: Build Avro Java SDK
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: |
-        ./gradlew build \
-          :fineract-avro-schemas:buildJavaSdk :fineract-provider:generateGitProperties \
-          :fineract-client:buildJavaSdk :fineract-client-feign:buildJavaSdk \
-          -x test -x cucumber -x doc -x javadoc -x javadocJar -x checkstyleMain -x checkstyleTest -x checkstyleJmh \
-          -x spotbugsMain -x spotbugsTest -x spotlessCheck -x spotlessApply -x rat
+      run: ./gradlew :fineract-avro-schemas:buildJavaSdk
+
+    - name: Compile Fineract Provider
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: ./gradlew :fineract-provider:compileJava
+
+    - name: Generate Fineract Git Properties
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: ./gradlew :fineract-provider:generateGitProperties
 
     - name: Verify generated git.properties
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: test -f fineract-provider/build/generated-resources/git/git.properties
 
-    # The build above uses a daemon. Stop it here so an idle build JVM is never left alive alongside whatever the calling
+    - name: Build Fineract Client Java SDK
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: ./gradlew :fineract-client:buildJavaSdk
+
+    - name: Build Fineract Client Feign Java SDK
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: ./gradlew :fineract-client-feign:buildJavaSdk
+
+    - name: Build Fineract
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: ./gradlew build -x test -x cucumber -x doc -x javadoc -x javadocJar -x checkstyleMain -x checkstyleTest -x checkstyleJmh -x spotbugsMain -x spotbugsTest -x spotlessCheck -x spotlessApply -x rat
+
+    # The seven builds above share one daemon, which is why they do not use --no-daemon.
+    # Stop it here so an idle build JVM is never left alive alongside whatever the calling
     # job runs next (org.gradle.daemon.idletimeout is 3h, so it would not expire on its own).
     - name: Stop Gradle daemon
       shell: bash
