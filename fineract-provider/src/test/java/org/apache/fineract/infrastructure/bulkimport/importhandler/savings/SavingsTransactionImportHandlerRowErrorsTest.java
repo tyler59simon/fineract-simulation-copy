@@ -23,7 +23,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -31,7 +30,6 @@ import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformS
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TransactionConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.portfolio.savings.domain.SavingsAccountRepositoryWrapper;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -41,12 +39,10 @@ import org.junit.jupiter.api.Test;
 class SavingsTransactionImportHandlerRowErrorsTest {
 
     private final PortfolioCommandSourceWritePlatformService commandService = mock(PortfolioCommandSourceWritePlatformService.class);
-    private final SavingsAccountRepositoryWrapper savingsAccounts = mock(SavingsAccountRepositoryWrapper.class);
-    private final SavingsTransactionImportHandler handler = new SavingsTransactionImportHandler(commandService, savingsAccounts);
+    private final SavingsTransactionImportHandler handler = new SavingsTransactionImportHandler(commandService);
 
     @Test
     void anAmountThatIsNotANumberFailsOnlyItsRow() throws IOException {
-        when(savingsAccounts.findClientIdById(1L)).thenReturn(1L);
         try (Workbook workbook = new HSSFWorkbook()) {
             Row paymentType = workbook.createSheet(TemplatePopulateImportConstants.EXTRAS_SHEET_NAME).createRow(0);
             paymentType.createCell(0).setCellValue(1);

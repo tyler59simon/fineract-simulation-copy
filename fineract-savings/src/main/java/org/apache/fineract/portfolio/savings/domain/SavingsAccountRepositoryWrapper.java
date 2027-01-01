@@ -57,11 +57,6 @@ public class SavingsAccountRepositoryWrapper {
     private final PlatformSecurityContext context;
 
     @Transactional(readOnly = true)
-    public Integer findCurrencyDigitsById(final Long savingsId) {
-        return this.repository.findCurrencyDigitsById(savingsId);
-    }
-
-    @Transactional(readOnly = true)
     public SavingsAccount findOneWithNotFoundDetection(final Long savingsId) {
         final SavingsAccount account = this.repository.findById(savingsId)
                 .orElseThrow(() -> new SavingsAccountNotFoundException(savingsId));
@@ -76,13 +71,12 @@ public class SavingsAccountRepositoryWrapper {
      * instead.
      *
      * <p>
-     * At REPEATABLE READ, MySQL, and MariaDB without innodb_snapshot_isolation, answer the lock with the latest row
-     * even when the transaction already holds an older snapshot, while its plain reads, such as the transactions of the
-     * account, still come from that snapshot. An account changed since the snapshot would then be updated from a stale
-     * view and still pass its version check. The versions are therefore read again with a plain read after the lock,
-     * and a difference fails the transaction, as PostgreSQL does at REPEATABLE READ. A transaction that read nothing
-     * before the lock takes its snapshot with that read, so it sees the locked versions. At READ COMMITTED, the
-     * default, every statement reads a fresh snapshot, so the re-read sees the locked versions and the check passes.
+     * MySQL, and MariaDB without innodb_snapshot_isolation, answer the lock with the latest row even when the
+     * transaction already holds an older snapshot, while its plain reads, such as the transactions of the account,
+     * still come from that snapshot. An account changed since the snapshot would then be updated from a stale view and
+     * still pass its version check. The versions are therefore read again with a plain read after the lock, and a
+     * difference fails the transaction, as PostgreSQL does. A transaction that read nothing before the lock takes its
+     * snapshot with that read, so it sees the locked versions.
      * </p>
      */
     @Transactional
@@ -225,22 +219,9 @@ public class SavingsAccountRepositoryWrapper {
     }
 
     @Transactional(readOnly = true)
-    public Long findClientIdById(final Long savingsAccountId) {
-        return this.repository.findClientIdById(savingsAccountId);
-    }
-
-    @Transactional(readOnly = true)
-    public boolean existsById(final Long savingsAccountId) {
-        return this.repository.existsById(savingsAccountId);
-    }
-
-    @Transactional(readOnly = true)
     public List<SavingsAccrualData> findAccrualData(final LocalDate tillDate, final Long savingsId, final Integer status,
             final Integer accountingRule) {
-        if (savingsId == null) {
-            return this.repository.findAccrualData(tillDate, status, accountingRule);
-        }
-        return this.repository.findAccrualDataOfAccount(tillDate, savingsId, status, accountingRule);
+        return this.repository.findAccrualData(tillDate, savingsId, status, accountingRule);
     }
 
     public List<Long> findLoanIdsByStatusId(Integer status) {

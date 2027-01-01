@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -83,6 +84,26 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         fundId = FUND_HELPER.createFund().getResourceId();
     }
 
+    @Test
+    public void testSubmitWorkingCapitalLoanApplication() {
+        final Long productId = createProduct();
+        final Long clientId = createClient();
+        final var json = new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withPrincipal(BigDecimal.valueOf(5000)) //
+                .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT) //
+                .withTotalPaymentVolume(BigDecimal.valueOf(5500)) //
+                .buildSubmitRequest();
+
+        final Long loanId = applicationHelper.submit(json);
+
+        assertNotNull(loanId);
+        assertTrue(loanId > 0);
+        applicationHelper.deleteById(loanId);
+        productHelper.deleteWorkingCapitalLoanProductById(productId);
+    }
+
     /**
      * Submit loan without overridable params (repaymentEvery, repaymentFrequencyType, discount, delinquencyBucketId).
      * Asserts that the created loan has these values taken from the product.
@@ -97,7 +118,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal principal = BigDecimal.valueOf(5000);
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(5500);
-        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(7);
+        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
 
         // Submit with only mandatory fields — no repaymentEvery, repaymentFrequencyType,
         // discount, delinquencyBucketId
@@ -229,6 +250,88 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         nearBreachHelper.delete(nearBreachId);
     }
 
+    @Test
+    public void testRetrieveWorkingCapitalLoanByIdWithAllFieldsVerified() {
+        final Long productId = createProductWithAllOverridables();
+        final Long clientId = createClient();
+        final String accountNo = "wcl-get-" + UUID.randomUUID().toString().substring(0, 8);
+        final String externalId = "wcl-get-ext-" + UUID.randomUUID().toString().substring(0, 8);
+        final BigDecimal principal = BigDecimal.valueOf(6000);
+        final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
+        final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
+        final BigDecimal discount = BigDecimal.valueOf(25);
+        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
+        final Integer repaymentEvery = 30;
+        final String repaymentFrequencyType = "DAYS";
+        final Integer delinquencyGraceDays = 1;
+        final String delinquencyStartType = "DISBURSEMENT";
+
+        final Long loanId = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withFundId(fundId) //
+                .withAccountNo(accountNo) //
+                .withExternalId(externalId) //
+                .withPrincipal(principal) //
+                .withPeriodPaymentRate(periodPaymentRate) //
+                .withTotalPaymentVolume(totalPaymentVolume) //
+                .withDiscount(discount) //
+                .withSubmittedOnDate(submittedOnDate) //
+                .withExpectedDisbursementDate(expectedDisbursementDate) //
+                .withRepaymentEvery(repaymentEvery) //
+                .withRepaymentFrequencyType(repaymentFrequencyType) //
+                .withDelinquencyBucketId(delinquencyBucketId) //
+                .withPaymentAllocationTypes(
+                        List.of("DUE_PENALTY", "DUE_FEE", "DUE_PRINCIPAL", "IN_ADVANCE_PRINCIPAL", "IN_ADVANCE_FEE", "IN_ADVANCE_PENALTY")) //
+                .withDelinquencyGraceDays(delinquencyGraceDays) //
+                .withDelinquencyStartType(delinquencyStartType) //
+                .buildSubmitRequest());
+
+        final GetWorkingCapitalLoansLoanIdResponse data = applicationHelper.retrieveById(loanId);
+        assertNotNull(data);
+
+        assertAllLoanFieldsInResponse(data, loanId, clientId, productId, accountNo, externalId, fundId, principal, periodPaymentRate,
+                totalPaymentVolume, discount, submittedOnDate, expectedDisbursementDate, repaymentEvery, repaymentFrequencyType,
+                delinquencyGraceDays, delinquencyStartType);
+
+        applicationHelper.deleteById(loanId);
+        productHelper.deleteWorkingCapitalLoanProductById(productId);
+    }
+
+    @Test
+    public void testClientAccountsIncludeWorkingCapitalLoans() {
+        final Long productId = createProduct();
+        final Long clientId = createClient();
+        final String accountNo = "wcl-acc-" + UUID.randomUUID().toString().substring(0, 8);
+        final Long loanId = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withPrincipal(BigDecimal.valueOf(3000)) //
+                .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT) //
+                .withTotalPaymentVolume(BigDecimal.valueOf(3150)) //
+                .withAccountNo(accountNo) //
+                .buildSubmitRequest());
+
+        assertNotNull(loanId);
+
+        GetClientsClientIdAccountsResponse clientAccounts = clientHelper.getClientAccounts(clientId);
+        assertNotNull(clientAccounts);
+        assertFalse(clientAccounts.getWorkingCapitalLoanAccounts().isEmpty(), "Client should have at least one working capital loan");
+        boolean found = false;
+        for (GetClientsWorkingCapitalLoanAccounts el : clientAccounts.getWorkingCapitalLoanAccounts()) {
+            if (el.getId().equals(loanId)) {
+                found = true;
+                assertEquals(accountNo, el.getAccountNo());
+                break;
+            }
+        }
+        assertTrue(found, "workingCapitalLoanAccounts should contain loan id " + loanId);
+
+        applicationHelper.deleteById(loanId);
+        productHelper.deleteWorkingCapitalLoanProductById(productId);
+    }
+
     /**
      * Verifies that loanCycle in client account summary is set per client: first WCL loan gets 1, second 2, third 3.
      * (WCL implementation: loanCycle = count of existing WC loans for this client + 1 at creation.)
@@ -238,11 +341,9 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final Long productId = createProduct();
         final Long clientId = createClient();
 
-        final String accountNo = "wcl-acc-" + UUID.randomUUID().toString().substring(0, 8);
         final Long loanId1 = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
                 .withClientId(clientId) //
                 .withProductId(productId) //
-                .withAccountNo(accountNo) //
                 .withPrincipal(BigDecimal.valueOf(1000)) //
                 .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT) //
                 .withTotalPaymentVolume(BigDecimal.valueOf(1100)) //
@@ -280,7 +381,6 @@ public class WorkingCapitalLoanApplicationCRUDTest {
             assertEquals(3, ourLoans.size(), "Should find exactly 3 WCL loans for this client");
             ourLoans.sort(Comparator.comparing(GetClientsWorkingCapitalLoanAccounts::getId));
 
-            assertEquals(accountNo, ourLoans.get(0).getAccountNo());
             assertEquals(1, ourLoans.get(0).getLoanCycle(), "First WCL loan should have loanCycle 1");
             assertEquals(2, ourLoans.get(1).getLoanCycle(), "Second WCL loan should have loanCycle 2");
             assertEquals(3, ourLoans.get(2).getLoanCycle(), "Third WCL loan should have loanCycle 3");
@@ -290,6 +390,55 @@ public class WorkingCapitalLoanApplicationCRUDTest {
             applicationHelper.deleteById(loanId3);
             productHelper.deleteWorkingCapitalLoanProductById(productId);
         }
+    }
+
+    @Test
+    public void testRetrieveWorkingCapitalLoanByExternalIdWithAllFieldsVerified() {
+        final Long productId = createProductWithAllOverridables();
+        final Long clientId = createClient();
+        final String accountNo = "wcl-extget-" + UUID.randomUUID().toString().substring(0, 8);
+        final String externalId = "wcl-by-ext-" + UUID.randomUUID().toString().substring(0, 8);
+        final BigDecimal principal = BigDecimal.valueOf(7000);
+        final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
+        final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
+        final BigDecimal discount = BigDecimal.ZERO;
+        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(10);
+        final Integer repaymentEvery = 30;
+        final String repaymentFrequencyType = "DAYS";
+        final Integer delinquencyGraceDays = 1;
+        final String delinquencyStartType = "DISBURSEMENT";
+
+        applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withFundId(fundId) //
+                .withAccountNo(accountNo) //
+                .withExternalId(externalId) //
+                .withPrincipal(principal) //
+                .withPeriodPaymentRate(periodPaymentRate) //
+                .withTotalPaymentVolume(totalPaymentVolume) //
+                .withDiscount(discount) //
+                .withSubmittedOnDate(submittedOnDate) //
+                .withExpectedDisbursementDate(expectedDisbursementDate) //
+                .withRepaymentEvery(repaymentEvery) //
+                .withRepaymentFrequencyType(repaymentFrequencyType) //
+                .withPaymentAllocationTypes(
+                        List.of("DUE_PENALTY", "DUE_FEE", "DUE_PRINCIPAL", "IN_ADVANCE_PRINCIPAL", "IN_ADVANCE_FEE", "IN_ADVANCE_PENALTY")) //
+                .withDelinquencyGraceDays(delinquencyGraceDays) //
+                .withDelinquencyStartType(delinquencyStartType) //
+                .buildSubmitRequest());
+
+        final GetWorkingCapitalLoansLoanIdResponse response = applicationHelper.retrieveByExternalId(externalId);
+        assertNotNull(response);
+        final Long loanId = response.getId();
+
+        assertAllLoanFieldsInResponse(response, loanId, clientId, productId, accountNo, externalId, fundId, principal, periodPaymentRate,
+                totalPaymentVolume, discount, submittedOnDate, expectedDisbursementDate, repaymentEvery, repaymentFrequencyType,
+                delinquencyGraceDays, delinquencyStartType);
+
+        applicationHelper.deleteById(loanId);
+        productHelper.deleteWorkingCapitalLoanProductById(productId);
     }
 
     @Test
@@ -325,7 +474,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     @Test
     public void testRetrieveTemplateWithProductId() {
         final String productName = "WCL Template Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String shortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String shortName = Utils.uniqueRandomStringGenerator("", 4);
         final Long productId = productHelper.createWorkingCapitalLoanProduct(
                 new WorkingCapitalLoanProductTestBuilder().withName(productName).withShortName(shortName).build()).getResourceId();
         assertNotNull(productId);
@@ -373,7 +522,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     @Test
     public void testRetrieveTemplateProductOptionsContainAllowAttributeOverrides() {
         final String productName = "WCL Template Product Overrides " + UUID.randomUUID().toString().substring(0, 8);
-        final String shortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String shortName = Utils.uniqueRandomStringGenerator("", 4);
 
         final Map<String, Boolean> allowOverrides = Map.of(//
                 "periodPaymentFrequency", Boolean.TRUE, //
@@ -406,6 +555,29 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     }
 
     @Test
+    public void testModifyWorkingCapitalLoan() {
+        final Long productId = createProduct();
+        final Long clientId = createClient();
+        final Long loanId = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withPrincipal(BigDecimal.valueOf(5000)) //
+                .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT) //
+                .withTotalPaymentVolume(BigDecimal.valueOf(5500)) //
+                .buildSubmitRequest());
+
+        final var modifyJson = new WorkingCapitalLoanApplicationTestBuilder() //
+                .withPrincipal(BigDecimal.valueOf(5000)) //
+                .withSubmittedOnNote("Updated note") //
+                .buildModifyRequest();
+        final Long modifiedId = applicationHelper.modifyById(loanId, modifyJson);
+
+        assertEquals(loanId, modifiedId);
+        applicationHelper.deleteById(loanId);
+        productHelper.deleteWorkingCapitalLoanProductById(productId);
+    }
+
+    @Test
     public void testModifyWithAllFieldsAndVerifyEachField() {
         final Long productId = createProductWithAllOverridables();
         final Long clientId = createClient();
@@ -423,8 +595,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
         final BigDecimal discount = BigDecimal.valueOf(100);
-        final LocalDate submittedOnDate = Utils.getLocalDateOfTenant();
-        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(14);
+        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(14);
         final String submittedOnNote = "Modified all fields note";
         final Integer repaymentEvery = 30;
         final String repaymentFrequencyType = "DAYS";
@@ -494,8 +666,8 @@ public class WorkingCapitalLoanApplicationCRUDTest {
         final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
         final BigDecimal totalPaymentVolume = BigDecimal.valueOf(8250);
         final BigDecimal discount = BigDecimal.valueOf(50);
-        final LocalDate submittedOnDate = Utils.getLocalDateOfTenant();
-        final LocalDate expectedDisbursementDate = Utils.getLocalDateOfTenant().plusDays(7);
+        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
         final String submittedOnNote = "Full fields test note";
         final Integer repaymentEvery = 30;
         final String repaymentFrequencyType = "DAYS";
@@ -536,19 +708,56 @@ public class WorkingCapitalLoanApplicationCRUDTest {
                 totalPaymentVolume, discount, submittedOnDate, expectedDisbursementDate, repaymentEvery, repaymentFrequencyType,
                 delinquencyGraceDays, delinquencyStartType);
 
-        final GetWorkingCapitalLoansLoanIdResponse byExternalId = applicationHelper.retrieveByExternalId(externalId);
-        assertNotNull(byExternalId);
-        assertAllLoanFieldsInResponse(byExternalId, loanId, clientId, productId, accountNo, externalId, fundId, principal,
-                periodPaymentRate, totalPaymentVolume, discount, submittedOnDate, expectedDisbursementDate, repaymentEvery,
-                repaymentFrequencyType, delinquencyGraceDays, delinquencyStartType);
+        applicationHelper.deleteById(loanId);
+        productHelper.deleteWorkingCapitalLoanProductById(productId);
+    }
+
+    @Test
+    public void testRetrieveAllPaged() {
+        final Long productId = createProductWithAllOverridables();
+        final Long clientId = createClient();
+        final String accountNo = "wcl-paged-" + UUID.randomUUID().toString().substring(0, 8);
+        final String externalId = "wcl-paged-ext-" + UUID.randomUUID().toString().substring(0, 8);
+        final BigDecimal principal = BigDecimal.valueOf(5500);
+        final BigDecimal periodPaymentRate = WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT;
+        final BigDecimal totalPaymentVolume = BigDecimal.valueOf(100000);
+        final BigDecimal discount = BigDecimal.ZERO;
+        final LocalDate submittedOnDate = LocalDate.now(ZoneId.systemDefault());
+        final LocalDate expectedDisbursementDate = LocalDate.now(ZoneId.systemDefault()).plusDays(7);
+        final Integer repaymentEvery = 30;
+        final String repaymentFrequencyType = "DAYS";
+        final Integer delinquencyGraceDays = 1;
+        final String delinquencyStartType = "DISBURSEMENT";
+
+        final Long loanId = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
+                .withClientId(clientId) //
+                .withProductId(productId) //
+                .withFundId(fundId) //
+                .withAccountNo(accountNo) //
+                .withExternalId(externalId) //
+                .withPrincipal(principal) //
+                .withPeriodPaymentRate(periodPaymentRate) //
+                .withTotalPaymentVolume(totalPaymentVolume) //
+                .withDiscount(discount) //
+                .withSubmittedOnDate(submittedOnDate) //
+                .withExpectedDisbursementDate(expectedDisbursementDate) //
+                .withRepaymentEvery(repaymentEvery) //
+                .withRepaymentFrequencyType(repaymentFrequencyType) //
+                .withPaymentAllocationTypes(
+                        List.of("DUE_PENALTY", "DUE_FEE", "DUE_PRINCIPAL", "IN_ADVANCE_PRINCIPAL", "IN_ADVANCE_FEE", "IN_ADVANCE_PENALTY")) //
+                .withDelinquencyGraceDays(delinquencyGraceDays) //
+                .withDelinquencyStartType(delinquencyStartType) //
+                .buildSubmitRequest());
 
         final GetWorkingCapitalLoansPagedResponse page = applicationHelper.retrieveAllPagedRaw(Map.of("clientId", clientId));
         assertNotNull(page);
         assertNotNull(page.getContent());
         assertTrue(page.getTotalElements() >= 1);
+
         final GetWorkingCapitalLoansLoanIdResponse foundLoan = page.getContent().stream().filter(loan -> loanId.equals(loan.getId()))
                 .findFirst().orElse(null);
         assertNotNull(foundLoan, "Submitted loan should appear in paged list");
+
         assertAllLoanFieldsInResponse(foundLoan, loanId, clientId, productId, accountNo, externalId, fundId, principal, periodPaymentRate,
                 totalPaymentVolume, discount, submittedOnDate, expectedDisbursementDate, repaymentEvery, repaymentFrequencyType,
                 delinquencyGraceDays, delinquencyStartType);
@@ -584,55 +793,6 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
         applicationHelper.deleteById(loanId);
         productHelper.deleteWorkingCapitalLoanProductById(productId);
-    }
-
-    @Test
-    public void testListFilteredByExternalIdAndStatus() {
-        final Long productId = createProduct();
-        final Long clientId = createClient();
-        final String externalId = "wcl-list-ext-" + UUID.randomUUID().toString().substring(0, 8);
-        final Long loanId = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
-                .withClientId(clientId) //
-                .withProductId(productId) //
-                .withExternalId(externalId) //
-                .withPrincipal(BigDecimal.valueOf(5000)) //
-                .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT) //
-                .withTotalPaymentVolume(BigDecimal.valueOf(5500)) //
-                .buildSubmitRequest());
-
-        final GetWorkingCapitalLoansPagedResponse byExternalId = applicationHelper.retrieveAllPagedRaw(Map.of("externalId", externalId));
-        assertEquals(1, byExternalId.getTotalElements());
-        assertEquals(loanId, byExternalId.getContent().get(0).getId());
-
-        final GetWorkingCapitalLoansPagedResponse byOtherExternalId = applicationHelper
-                .retrieveAllPagedRaw(Map.of("externalId", externalId + "-other"));
-        assertEquals(0, byOtherExternalId.getTotalElements());
-
-        final GetWorkingCapitalLoansPagedResponse byStatus = applicationHelper
-                .retrieveAllPagedRaw(Map.of("clientId", clientId, "status", "submitted_and_pending_approval"));
-        assertEquals(1, byStatus.getTotalElements());
-        assertEquals(loanId, byStatus.getContent().get(0).getId());
-
-        final GetWorkingCapitalLoansPagedResponse byOtherStatus = applicationHelper
-                .retrieveAllPagedRaw(Map.of("clientId", clientId, "status", "ACTIVE"));
-        assertEquals(0, byOtherStatus.getTotalElements());
-
-        final GetWorkingCapitalLoansPagedResponse byBoth = applicationHelper
-                .retrieveAllPagedRaw(Map.of("externalId", externalId, "status", "SUBMITTED_AND_PENDING_APPROVAL"));
-        assertEquals(1, byBoth.getTotalElements());
-        assertEquals(loanId, byBoth.getContent().get(0).getId());
-
-        applicationHelper.deleteById(loanId);
-        productHelper.deleteWorkingCapitalLoanProductById(productId);
-    }
-
-    @Test
-    public void testListWithUnknownStatusReturnsBadRequest() {
-        final CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class,
-                () -> applicationHelper.retrieveAllPagedRaw(Map.of("status", "NOT_A_STATUS")));
-
-        assertThat(exception.getStatus()).isEqualTo(400);
-        assertThat(exception.getDeveloperMessage()).contains("[status] Unknown working capital loan status: NOT_A_STATUS");
     }
 
     @Test
@@ -786,7 +946,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
     private Long createProduct() {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         return productHelper
                 .createWorkingCapitalLoanProduct(
                         new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
@@ -795,7 +955,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
     private Long createProductWithAllOverridables() {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder() //
                 .withName(uniqueName) //
                 .withShortName(uniqueShortName) //
@@ -822,7 +982,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
     private Long createProductWithKnownDefaults(final Integer repaymentEvery, final String repaymentFrequencyType,
             final BigDecimal discount) {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder() //
                 .withName(uniqueName) //
                 .withShortName(uniqueShortName) //
@@ -847,7 +1007,7 @@ public class WorkingCapitalLoanApplicationCRUDTest {
 
     private Long createProductWithBreachAndNearBreach(final Long breachId, final Long nearBreachId, final boolean allowOverrideBreach) {
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         return productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder() //
                 .withName(uniqueName) //
                 .withShortName(uniqueShortName) //
