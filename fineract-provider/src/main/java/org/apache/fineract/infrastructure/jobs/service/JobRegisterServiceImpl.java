@@ -21,19 +21,15 @@ package org.apache.fineract.infrastructure.jobs.service;
 import com.google.common.base.Splitter;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.text.ParseException;
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TimeZone;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
@@ -44,7 +40,6 @@ import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.jobs.data.JobParameterDTO;
 import org.apache.fineract.infrastructure.jobs.domain.ScheduledJobDetail;
 import org.apache.fineract.infrastructure.jobs.domain.SchedulerDetail;
-import org.apache.fineract.infrastructure.jobs.exception.JobAlreadyRunningException;
 import org.apache.fineract.infrastructure.jobs.exception.JobNodeIdMismatchingException;
 import org.apache.fineract.infrastructure.jobs.exception.JobNotFoundException;
 import org.apache.fineract.infrastructure.jobs.service.jobname.JobNameData;
@@ -60,6 +55,7 @@ import org.quartz.Trigger;
 import org.quartz.TriggerListener;
 import org.springframework.batch.core.configuration.JobRegistry;
 import org.springframework.batch.core.job.Job;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.scheduling.quartz.CronTriggerFactoryBean;
@@ -71,23 +67,37 @@ import org.springframework.stereotype.Service;
  * Service class to create and load batch jobs to Scheduler using {@link SchedulerFactoryBean}
  * ,{@link MethodInvokingJobDetailFactoryBean} and {@link CronTriggerFactoryBean}
  */
-@RequiredArgsConstructor
 @Service
 @Slf4j
 public class JobRegisterServiceImpl implements JobRegisterService, ApplicationListener<ContextClosedEvent> {
 
     private static final String JOB_EXECUTION_FAILED_MESSAGE = "Job execution failed for job with name: ";
 
-    private static final Map<String, Scheduler> SCHEDULERS = new ConcurrentHashMap<>(4);
+    @Autowired
+    private SchedularWritePlatformService schedularWritePlatformService;
 
-    private final SchedulerWritePlatformService schedulerWritePlatformService;
-    private final SchedulerJobListener schedulerJobListener;
-    private final SchedulerTriggerListener globalSchedulerTriggerListener;
-    private final FineractProperties fineractProperties;
-    private final JobRegistry jobRegistry;
-    private final JobStarter jobStarter;
-    private final JobNameService jobNameService;
-    private final ScheduledJobReadService scheduledJobReadService;
+    @Autowired
+    private SchedulerJobListener schedulerJobListener;
+
+    @Autowired
+    private SchedulerTriggerListener globalSchedulerTriggerListener;
+
+    private static final HashMap<String, Scheduler> SCHEDULERS = new HashMap<>(4);
+
+    @Autowired
+    private FineractProperties fineractProperties;
+
+    @Autowired
+    private JobRegistry jobRegistry;
+
+    @Autowired
+    private JobStarter jobStarter;
+
+    @Autowired
+    private JobParameterDataParser dataParser;
+
+    @Autowired
+    private JobNameService jobNameService;
 
     private static final String JOB_STARTER_METHOD_NAME = "run";
 
@@ -105,7 +115,13 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
             final JobDetail jobDetail = createJobDetail(scheduledJobDetail, jobParameterDTOSet);
             JobKey jobKey = jobDetail.getKey();
             if (scheduler == null || !scheduler.checkExists(jobKey)) {
-                executeOnTemporaryScheduler(scheduledJobDetail, jobDetail, jobDataMap);
+                SchedulerStopListener schedulerStopListener = new SchedulerStopListener(this);
+                final String tempSchedulerName = "temp" + scheduledJobDetail.getId();
+                final Scheduler tempScheduler = createScheduler(tempSchedulerName, 1, schedulerJobListener, schedulerStopListener);
+                jobDataMap.put(SchedulerServiceConstants.SCHEDULER_NAME, tempSchedulerName);
+                SCHEDULERS.put(tempSchedulerName, tempScheduler);
+                tempScheduler.addJob(jobDetail, true);
+                tempScheduler.triggerJob(jobKey, jobDataMap);
             } else {
                 scheduler.addJob(jobDetail, true);
                 scheduler.triggerJob(jobKey, jobDataMap);
@@ -122,24 +138,6 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
 
     }
 
-    private void executeOnTemporaryScheduler(final ScheduledJobDetail scheduledJobDetail, final JobDetail jobDetail,
-            final JobDataMap jobDataMap) throws Exception {
-        final String tempSchedulerName = getTemporarySchedulerName(scheduledJobDetail);
-        // Quartz does not call the subsequent listeners when a listener throws an exception. Thus the stop listener is
-        // the first one: the scheduler stops although schedulerJobListener cannot save the run history.
-        final Scheduler tempScheduler = createScheduler(tempSchedulerName, 1, new SchedulerStopListener(this), schedulerJobListener);
-        jobDataMap.put(SchedulerServiceConstants.SCHEDULER_NAME, tempSchedulerName);
-        SCHEDULERS.put(tempSchedulerName, tempScheduler);
-        try {
-            tempScheduler.addJob(jobDetail, true);
-            tempScheduler.triggerJob(jobDetail.getKey(), jobDataMap);
-        } catch (final Throwable e) {
-            // Also an Error: no listener stops a scheduler that did not start the job
-            stopScheduler(tempSchedulerName);
-            throw e;
-        }
-    }
-
     public void rescheduleJob(final ScheduledJobDetail scheduledJobDetail) {
         try {
             final String jobIdentity = scheduledJobDetail.getJobKey();
@@ -150,33 +148,33 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
                 scheduler.deleteJob(jobKey);
             }
             scheduleJob(scheduledJobDetail, false);
-            this.schedulerWritePlatformService.saveOrUpdate(scheduledJobDetail);
+            this.schedularWritePlatformService.saveOrUpdate(scheduledJobDetail);
         } catch (final Exception throwable) {
             final String stackTrace = getStackTraceAsString(throwable);
             scheduledJobDetail.setErrorLog(stackTrace);
-            this.schedulerWritePlatformService.saveOrUpdate(scheduledJobDetail);
+            this.schedularWritePlatformService.saveOrUpdate(scheduledJobDetail);
         }
     }
 
     @Override
     public void pauseScheduler() {
-        final SchedulerDetail schedulerDetail = this.scheduledJobReadService.retrieveSchedulerDetail();
+        final SchedulerDetail schedulerDetail = this.schedularWritePlatformService.retriveSchedulerDetail();
         if (!schedulerDetail.isSuspended()) {
             schedulerDetail.setSuspended(true);
-            this.schedulerWritePlatformService.updateSchedulerDetail(schedulerDetail);
+            this.schedularWritePlatformService.updateSchedulerDetail(schedulerDetail);
         }
     }
 
     @Override
     public void startScheduler() {
-        final SchedulerDetail schedulerDetail = this.scheduledJobReadService.retrieveSchedulerDetail();
+        final SchedulerDetail schedulerDetail = this.schedularWritePlatformService.retriveSchedulerDetail();
         if (schedulerDetail.isSuspended()) {
             schedulerDetail.setSuspended(false);
-            this.schedulerWritePlatformService.updateSchedulerDetail(schedulerDetail);
+            this.schedularWritePlatformService.updateSchedulerDetail(schedulerDetail);
             if (fineractProperties.getJob().isExecuteMissedRuns()) {
                 replayMissedRuns();
             } else if (schedulerDetail.isExecuteInstructionForMisfiredJobs()) {
-                final List<ScheduledJobDetail> scheduledJobDetails = this.scheduledJobReadService
+                final List<ScheduledJobDetail> scheduledJobDetails = this.schedularWritePlatformService
                         .retrieveAllJobs(fineractProperties.getNodeId());
                 for (final ScheduledJobDetail jobDetail : scheduledJobDetails) {
                     if (jobDetail.isTriggerMisfired()) {
@@ -200,9 +198,8 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
                             try {
                                 final List<? extends Trigger> triggers = scheduler.getTriggersOfJob(jobKey);
                                 for (final Trigger trigger : triggers) {
-                                    if (trigger.getNextFireTime() != null
-                                            && trigger.getNextFireTime().toInstant().isAfter(jobDetail.getNextRunTime())) {
-                                        jobDetail.setNextRunTime(trigger.getNextFireTime().toInstant());
+                                    if (trigger.getNextFireTime() != null && trigger.getNextFireTime().after(jobDetail.getNextRunTime())) {
+                                        jobDetail.setNextRunTime(trigger.getNextFireTime());
                                     }
                                 }
                             } catch (final SchedulerException e) {
@@ -210,7 +207,7 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
                             }
                         }
                         jobDetail.setTriggerMisfired(false);
-                        this.schedulerWritePlatformService.saveOrUpdate(jobDetail);
+                        this.schedularWritePlatformService.saveOrUpdate(jobDetail);
                     }
                 }
             }
@@ -223,7 +220,7 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
      * replay what was missed, in the same way as on boot.
      */
     private void replayMissedRuns() {
-        for (final ScheduledJobDetail jobDetail : this.scheduledJobReadService.retrieveAllJobs(fineractProperties.getNodeId())) {
+        for (final ScheduledJobDetail jobDetail : this.schedularWritePlatformService.retrieveAllJobs(fineractProperties.getNodeId())) {
             if (jobDetail.isActiveSchedular() && isInThePast(jobDetail.getNextRunTime())) {
                 final boolean currentlyRunning = jobDetail.isCurrentlyRunning();
                 deleteFromScheduler(jobDetail);
@@ -232,7 +229,7 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
                 jobDetail.setCurrentlyRunning(currentlyRunning);
             }
             jobDetail.setTriggerMisfired(false);
-            this.schedulerWritePlatformService.saveOrUpdate(jobDetail);
+            this.schedularWritePlatformService.saveOrUpdate(jobDetail);
         }
     }
 
@@ -249,25 +246,23 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
 
     @Override
     public void rescheduleJob(final Long jobId) {
-        final ScheduledJobDetail scheduledJobDetail = this.scheduledJobReadService.findByJobId(jobId);
+        final ScheduledJobDetail scheduledJobDetail = this.schedularWritePlatformService.findByJobId(jobId);
         final String nodeIdStored = scheduledJobDetail.getNodeId().toString();
         if (nodeIdStored.equals(fineractProperties.getNodeId()) || nodeIdStored.equals("0")) {
             rescheduleJob(scheduledJobDetail);
         } else {
             scheduledJobDetail.setMismatchedJob(true);
-            this.schedulerWritePlatformService.saveOrUpdate(scheduledJobDetail);
+            this.schedularWritePlatformService.saveOrUpdate(scheduledJobDetail);
             throw new JobNodeIdMismatchingException(nodeIdStored, fineractProperties.getNodeId());
         }
     }
 
     @Override
-    public void executeJobWithParameters(final Long jobId, Set<JobParameterDTO> jobParameterDTOSet) {
-        final ScheduledJobDetail scheduledJobDetail = this.scheduledJobReadService.findByJobId(jobId);
+    public void executeJobWithParameters(final Long jobId, String jobParametersJson) {
+        Set<JobParameterDTO> jobParameterDTOSet = dataParser.parseExecution(jobParametersJson);
+        final ScheduledJobDetail scheduledJobDetail = this.schedularWritePlatformService.findByJobId(jobId);
         if (scheduledJobDetail == null) {
             throw new JobNotFoundException(String.valueOf(jobId));
-        }
-        if (scheduledJobDetail.isCurrentlyRunning()) {
-            throw new JobAlreadyRunningException(scheduledJobDetail.getJobName());
         }
         final String nodeIdStored = scheduledJobDetail.getNodeId().toString();
 
@@ -275,14 +270,14 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
             executeJob(scheduledJobDetail, null, jobParameterDTOSet);
         } else {
             scheduledJobDetail.setMismatchedJob(true);
-            this.schedulerWritePlatformService.saveOrUpdate(scheduledJobDetail);
+            this.schedularWritePlatformService.saveOrUpdate(scheduledJobDetail);
             throw new JobNodeIdMismatchingException(nodeIdStored, fineractProperties.getNodeId());
         }
     }
 
     @Override
     public boolean isSchedulerRunning() {
-        return !this.scheduledJobReadService.retrieveSchedulerDetail().isSuspended();
+        return !this.schedularWritePlatformService.retriveSchedulerDetail().isSuspended();
     }
 
     /**
@@ -313,7 +308,7 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
             final Trigger trigger = createTrigger(scheduledJobDetails, jobDetail, replayMissedRuns);
             final Scheduler scheduler = getScheduler(scheduledJobDetails);
             scheduler.scheduleJob(jobDetail, trigger);
-            scheduledJobDetails.setNextRunTime(trigger.getNextFireTime().toInstant());
+            scheduledJobDetails.setNextRunTime(trigger.getNextFireTime());
             scheduledJobDetails.setErrorLog(null);
         } catch (final Exception throwable) {
             scheduledJobDetails.setNextRunTime(null);
@@ -352,10 +347,6 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
     @Override
     public void stopScheduler(final String name) {
         final Scheduler scheduler = SCHEDULERS.remove(name);
-        if (scheduler == null) {
-            log.debug("Scheduler {} is not in the list of schedulers. It is unknown or it was stopped before.", name);
-            return;
-        }
         try {
             scheduler.shutdown();
         } catch (final SchedulerException e) {
@@ -371,14 +362,6 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
             sb.append(SchedulerServiceConstants.SCHEDULER_GROUP).append(scheduledJobDetail.getSchedulerGroup());
         }
         return sb.toString();
-    }
-
-    /**
-     * The name is different for each call. The scheduler stops by its name, and a job id is unique only in one tenant.
-     * With a shared name, the end of one run stops the scheduler of a different run.
-     */
-    private String getTemporarySchedulerName(final ScheduledJobDetail scheduledJobDetail) {
-        return "temp" + ThreadLocalContextUtil.getTenant().getId() + "-" + scheduledJobDetail.getId() + "-" + UUID.randomUUID();
     }
 
     private Scheduler createScheduler(final String name, final int noOfThreads, JobListener... jobListeners) throws Exception {
@@ -439,19 +422,19 @@ public class JobRegisterServiceImpl implements JobRegisterService, ApplicationLi
         if (replayMissedRuns && isInThePast(scheduledJobDetails.getNextRunTime())) {
             // The first run that never happened: Quartz applies the misfire instruction to it and what follows.
             // The cron itself is still evaluated in the tenant's time zone.
-            cronTriggerFactoryBean.setStartTime(Date.from(scheduledJobDetails.getNextRunTime()));
+            cronTriggerFactoryBean.setStartTime(Date.from(scheduledJobDetails.getNextRunTime().toInstant()));
         }
         cronTriggerFactoryBean.afterPropertiesSet();
         return cronTriggerFactoryBean.getObject();
     }
 
     /**
-     * next_run_time is represented as an Instant, which identifies an absolute point on the timeline. It is compared as
-     * an instant. Neither the tenant's nor the system default zone takes part in it.
+     * next_run_time is the instant of a Quartz fire time (a Date, mapped by the JVM's default zone to a zone-less
+     * column), so it is compared as an instant. Neither the tenant's nor the system zone takes part in it.
      */
-    private static boolean isInThePast(final Instant nextRunTime) {
-        return nextRunTime != null
-                && DateUtils.isBefore(OffsetDateTime.ofInstant(nextRunTime, ZoneOffset.UTC), DateUtils.getAuditOffsetDateTime());
+    private static boolean isInThePast(final Date nextRunTime) {
+        return nextRunTime != null && DateUtils.isBefore(OffsetDateTime.ofInstant(nextRunTime.toInstant(), ZoneOffset.UTC),
+                DateUtils.getAuditOffsetDateTime());
     }
 
     private String getStackTraceAsString(final Throwable throwable) {

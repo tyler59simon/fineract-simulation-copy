@@ -29,7 +29,7 @@ import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 @RequiredArgsConstructor
 public class LoanTransferabilityServiceImpl implements LoanTransferabilityService {
 
-    protected final DelayedSettlementAttributeService delayedSettlementAttributeService;
+    private final DelayedSettlementAttributeService delayedSettlementAttributeService;
 
     @Override
     public boolean isTransferable(final Loan loan, final ExternalAssetOwnerTransfer externalAssetOwnerTransfer) {

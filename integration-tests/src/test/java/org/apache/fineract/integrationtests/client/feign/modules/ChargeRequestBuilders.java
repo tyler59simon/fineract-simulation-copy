@@ -19,7 +19,7 @@
 package org.apache.fineract.integrationtests.client.feign.modules;
 
 import java.math.BigDecimal;
-import org.apache.fineract.client.models.ChargeCreateRequest;
+import org.apache.fineract.client.models.ChargeRequest;
 import org.apache.fineract.client.models.PostClientsClientIdChargesChargeIdRequest;
 import org.apache.fineract.client.models.PostClientsClientIdChargesRequest;
 import org.apache.fineract.integrationtests.common.Utils;
@@ -36,86 +36,78 @@ public final class ChargeRequestBuilders {
 
     private ChargeRequestBuilders() {}
 
-    public static ChargeCreateRequest loanDisbursementFee(double amount) {
+    public static ChargeRequest loanDisbursementFee(double amount) {
         return loanDisbursementFee(amount, DEFAULT_CURRENCY);
     }
 
-    public static ChargeCreateRequest loanDisbursementFee(double amount, String currencyCode) {
+    public static ChargeRequest loanDisbursementFee(double amount, String currencyCode) {
         return baseLoanCharge(amount, currencyCode)//
                 .chargeTimeType(ChargeTimeType.DISBURSEMENT.getValue());
     }
 
-    public static ChargeCreateRequest loanDisbursementPercentageFee(double percentage) {
+    public static ChargeRequest loanDisbursementPercentageFee(double percentage) {
         return loanDisbursementPercentageFee(percentage, DEFAULT_CURRENCY);
     }
 
-    public static ChargeCreateRequest loanDisbursementPercentageFee(double percentage, String currencyCode) {
+    public static ChargeRequest loanDisbursementPercentageFee(double percentage, String currencyCode) {
         return baseLoanCharge(percentage, currencyCode)//
                 .chargeTimeType(ChargeTimeType.DISBURSEMENT.getValue())//
                 .chargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT.getValue());
     }
 
-    public static ChargeCreateRequest loanSpecifiedDueDateFee(double amount) {
+    public static ChargeRequest loanSpecifiedDueDateFee(double amount) {
         return loanSpecifiedDueDateFee(amount, DEFAULT_CURRENCY);
     }
 
-    public static ChargeCreateRequest loanSpecifiedDueDateFee(double amount, String currencyCode) {
+    public static ChargeRequest loanSpecifiedDueDateFee(double amount, String currencyCode) {
         return baseLoanCharge(amount, currencyCode)//
                 .chargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.getValue());
     }
 
-    public static ChargeCreateRequest loanSpecifiedDueDatePenalty(double amount) {
+    public static ChargeRequest loanSpecifiedDueDatePenalty(double amount) {
         return loanSpecifiedDueDatePenalty(amount, DEFAULT_CURRENCY);
     }
 
-    public static ChargeCreateRequest loanSpecifiedDueDatePenalty(double amount, String currencyCode) {
+    public static ChargeRequest loanSpecifiedDueDatePenalty(double amount, String currencyCode) {
         return baseLoanCharge(amount, currencyCode)//
                 .chargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.getValue())//
                 .penalty(true);
     }
 
-    public static ChargeCreateRequest loanSpecifiedDueDatePercentageOfInterestFee(double percentage) {
+    public static ChargeRequest loanSpecifiedDueDatePercentageOfInterestFee(double percentage) {
         return baseLoanCharge(percentage, DEFAULT_CURRENCY)//
                 .chargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.getValue())//
                 .chargeCalculationType(ChargeCalculationType.PERCENT_OF_INTEREST.getValue());
     }
 
-    public static ChargeCreateRequest loanSpecifiedDueDateAccountTransferFee(double amount, boolean penalty) {
+    public static ChargeRequest loanSpecifiedDueDateAccountTransferFee(double amount, boolean penalty) {
         return loanSpecifiedDueDateAccountTransferCharge(ChargeCalculationType.FLAT, amount, penalty);
     }
 
-    public static ChargeCreateRequest loanInstallmentFee(double amount) {
+    public static ChargeRequest loanInstallmentFee(double amount) {
         return baseLoanCharge(amount, DEFAULT_CURRENCY)//
                 .chargeTimeType(ChargeTimeType.INSTALMENT_FEE.getValue());
     }
 
-    public static ChargeCreateRequest loanOverdueFeePercentageOfAmountAndInterest(double percentage) {
+    public static ChargeRequest loanOverdueFeePercentageOfAmountAndInterest(double percentage) {
         return loanOverdueFee(percentage).chargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT_AND_INTEREST.getValue());
     }
 
-    public static ChargeCreateRequest loanOverdueFee(double amount) {
+    public static ChargeRequest loanOverdueFee(double amount) {
         return baseLoanCharge(amount, DEFAULT_CURRENCY)//
                 .chargeTimeType(ChargeTimeType.OVERDUE_INSTALLMENT.getValue())//
                 .penalty(true);
     }
 
     /** A disbursement-time loan charge with an explicit calculation type. */
-    public static ChargeCreateRequest loanDisbursementCharge(ChargeCalculationType chargeCalculationType, double amount) {
+    public static ChargeRequest loanDisbursementCharge(ChargeCalculationType chargeCalculationType, double amount) {
         return baseLoanCharge(amount, DEFAULT_CURRENCY)//
                 .chargeTimeType(ChargeTimeType.DISBURSEMENT.getValue())//
                 .chargeCalculationType(chargeCalculationType.getValue());
     }
 
-    /** A flat fee on each tranche disbursement, paid by transfer from a linked savings account. */
-    public static ChargeCreateRequest loanTrancheDisbursementAccountTransferFee(double amount) {
-        return baseLoanCharge(amount, DEFAULT_CURRENCY)//
-                .chargeTimeType(ChargeTimeType.TRANCHE_DISBURSEMENT.getValue())//
-                .chargePaymentMode(ChargePaymentMode.ACCOUNT_TRANSFER.getValue());
-    }
-
     /** A specified-due-date loan charge with an explicit calculation type. */
-    public static ChargeCreateRequest loanSpecifiedDueDateCharge(ChargeCalculationType chargeCalculationType, double amount,
-            boolean penalty) {
+    public static ChargeRequest loanSpecifiedDueDateCharge(ChargeCalculationType chargeCalculationType, double amount, boolean penalty) {
         return baseLoanCharge(amount, DEFAULT_CURRENCY)//
                 .chargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.getValue())//
                 .chargeCalculationType(chargeCalculationType.getValue())//
@@ -123,7 +115,7 @@ public final class ChargeRequestBuilders {
     }
 
     /** An installment-fee loan charge with an explicit calculation type. */
-    public static ChargeCreateRequest loanInstallmentCharge(ChargeCalculationType chargeCalculationType, double amount, boolean penalty) {
+    public static ChargeRequest loanInstallmentCharge(ChargeCalculationType chargeCalculationType, double amount, boolean penalty) {
         return baseLoanCharge(amount, DEFAULT_CURRENCY)//
                 .chargeTimeType(ChargeTimeType.INSTALMENT_FEE.getValue())//
                 .chargeCalculationType(chargeCalculationType.getValue())//
@@ -131,21 +123,21 @@ public final class ChargeRequestBuilders {
     }
 
     /** Same as {@link #loanSpecifiedDueDateCharge}, but paid by transfer from a linked savings account. */
-    public static ChargeCreateRequest loanSpecifiedDueDateAccountTransferCharge(ChargeCalculationType chargeCalculationType, double amount,
+    public static ChargeRequest loanSpecifiedDueDateAccountTransferCharge(ChargeCalculationType chargeCalculationType, double amount,
             boolean penalty) {
         return loanSpecifiedDueDateCharge(chargeCalculationType, amount, penalty)//
                 .chargePaymentMode(ChargePaymentMode.ACCOUNT_TRANSFER.getValue());
     }
 
     /** Same as {@link #loanInstallmentCharge}, but paid by transfer from a linked savings account. */
-    public static ChargeCreateRequest loanInstallmentAccountTransferCharge(ChargeCalculationType chargeCalculationType, double amount,
+    public static ChargeRequest loanInstallmentAccountTransferCharge(ChargeCalculationType chargeCalculationType, double amount,
             boolean penalty) {
         return loanInstallmentCharge(chargeCalculationType, amount, penalty)//
                 .chargePaymentMode(ChargePaymentMode.ACCOUNT_TRANSFER.getValue());
     }
 
-    public static ChargeCreateRequest clientSpecifiedDueDateFee(double amount) {
-        return new ChargeCreateRequest()//
+    public static ChargeRequest clientSpecifiedDueDateFee(double amount) {
+        return new ChargeRequest()//
                 .name(Utils.uniqueRandomStringGenerator("Charge_Client_", 6))//
                 .chargeAppliesTo(ChargeAppliesTo.CLIENT.getValue())//
                 .chargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.getValue())//
@@ -184,8 +176,8 @@ public final class ChargeRequestBuilders {
                 .locale(CLIENT_CHARGE_LOCALE);
     }
 
-    private static ChargeCreateRequest baseLoanCharge(double amount, String currencyCode) {
-        return new ChargeCreateRequest()//
+    private static ChargeRequest baseLoanCharge(double amount, String currencyCode) {
+        return new ChargeRequest()//
                 .name(Utils.uniqueRandomStringGenerator("Charge_Loan_", 6))//
                 .chargeAppliesTo(ChargeAppliesTo.LOAN.getValue())//
                 .chargeCalculationType(ChargeCalculationType.FLAT.getValue())//

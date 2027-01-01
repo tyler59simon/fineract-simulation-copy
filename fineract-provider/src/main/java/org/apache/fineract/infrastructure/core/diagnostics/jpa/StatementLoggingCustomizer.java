@@ -31,6 +31,7 @@ public class StatementLoggingCustomizer implements EntityManagerFactoryCustomize
 
     @Override
     public Map<String, Object> additionalVendorProperties() {
-        return Map.of("eclipselink.logging.level.sql", SessionLog.FINE_LABEL, PersistenceUnitProperties.LOGGING_PARAMETERS, "true");
+        return Map.of("eclipselink.logging.level.sql", SessionLog.FINE_LABEL, PersistenceUnitProperties.LOGGING_PARAMETERS,
+                Boolean.TRUE.toString());
     }
 }

@@ -52,16 +52,12 @@ public class ClientExternalIdTest extends FeignIntegrationTest {
     private FeignClientHelper clientHelper;
     private FeignCodeHelper codeHelper;
     private FeignGlobalConfigurationHelper globalConfigurationHelper;
-    // Client for the read-only lookups by external id
-    private String fixtureClientExternalId;
 
     @BeforeAll
     public void setup() {
         clientHelper = new FeignClientHelper(fineractClient());
         codeHelper = new FeignCodeHelper(fineractClient());
         globalConfigurationHelper = new FeignGlobalConfigurationHelper(fineractClient());
-        fixtureClientExternalId = addClientAsPerson(UUID.randomUUID().toString()).getResourceExternalId();
-        assertNotNull(fixtureClientExternalId);
     }
 
     @Test
@@ -228,25 +224,50 @@ public class ClientExternalIdTest extends FeignIntegrationTest {
 
     @Test
     public void testGetClientAccountsUsingExternalId() {
-        GetClientsClientIdAccountsResponse clientAccountsResponse = clientHelper.getClientAccounts(fixtureClientExternalId);
+        // given
+        globalConfigurationHelper.manageConfigurations(GlobalConfigurationConstants.ENABLE_AUTO_GENERATED_EXTERNAL_ID, true);
+        // when
+        final PostClientsResponse clientResponse = addClientAsPerson(null);
+        final String clientExternalId = clientResponse.getResourceExternalId();
 
+        GetClientsClientIdAccountsResponse clientAccountsResponse = clientHelper.getClientAccounts(clientExternalId);
+
+        // then
         assertNotNull(clientAccountsResponse);
+
+        globalConfigurationHelper.manageConfigurations(GlobalConfigurationConstants.ENABLE_AUTO_GENERATED_EXTERNAL_ID, false);
     }
 
     @Test
     public void testGetClientTransferProposalDate() {
-        clientHelper.getProposedTransferDate(fixtureClientExternalId);
+        // given
+        globalConfigurationHelper.manageConfigurations(GlobalConfigurationConstants.ENABLE_AUTO_GENERATED_EXTERNAL_ID, true);
+        final PostClientsResponse clientResponse = addClientAsPerson(null);
 
-        fetchClientByExternalId(fixtureClientExternalId);
+        // when
+        final String clientExternalId = clientResponse.getResourceExternalId();
+        clientHelper.getProposedTransferDate(clientExternalId);
+
+        fetchClientByExternalId(clientResponse.getResourceExternalId());
+
+        globalConfigurationHelper.manageConfigurations(GlobalConfigurationConstants.ENABLE_AUTO_GENERATED_EXTERNAL_ID, false);
     }
 
     @Test
     public void testGetClientObligeeData() {
-        final List<GetObligeeData> obligeeDataResponse = clientHelper.getObligeeData(fixtureClientExternalId);
+        // given
+        globalConfigurationHelper.manageConfigurations(GlobalConfigurationConstants.ENABLE_AUTO_GENERATED_EXTERNAL_ID, true);
+        // when
+        final PostClientsResponse clientResponse = addClientAsPerson(null);
+        final String clientExternalId = clientResponse.getResourceExternalId();
+        final List<GetObligeeData> obligeeDataResponse = clientHelper.getObligeeData(clientExternalId);
 
+        // then
         assertNotNull(obligeeDataResponse);
 
-        fetchClientByExternalId(fixtureClientExternalId);
+        fetchClientByExternalId(clientResponse.getResourceExternalId());
+
+        globalConfigurationHelper.manageConfigurations(GlobalConfigurationConstants.ENABLE_AUTO_GENERATED_EXTERNAL_ID, false);
     }
 
     private PostClientsResponse addClientAsPerson(final String externalId) {

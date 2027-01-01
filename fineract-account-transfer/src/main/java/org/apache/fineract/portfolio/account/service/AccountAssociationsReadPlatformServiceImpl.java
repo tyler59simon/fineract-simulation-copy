@@ -41,7 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AccountAssociationsReadPlatformServiceImpl implements AccountAssociationsReadPlatformService {
 
-    protected final JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     public PortfolioAccountData retriveLoanLinkedAssociation(final Long loanId) {
@@ -152,7 +152,7 @@ public class AccountAssociationsReadPlatformServiceImpl implements AccountAssoci
             this.schemaSql = sqlBuilder.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.schemaSql;
         }
 

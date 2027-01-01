@@ -28,7 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 @Conditional(BatchWorkerCondition.class)
-public class WorkingCapitalChunkProcessingLoanItemListener extends AbstractItemListener {
+public class WorkingCapitalChunkProcessingLoanItemListener extends AbstractLoanItemListener {
 
     public WorkingCapitalChunkProcessingLoanItemListener(
             @Qualifier("workingCapitalLoanLockingService") LockingService workingCapitalLoanAccountLockLockingService,
@@ -39,11 +39,6 @@ public class WorkingCapitalChunkProcessingLoanItemListener extends AbstractItemL
     @Override
     protected LockOwner getLockOwner() {
         return LockOwner.LOAN_COB_CHUNK_PROCESSING;
-    }
-
-    @Override
-    protected String getAccountTypeLabel() {
-        return "Loan";
     }
 
 }

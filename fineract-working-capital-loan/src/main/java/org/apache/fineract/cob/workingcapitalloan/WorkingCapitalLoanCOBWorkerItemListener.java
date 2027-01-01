@@ -20,10 +20,10 @@ package org.apache.fineract.cob.workingcapitalloan;
 
 import org.apache.fineract.cob.domain.LockOwner;
 import org.apache.fineract.cob.domain.LockingService;
-import org.apache.fineract.cob.listener.AbstractItemListener;
+import org.apache.fineract.cob.listener.AbstractLoanItemListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
-public class WorkingCapitalLoanCOBWorkerItemListener extends AbstractItemListener {
+public class WorkingCapitalLoanCOBWorkerItemListener extends AbstractLoanItemListener {
 
     public WorkingCapitalLoanCOBWorkerItemListener(LockingService lockingService, TransactionTemplate requiresNewTransactionTemplate) {
         super(lockingService, requiresNewTransactionTemplate);
@@ -32,11 +32,6 @@ public class WorkingCapitalLoanCOBWorkerItemListener extends AbstractItemListene
     @Override
     protected LockOwner getLockOwner() {
         return LockOwner.LOAN_COB_CHUNK_PROCESSING;
-    }
-
-    @Override
-    protected String getAccountTypeLabel() {
-        return "Loan";
     }
 
 }
