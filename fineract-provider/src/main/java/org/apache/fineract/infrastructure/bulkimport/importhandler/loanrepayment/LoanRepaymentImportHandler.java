@@ -25,15 +25,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.bulkimport.constants.LoanRepaymentConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandlerUtils;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.helper.DateSerializer;
@@ -70,26 +67,20 @@ public class LoanRepaymentImportHandler implements ImportHandler {
     @Override
     public Count process(final Workbook workbook, final String locale, final String dateFormat) {
 
-        AtomicInteger errorCount = new AtomicInteger();
-        List<LoanTransactionData> loanRepayments = readExcelFile(workbook, locale, dateFormat, errorCount);
-        return importEntity(workbook, loanRepayments, dateFormat, locale, errorCount.get());
+        List<LoanTransactionData> loanRepayments = readExcelFile(workbook, locale, dateFormat);
+        return importEntity(workbook, loanRepayments, dateFormat, locale);
     }
 
-    private List<LoanTransactionData> readExcelFile(final Workbook workbook, final String locale, final String dateFormat,
-            AtomicInteger errorCount) {
+    private List<LoanTransactionData> readExcelFile(final Workbook workbook, final String locale, final String dateFormat) {
         List<LoanTransactionData> loanRepayments = new ArrayList<>();
         Sheet loanRepaymentSheet = workbook.getSheet(TemplatePopulateImportConstants.LOAN_REPAYMENT_SHEET_NAME);
-        Integer noOfEntries = BulkImportTemplateLayout.of(GlobalEntityType.LOAN_TRANSACTIONS).countRows(loanRepaymentSheet);
+        Integer noOfEntries = ImportHandlerUtils.getNumberOfRows(loanRepaymentSheet, LoanRepaymentConstants.AMOUNT_COL);
         Long loanAccountId = null;
         for (int rowIndex = 1; rowIndex <= noOfEntries; rowIndex++) {
             Row row;
             row = loanRepaymentSheet.getRow(rowIndex);
             if (ImportHandlerUtils.isNotImported(row, LoanRepaymentConstants.STATUS_COL)) {
-                try {
-                    loanRepayments.add(readLoanRepayment(workbook, loanAccountId, row, locale, dateFormat));
-                } catch (RuntimeException re) {
-                    ImportHandlerUtils.logReadExcelError(re, loanRepaymentSheet, rowIndex, LoanRepaymentConstants.STATUS_COL, errorCount);
-                }
+                loanRepayments.add(readLoanRepayment(workbook, loanAccountId, row, locale, dateFormat));
             }
         }
         return loanRepayments;
@@ -106,7 +97,7 @@ public class LoanRepaymentImportHandler implements ImportHandler {
         if (ImportHandlerUtils.readAsDouble(LoanRepaymentConstants.AMOUNT_COL, row) != null) {
             repaymentAmount = BigDecimal.valueOf(ImportHandlerUtils.readAsDouble(LoanRepaymentConstants.AMOUNT_COL, row));
         }
-        LocalDate repaymentDate = ImportHandlerUtils.readAsDate(LoanRepaymentConstants.REPAID_ON_DATE_COL, row, dateFormat, locale);
+        LocalDate repaymentDate = ImportHandlerUtils.readAsDate(LoanRepaymentConstants.REPAID_ON_DATE_COL, row);
         String repaymentType = ImportHandlerUtils.readAsString(LoanRepaymentConstants.REPAYMENT_TYPE_COL, row);
         Long repaymentTypeId = ImportHandlerUtils.getIdByName(workbook.getSheet(TemplatePopulateImportConstants.EXTRAS_SHEET_NAME),
                 repaymentType);
@@ -120,10 +111,10 @@ public class LoanRepaymentImportHandler implements ImportHandler {
     }
 
     private Count importEntity(final Workbook workbook, final List<LoanTransactionData> loanRepayments, final String dateFormat,
-            final String locale, final int readErrorCount) {
-        int errorCount = readErrorCount;
+            final String locale) {
         Sheet loanRepaymentSheet = workbook.getSheet(TemplatePopulateImportConstants.LOAN_REPAYMENT_SHEET_NAME);
         int successCount = 0;
+        int errorCount = 0;
         String errorMessage;
         GsonBuilder gsonBuilder = GoogleGsonSerializerHelper.createGsonBuilder();
         gsonBuilder.registerTypeAdapter(LocalDate.class, new DateSerializer(dateFormat, locale));

@@ -170,6 +170,9 @@ public class GuarantorCommand {
         }
     }
 
+    /**
+     * @param baseDataValidator
+     */
     private void validateNonMandatoryFieldsForMaxLength(final DataValidatorBuilder baseDataValidator) {
         // validate non mandatory fields for length
         baseDataValidator.reset().parameter(GuarantorJSONinputParams.ADDRESS_LINE_1.getValue()).value(this.addressLine1).ignoreIfNull()
@@ -192,6 +195,10 @@ public class GuarantorCommand {
                 .notExceedingLengthOf(500);
     }
 
+    /**
+     * @param dataValidationErrors
+     * @return
+     */
     private DataValidatorBuilder getDataValidator(final List<ApiParameterError> dataValidationErrors) {
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("Guarantor");
         return baseDataValidator;

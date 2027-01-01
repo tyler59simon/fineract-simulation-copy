@@ -46,13 +46,13 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.ListIterator;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.collections4.CollectionUtils;
@@ -184,7 +184,7 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     @Column(name = "term_period_frequency_enum", nullable = false)
     private PeriodFrequencyType termPeriodFrequencyType;
 
-    @Setter
+    @Setter(AccessLevel.PACKAGE)
     @Column(name = "loan_status_id", nullable = false)
     @Convert(converter = LoanStatusConverter.class)
     private LoanStatus loanStatus;
@@ -706,37 +706,6 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         }
         this.loanCollateralManagements.clear();
         this.loanCollateralManagements.addAll(associateWithThisLoan(loanCollateral));
-    }
-
-    public void mergeLoanCollateral(final Set<LoanCollateralManagement> loanCollateral) {
-        if (this.loanCollateralManagements == null) {
-            this.loanCollateralManagements = new HashSet<>();
-        }
-        final Map<Long, LoanCollateralManagement> existingById = this.loanCollateralManagements.stream()
-                .filter(existing -> existing.getId() != null)
-                .collect(Collectors.toMap(LoanCollateralManagement::getId, existing -> existing));
-        final Set<LoanCollateralManagement> merged = new HashSet<>();
-        for (final LoanCollateralManagement item : loanCollateral) {
-            final LoanCollateralManagement existing = item.getId() == null ? null : existingById.get(item.getId());
-            if (existing == null) {
-                item.setLoan(this);
-                merged.add(item);
-            } else {
-                existing.setQuantity(item.getQuantity());
-                existing.setClientCollateralManagement(item.getClientCollateralManagement());
-                merged.add(existing);
-            }
-        }
-        this.loanCollateralManagements.removeIf(existing -> {
-            if (merged.contains(existing)) {
-                return false;
-            }
-            if (!existing.isReleased()) {
-                existing.getClientCollateralManagement().updateQuantityAfterLoanClosed(existing.getQuantity());
-            }
-            return true;
-        });
-        this.loanCollateralManagements.addAll(merged);
     }
 
     public void updateLoanRates(final List<Rate> loanRates) {
@@ -1266,18 +1235,6 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
                 .max(LocalDate::compareTo).orElse(getDisbursementDate());
     }
 
-    /**
-     * Like {@link #getLastUserTransactionDate()}, but ignores deferred-charge amortization (and its adjustments) so
-     * they do not block a backdated charge-off that will reverse them. Capitalized-income and buy-down-fee amortization
-     * still count — those products do not reverse post-charge-off amortization the same way.
-     */
-    public LocalDate getLastUserTransactionDateExcludingDeferredChargeAmortization() {
-        return this.loanTransactions.stream().filter(this::isUserTransaction)
-                .filter(t -> !t.isDeferredChargeAmortization() && !t.isDeferredChargeAmortizationAdjustment())
-                .map(LoanTransaction::getTransactionDate).filter(date -> DateUtils.isBefore(getDisbursementDate(), date))
-                .max(LocalDate::compareTo).orElse(getDisbursementDate());
-    }
-
     public LocalDate getLastRepaymentDate() {
         LocalDate currentTransactionDate = getDisbursementDate();
         for (final LoanTransaction previousTransaction : this.loanTransactions) {
@@ -1471,6 +1428,7 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
+     * @param date
      * @return a schedule installment is related to the provided date
      **/
     public LoanRepaymentScheduleInstallment getRelatedRepaymentScheduleInstallment(final LocalDate date) {
@@ -1582,11 +1540,6 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     public LocalDate getActualDisbursementDate(final LoanCharge loanCharge) {
-        // Tranche-linked down-payment fees: only the disbursed tranche has an actual date; undisbursed ones stay null
-        // so they are not treated as effective on another tranche's disbursement.
-        if (loanCharge.isDueAtDownPayment() && loanCharge.getDisbursementDetail() != null) {
-            return loanCharge.getDisbursementDetail().actualDisbursementDate();
-        }
         LocalDate actualDisbursementDate = this.actualDisbursementDate;
         if (loanCharge.isDueAtDisbursement() && loanCharge.isActive()) {
             LoanTrancheDisbursementCharge trancheDisbursementCharge = loanCharge.getTrancheDisbursementCharge();
@@ -1755,6 +1708,10 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
 
     public void initializeTransactions() {
         this.loanTransactions.size(); // NOSONAR
+    }
+
+    public void initializeRepaymentSchedule() {
+        this.repaymentScheduleInstallments.size(); // NOSONAR
     }
 
     public boolean hasInvalidLoanType() {

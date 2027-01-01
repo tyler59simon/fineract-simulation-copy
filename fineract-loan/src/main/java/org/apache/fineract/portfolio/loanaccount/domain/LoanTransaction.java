@@ -133,10 +133,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
     @Column(name = "charge_refund_charge_type", length = 1, unique = true)
     private String chargeRefundChargeType;
 
-    // A foreclosure is booked as a repayment; the progressive processor needs to tell it apart when it replays the loan
-    @Column(name = "is_foreclosure", nullable = false)
-    private boolean foreclosure;
-
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY, mappedBy = "loanTransaction")
     private Set<LoanCollateralManagement> loanCollateralManagementSet = new HashSet<>();
 
@@ -159,11 +155,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "classification_cv_id")
     private CodeValue classification;
-
-    // Fee refund decision of a Merchant issued refund / Payout refund: null follows the loan's supportedFeeRefundTypes
-    @Setter
-    @Column(name = "fee_refund_calculation")
-    private Boolean feeRefundCalculation;
 
     protected LoanTransaction() {}
 
@@ -223,11 +214,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
 
     public static LoanTransaction feeRefund(final Loan loan, final BigDecimal amount, final LocalDate date, final ExternalId externalId) {
         return new LoanTransaction(loan, loan.getOffice(), LoanTransactionType.FEE_REFUND, null, amount, date, externalId);
-    }
-
-    public static LoanTransaction feeRefund(final Loan loan, final BigDecimal amount, final LocalDate date,
-            final PaymentDetail paymentDetail, final ExternalId externalId) {
-        return new LoanTransaction(loan, loan.getOffice(), LoanTransactionType.FEE_REFUND, paymentDetail, amount, date, externalId);
     }
 
     public static LoanTransaction chargeAdjustment(final Loan loan, final BigDecimal amount, final LocalDate transactionDate,
@@ -339,14 +325,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
                 || LoanTransactionType.REPAYMENT_AT_DISBURSEMENT.equals(loanTransaction.getTypeOf())) {
             newTransaction.getLoanChargesPaid().addAll(loanTransaction.getLoanChargesPaid());
         }
-        if (LoanTransactionType.CHARGE_REFUND.equals(loanTransaction.getTypeOf())) {
-            newTransaction.updateLoanChargePaidMappings(loanTransaction.getLoanChargesPaid());
-        }
-        if (LoanTransactionType.FEE_REFUND.equals(loanTransaction.getTypeOf())) {
-            // The replay adds the charges the fee refund pays again, so only the deferred shares are copied.
-            newTransaction.updateLoanChargePaidMappings(
-                    loanTransaction.getLoanChargesPaid().stream().filter(LoanTransaction::isDeferredShareOfFeeRefund).toList());
-        }
         if (LoanTransactionType.REAGE.equals(loanTransaction.getTypeOf())) {
             newTransaction.setLoanReAgeParameter(loanTransaction.getLoanReAgeParameter().getCopy(newTransaction));
         }
@@ -354,9 +332,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
             newTransaction.setLoanReAmortizationParameter(loanTransaction.getLoanReAmortizationParameter().getCopy(newTransaction));
         }
         newTransaction.setClassification(loanTransaction.getClassification());
-        newTransaction.setFeeRefundCalculation(loanTransaction.getFeeRefundCalculation());
-        newTransaction.foreclosure = loanTransaction.foreclosure;
-        newTransaction.unrecognizedIncomePortion = loanTransaction.unrecognizedIncomePortion;
         return newTransaction;
     }
 
@@ -864,18 +839,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
         return getTypeOf().isReAge() && isNotReversed();
     }
 
-    /**
-     * Whether this transaction was made after the saved transaction: on a later date, or on the same date and saved
-     * after it. A transaction that is not saved yet is the latest.
-     */
-    public boolean isMadeAfter(final LoanTransaction savedTransaction) {
-        final int byDate = DateUtils.compare(getTransactionDate(), savedTransaction.getTransactionDate());
-        if (byDate != 0) {
-            return byDate > 0;
-        }
-        return getId() == null || getId() > savedTransaction.getId();
-    }
-
     public boolean isReAmortize() {
         return getTypeOf().isReAmortize() && isNotReversed();
     }
@@ -933,60 +896,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
         return getTypeOf().isWaiveCharges();
     }
 
-    /**
-     * Stores the still-deferred part of an amortized waiver or refund. Zero stays zero: a later reader treats null as
-     * the earlier full-amount waiver behaviour.
-     */
-    public void updateUnrecognizedIncomePortionAllowingZero(final BigDecimal unrecognizedIncomePortion) {
-        this.unrecognizedIncomePortion = unrecognizedIncomePortion;
-    }
-
-    /**
-     * Amount this transaction removes from a deferred-charge balance. A new waiver or refund stores that amount in the
-     * unrecognized portion, including zero. A waiver made before that split keeps a null unrecognized portion and still
-     * uses the full transaction amount.
-     */
-    public BigDecimal deferredChargeLifecycleAdjustmentAmount() {
-        if (getUnrecognizedIncomePortion() != null
-                && (getTypeOf().isWaiveCharges() || getTypeOf().isChargeRefund() || getTypeOf().isFeeRefund())) {
-            return getUnrecognizedIncomePortion();
-        }
-        return MathUtil.nullToZero(getAmount());
-    }
-
-    /**
-     * A fee refund keeps how much it removes from the deferred income of each amortized down-payment fee as a charge
-     * paid without an installment number. The charges it pays have the number of the paid installment.
-     */
-    public static boolean isDeferredShareOfFeeRefund(final LoanChargePaidBy chargePaidBy) {
-        return chargePaidBy.getInstallmentNumber() == null && chargePaidBy.getLoanCharge() != null
-                && chargePaidBy.getLoanCharge().isAmortized() && chargePaidBy.getLoanCharge().isDueAtDownPayment();
-    }
-
-    /**
-     * Amount this transaction removes from the deferred income of {@code loanCharge}. Only a fee refund can be shared
-     * by more than one charge.
-     */
-    public BigDecimal deferredChargeLifecycleAdjustmentAmount(final LoanCharge loanCharge) {
-        if (!isFeeRefund() || getUnrecognizedIncomePortion() == null) {
-            return deferredChargeLifecycleAdjustmentAmount();
-        }
-        return getLoanChargesPaid().stream()
-                .filter(chargePaidBy -> isDeferredShareOfFeeRefund(chargePaidBy) && chargePaidBy.getLoanCharge().equals(loanCharge))
-                .map(LoanChargePaidBy::getAmount).map(MathUtil::nullToZero).reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    /**
-     * Date used to spread a deferred-charge reduction. A new waiver is often dated on the charge due date, so the
-     * reduction starts on the day the waiver was submitted. Date filters still use the transaction date.
-     */
-    public LocalDate deferredChargeAdjustmentSpreadDate() {
-        if (getTypeOf().isWaiveCharges() && getUnrecognizedIncomePortion() != null && getSubmittedOnDate() != null) {
-            return getSubmittedOnDate();
-        }
-        return getTransactionDate();
-    }
-
     public boolean isWaiveInterest() {
         return getTypeOf().isWaiveInterest();
     }
@@ -1021,14 +930,6 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
 
     public void manuallyAdjustedOrReversed() {
         this.manuallyAdjustedOrReversed = true;
-    }
-
-    public void markAsForeclosure() {
-        this.foreclosure = true;
-    }
-
-    public boolean isForeclosure() {
-        return this.foreclosure;
     }
 
     public void updateLoanTransactionToRepaymentScheduleMappings(final Collection<LoanTransactionToRepaymentScheduleMapping> mappings) {
@@ -1114,26 +1015,8 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
     }
 
     public Boolean isAllowTypeTransactionAtTheTimeOfLastUndo() {
-        // Deferred-charge amortization is intentionally omitted: one combined amortization transaction per loan per day
-        // must not be blanket-reversed on undo last tranche (that would reverse income for charges that stay on the
-        // loan). Undo of amortization / allocation mappings belongs with COB amortization processing.
-        return isNotReversed() && (isDisbursement() || isAccrualActivity() || isRepaymentAtDisbursement() || isDownPayment());
-    }
-
-    /**
-     * A waiver, charge payment or charge adjustment of a tranche disbursement charge or down payment fee of the
-     * tranche. Charge adjustments are linked to their charge by the {@code CHARGE_ADJUSTMENT} relation, not by charges
-     * paid.
-     */
-    public boolean isWaiverPaymentOrAdjustmentOfChargeOfTranche(final LoanDisbursementDetails tranche) {
-        if (isChargeAdjustment()) {
-            return getLoanTransactionRelations().stream()
-                    .filter(relation -> LoanTransactionRelationTypeEnum.CHARGE_ADJUSTMENT.equals(relation.getRelationType()))
-                    .map(LoanTransactionRelation::getToCharge).anyMatch(charge -> charge != null
-                            && (charge.isTrancheDisbursementChargeOf(tranche) || charge.isDownPaymentFeeOf(tranche)));
-        }
-        return (isChargesWaiver() || isChargePayment()) && getLoanChargesPaid().stream().map(LoanChargePaidBy::getLoanCharge)
-                .anyMatch(charge -> charge.isTrancheDisbursementChargeOf(tranche) || charge.isDownPaymentFeeOf(tranche));
+        return isNotReversed()
+                && (isDisbursement() || isAccrualActivity() || isRepaymentAtDisbursement() || isRepayment() || isDownPayment());
     }
 
     public Money getOutstandingLoanBalanceMoney(final MonetaryCurrency currency) {

@@ -22,6 +22,10 @@ import static org.apache.fineract.query.QMLoanAccountLocks.mLoanAccountLocks;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +35,9 @@ import com.querydsl.sql.SQLBindings;
 import com.querydsl.sql.SQLQuery;
 import com.querydsl.sql.SQLQueryFactory;
 import com.querydsl.sql.SQLTemplates;
+import java.sql.Array;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
@@ -44,6 +51,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,7 +79,7 @@ class LockingServiceSqlTest {
     void setUp() {
         final DatabaseSpecificSQLGenerator sqlGenerator = new DatabaseSpecificSQLGenerator(databaseTypeResolver, dataSource);
         underTest = new AbstractLockingService(jdbcTemplate, sqlGenerator, fineractProperties, queryFactory, mLoanAccountLocks,
-                mLoanAccountLocks.loanId, mLoanAccountLocks.lockOwner, mLoanAccountLocks.version, mLoanAccountLocks.lockPlacedOn) {
+                mLoanAccountLocks.loanId) {
 
             @Override
             protected String getTableName() {
@@ -80,6 +88,11 @@ class LockingServiceSqlTest {
 
             @Override
             protected String getBatchLoanLockInsert() {
+                return "";
+            }
+
+            @Override
+            protected String getBatchLoanLockUpgrade() {
                 return "";
             }
         };
@@ -123,52 +136,30 @@ class LockingServiceSqlTest {
     }
 
     @Test
-    void findLockIdsByLoanIdInAndLockOwnerOnPostgresKeepsSqlShapeAndBindsOwnerAfterIds() {
+    void findLockIdsByLoanIdInAndLockOwnerOnPostgresUsesAnyClauseWithArrayBindParameter() throws SQLException {
         when(databaseTypeResolver.databaseType()).thenReturn(DatabaseType.POSTGRESQL);
-        final SQLBindings batch = lookupByOwner(PostgreSQLTemplates.DEFAULT, LOAN_IDS);
-        final List<Long> singleId = List.of(10L);
-        final SQLBindings singleton = lookupByOwner(PostgreSQLTemplates.DEFAULT, singleId);
+        final Connection connection = mock(Connection.class);
+        final Array loanIdArray = mock(Array.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.createArrayOf(eq("bigint"), any(Long[].class))).thenReturn(loanIdArray);
 
-        assertEquals("where m_loan_account_locks.loan_id = ANY (?) and m_loan_account_locks.lock_owner = ?", whereClause(batch));
-        assertEquals(batch.getSQL(), singleton.getSQL());
-        assertPostgresOwnerBindings(batch, LOAN_IDS);
-        assertPostgresOwnerBindings(singleton, singleId);
+        underTest.findLockIdsByLoanIdInAndLockOwner(LOAN_IDS, LockOwner.LOAN_COB_CHUNK_PROCESSING);
+
+        final ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).queryForList(sqlCaptor.capture(), eq(Long.class), eq(loanIdArray),
+                eq(LockOwner.LOAN_COB_CHUNK_PROCESSING.name()));
+        assertEquals("SELECT loan_id FROM " + TABLE_NAME + " WHERE loan_id = ANY (?) AND lock_owner = ?", sqlCaptor.getValue());
     }
 
     @Test
-    void findLockIdsByLoanIdInAndLockOwnerOnMySqlBindsEachIdBeforeOwner() {
+    void deleteByLoanIdInAndLockOwnerOnMySqlUsesInClauseWithIndividualBindParameters() {
         when(databaseTypeResolver.databaseType()).thenReturn(DatabaseType.MYSQL);
-        final SQLBindings batch = lookupByOwner(MySQLTemplates.DEFAULT, LOAN_IDS);
-        final SQLBindings singleton = lookupByOwner(MySQLTemplates.DEFAULT, List.of(10L));
 
-        assertEquals("where m_loan_account_locks.loan_id in (?, ?, ?) and m_loan_account_locks.lock_owner = ?", whereClause(batch));
-        assertEquals(List.of(10L, 20L, 30L, LockOwner.LOAN_COB_CHUNK_PROCESSING.name()), batch.getNullFriendlyBindings());
-        assertEquals("where m_loan_account_locks.loan_id in (?) and m_loan_account_locks.lock_owner = ?", whereClause(singleton));
-        assertEquals(List.of(10L, LockOwner.LOAN_COB_CHUNK_PROCESSING.name()), singleton.getNullFriendlyBindings());
-    }
+        underTest.deleteByLoanIdInAndLockOwner(LOAN_IDS, LockOwner.LOAN_COB_CHUNK_PROCESSING);
 
-    @Test
-    void findLockIdsByLoanIdInAndLockOwnerWithNoIdsSkipsQuery() {
-        assertTrue(underTest.findLockIdsByLoanIdInAndLockOwner(List.of(), LockOwner.LOAN_COB_CHUNK_PROCESSING).isEmpty());
-        verifyNoInteractions(jdbcTemplate, queryFactory);
-    }
-
-    private SQLBindings lookupByOwner(final SQLTemplates templates, final List<Long> ids) {
-        final SQLQuery<Long> query = stubLockLookup(templates);
-        assertEquals(LOAN_IDS, underTest.findLockIdsByLoanIdInAndLockOwner(ids, LockOwner.LOAN_COB_CHUNK_PROCESSING));
-        return query.getSQL();
-    }
-
-    private static String whereClause(final SQLBindings bindings) {
-        final String sql = bindings.getSQL();
-        return sql.substring(sql.indexOf("where")).replaceAll("\\s+", " ").trim();
-    }
-
-    private static void assertPostgresOwnerBindings(final SQLBindings bindings, final List<Long> ids) {
-        final List<Object> parameters = bindings.getNullFriendlyBindings();
-        assertEquals(2, parameters.size());
-        assertArrayEquals(ids.toArray(Long[]::new), (Long[]) parameters.getFirst());
-        assertEquals(LockOwner.LOAN_COB_CHUNK_PROCESSING.name(), parameters.get(1));
+        final ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).update(sqlCaptor.capture(), eq(10L), eq(20L), eq(30L), eq(LockOwner.LOAN_COB_CHUNK_PROCESSING.name()));
+        assertEquals("DELETE FROM " + TABLE_NAME + " WHERE loan_id IN (?,?,?) AND lock_owner = ?", sqlCaptor.getValue());
     }
 
     @ParameterizedTest

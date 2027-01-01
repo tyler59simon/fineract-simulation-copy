@@ -303,26 +303,17 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         return isDueAtDownPayment() && this.disbursementDetail != null && this.disbursementDetail.actualDisbursementDate() == null;
     }
 
-    public boolean isDownPaymentFeeOf(final LoanDisbursementDetails tranche) {
-        return isDueAtDownPayment() && isSameTranche(this.disbursementDetail, tranche);
-    }
-
-    public boolean isTrancheDisbursementChargeOf(final LoanDisbursementDetails tranche) {
-        return isTrancheDisbursementCharge() && this.loanTrancheDisbursementCharge != null
-                && isSameTranche(this.loanTrancheDisbursementCharge.getloanDisbursementDetails(), tranche);
-    }
-
     // Compared by id, or as entity instances while the tranche is not saved yet: LoanDisbursementDetails.equals only
     // compares the expected date and principal, which tranches of the same day can share
     @SuppressWarnings("ReferenceEquality")
-    private static boolean isSameTranche(final LoanDisbursementDetails chargeTranche, final LoanDisbursementDetails tranche) {
-        if (chargeTranche == null || tranche == null) {
+    public boolean isDownPaymentFeeOf(final LoanDisbursementDetails tranche) {
+        if (!isDueAtDownPayment() || tranche == null || this.disbursementDetail == null) {
             return false;
         }
-        if (chargeTranche.getId() != null && tranche.getId() != null) {
-            return chargeTranche.getId().equals(tranche.getId());
+        if (this.disbursementDetail.getId() != null && tranche.getId() != null) {
+            return this.disbursementDetail.getId().equals(tranche.getId());
         }
-        return chargeTranche == tranche;
+        return this.disbursementDetail == tranche;
     }
 
     public boolean isDueAtDisbursementOrDownPayment() {
@@ -397,6 +388,7 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
+     * @param percentageOf
      * @returns a minimum cap or maximum cap set on charges if the criteria fits else it returns the percentageOf if the
      *          amount is within min and max cap
      */
@@ -499,8 +491,13 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
+     * @param incrementBy
+     *
+     * @param installmentNumber
+     *
      * @param feeAmount
      *            TODO
+     *
      *
      * @return Actual amount paid on this charge
      */
@@ -798,12 +795,12 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     public LoanChargeData toData() {
-        EnumOptionData chargeTimeTypeData = new EnumOptionData((long) getChargeTimeType().getValue(), getChargeTimeType().getCode(),
+        EnumOptionData chargeTimeTypeData = new EnumOptionData((long) getChargeTimeType().ordinal(), getChargeTimeType().getCode(),
                 String.valueOf(getChargeTimeType().getValue()));
-        EnumOptionData chargeCalculationTypeData = new EnumOptionData((long) getChargeCalculation().getValue(),
+        EnumOptionData chargeCalculationTypeData = new EnumOptionData((long) getChargeCalculation().ordinal(),
                 getChargeCalculation().getCode(), String.valueOf(getChargeCalculation().getValue()));
-        EnumOptionData chargePaymentModeData = new EnumOptionData((long) getChargePaymentMode().getValue(),
-                getChargePaymentMode().getCode(), String.valueOf(getChargePaymentMode().getValue()));
+        EnumOptionData chargePaymentModeData = new EnumOptionData((long) getChargePaymentMode().ordinal(), getChargePaymentMode().getCode(),
+                String.valueOf(getChargePaymentMode().getValue()));
         List<LoanInstallmentChargeData> loanInstallmentChargeDataList = installmentCharges().stream().map(LoanInstallmentCharge::toData)
                 .toList();
 
