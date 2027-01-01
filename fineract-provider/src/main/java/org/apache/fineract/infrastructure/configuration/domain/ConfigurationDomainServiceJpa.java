@@ -20,10 +20,7 @@ package org.apache.fineract.infrastructure.configuration.domain;
 
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -321,8 +318,8 @@ public class ConfigurationDomainServiceJpa implements ConfigurationDomainService
     }
 
     @Override
-    public void removeGlobalConfigurationPropertyDataFromCache() {
-        globalConfigurationRepository.removeFromCache();
+    public void removeGlobalConfigurationPropertyDataFromCache(final String propertyName) {
+        globalConfigurationRepository.removeFromCache(propertyName);
     }
 
     @Override
@@ -402,7 +399,7 @@ public class ConfigurationDomainServiceJpa implements ConfigurationDomainService
 
     @NotNull
     private GlobalConfigurationPropertyData getGlobalConfigurationPropertyData(final String propertyName) {
-        return globalConfigurationRepository.findOneByNameWithNotFoundDetection(propertyName);
+        return globalConfigurationRepository.findOneByNameWithNotFoundDetection(propertyName).toData();
     }
 
     @Override
@@ -587,11 +584,6 @@ public class ConfigurationDomainServiceJpa implements ConfigurationDomainService
     }
 
     @Override
-    public boolean isLoanLossProvisioningJobAutoPostEnabled() {
-        return getGlobalConfigurationPropertyData(GlobalConfigurationConstants.LOAN_LOSS_PROVISIONING_JOB_AUTO_POST).isEnabled();
-    }
-
-    @Override
     public boolean isBlockTransactionsOnClosedOverpaidLoansEnabled() {
         return getGlobalConfigurationPropertyData(GlobalConfigurationConstants.BLOCK_TRANSACTIONS_ON_CLOSED_OVERPAID_LOANS).isEnabled();
     }
@@ -662,16 +654,5 @@ public class ConfigurationDomainServiceJpa implements ConfigurationDomainService
     @Override
     public Long retrievePayoffSchedulePreviewMaxTermPeriods() {
         return getGlobalConfigurationPropertyData(GlobalConfigurationConstants.PAYOFF_SCHEDULE_PREVIEW_MAX_TERM_PERIODS).getValue();
-    }
-
-    @Override
-    public Set<String> getIdempotencyRecoverableErrorCodes() {
-        final GlobalConfigurationPropertyData property = getGlobalConfigurationPropertyData(
-                GlobalConfigurationConstants.IDEMPOTENCY_RECOVERABLE_ERROR_CODES);
-        if (!property.isEnabled() || StringUtils.isBlank(property.getStringValue())) {
-            return Set.of();
-        }
-        return Arrays.stream(property.getStringValue().split(",")).map(String::trim).filter(StringUtils::isNotEmpty)
-                .collect(Collectors.toUnmodifiableSet());
     }
 }

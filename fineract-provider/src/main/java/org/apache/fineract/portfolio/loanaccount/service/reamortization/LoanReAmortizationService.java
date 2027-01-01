@@ -61,7 +61,7 @@ import org.apache.fineract.portfolio.loanaccount.loanschedule.data.LoanScheduleD
 import org.apache.fineract.portfolio.loanaccount.repository.LoanCapitalizedIncomeBalanceRepository;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanChargeValidator;
 import org.apache.fineract.portfolio.loanaccount.service.LoanAssembler;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementDataReadService;
+import org.apache.fineract.portfolio.loanaccount.service.LoanReadPlatformService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanRepaymentScheduleService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanScheduleService;
 import org.apache.fineract.portfolio.loanaccount.service.ReprocessLoanTransactionsService;
@@ -83,11 +83,11 @@ public class LoanReAmortizationService {
     private final CodeValueRepository codeValueRepository;
     private final LoanScheduleService loanScheduleService;
     private final LoanRepaymentScheduleService loanRepaymentScheduleService;
-    private final LoanDisbursementDataReadService loanDisbursementDataReadService;
+    private final LoanReadPlatformService loanReadPlatformService;
     private final LoanCapitalizedIncomeBalanceRepository loanCapitalizedIncomeBalanceRepository;
 
     public CommandProcessingResult reAmortize(final Long loanId, final JsonCommand command) {
-        final Loan loan = loanAssembler.assembleFromInUserScope(loanId);
+        final Loan loan = loanAssembler.assembleFrom(loanId);
         reAmortizationValidator.validateReAmortize(loan, command);
 
         final LoanTransaction reAmortizeTransaction = createReAmortizeTransaction(loan, command);
@@ -115,7 +115,7 @@ public class LoanReAmortizationService {
     }
 
     public CommandProcessingResult undoReAmortize(Long loanId, JsonCommand command) {
-        Loan loan = loanAssembler.assembleFromInUserScope(loanId);
+        Loan loan = loanAssembler.assembleFrom(loanId);
         final LoanTransaction reAmortizeTransaction = reAmortizationValidator.findAndValidateReAmortizeTransactionForUndo(loan);
 
         Map<String, Object> changes = new LinkedHashMap<>();
@@ -163,7 +163,7 @@ public class LoanReAmortizationService {
         final RepaymentScheduleRelatedLoanData repaymentScheduleRelatedLoanData = new RepaymentScheduleRelatedLoanData(
                 loan.getDisbursementDate(), loan.getDisbursementDate(), currencyData, loan.getPrincipal().getAmount(),
                 loan.getInArrearsTolerance().getAmount(), ZERO);
-        final Collection<DisbursementData> disbursementData = loanDisbursementDataReadService.retrieveLoanDisbursementDetails(loan.getId());
+        final Collection<DisbursementData> disbursementData = loanReadPlatformService.retrieveLoanDisbursementDetails(loan.getId());
         final Collection<LoanTransactionRepaymentPeriodData> capitalizedIncomeData = loanCapitalizedIncomeBalanceRepository
                 .findRepaymentPeriodDataByLoanId(loan.getId());
         final List<LoanRepaymentScheduleInstallment> sortedInstallments = loan.getRepaymentScheduleInstallments().stream()

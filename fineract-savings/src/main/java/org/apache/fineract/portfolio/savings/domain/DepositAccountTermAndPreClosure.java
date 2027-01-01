@@ -46,7 +46,6 @@ import org.apache.fineract.infrastructure.core.domain.AbstractPersistableCustom;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.portfolio.savings.DepositAccountOnClosureType;
 import org.apache.fineract.portfolio.savings.SavingsPeriodFrequencyType;
-import org.apache.fineract.portfolio.savings.data.DepositTermAndPreClosureValidator;
 import org.apache.fineract.portfolio.savings.service.SavingsEnumerations;
 
 @Entity
@@ -180,13 +179,11 @@ public class DepositAccountTermAndPreClosure extends AbstractPersistableCustom<L
         }
 
         if (this.preClosureDetail != null) {
-            actualChanges.putAll(this.preClosureDetail.update(command));
-            DepositTermAndPreClosureValidator.validatePreClosureDetail(this.preClosureDetail, baseDataValidator);
+            actualChanges.putAll(this.preClosureDetail.update(command, baseDataValidator));
         }
 
         if (this.depositTermDetail != null) {
-            actualChanges.putAll(this.depositTermDetail.update(command));
-            DepositTermAndPreClosureValidator.validateDepositTerm(this.depositTermDetail, baseDataValidator);
+            actualChanges.putAll(this.depositTermDetail.update(command, baseDataValidator));
         }
 
         if (command.isChangeInBooleanParameterNamed(isRateChartOverriddenParamName, this.isRateChartOverridden)) {
@@ -269,13 +266,23 @@ public class DepositAccountTermAndPreClosure extends AbstractPersistableCustom<L
         }
 
         final SavingsPeriodFrequencyType depositPeriodFrequencyType = periodFrequencyType;
-        actualDepositPeriod = switch (depositPeriodFrequencyType) {
-            case DAYS -> Math.toIntExact(ChronoUnit.DAYS.between(depositFromDate, interestPostingUpToDate));
-            case WEEKS -> Math.toIntExact(ChronoUnit.WEEKS.between(depositFromDate, interestPostingUpToDate));
-            case MONTHS -> Math.toIntExact(ChronoUnit.MONTHS.between(depositFromDate, interestPostingUpToDate));
-            case YEARS -> Math.toIntExact(ChronoUnit.YEARS.between(depositFromDate, interestPostingUpToDate));
-            case INVALID -> this.depositPeriod; // default value
-        };
+        switch (depositPeriodFrequencyType) {
+            case DAYS:
+                actualDepositPeriod = Math.toIntExact(ChronoUnit.DAYS.between(depositFromDate, interestPostingUpToDate));
+            break;
+            case WEEKS:
+                actualDepositPeriod = Math.toIntExact(ChronoUnit.WEEKS.between(depositFromDate, interestPostingUpToDate));
+            break;
+            case MONTHS:
+                actualDepositPeriod = Math.toIntExact(ChronoUnit.MONTHS.between(depositFromDate, interestPostingUpToDate));
+            break;
+            case YEARS:
+                actualDepositPeriod = Math.toIntExact(ChronoUnit.YEARS.between(depositFromDate, interestPostingUpToDate));
+            break;
+            case INVALID:
+                actualDepositPeriod = this.depositPeriod;// default value
+            break;
+        }
         return actualDepositPeriod;
     }
 

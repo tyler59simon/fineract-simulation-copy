@@ -44,7 +44,6 @@ import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.serialization.JsonParserHelper;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.MathUtil;
-import org.apache.fineract.portfolio.common.service.CommonEnumerations;
 import org.apache.fineract.portfolio.loanaccount.api.LoanApiConstants;
 import org.apache.fineract.portfolio.loanaccount.api.LoanReAgingApiConstants;
 import org.apache.fineract.portfolio.loanaccount.api.request.ReAgePreviewRequest;
@@ -60,10 +59,6 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class LoanReAgingValidator {
-
-    /** Re-aging derives each due date from a period length, which only the basic frequencies have. */
-    private static final List<String> SUPPORTED_FREQUENCY_TYPES = CommonEnumerations.BASIC_PERIOD_FREQUENCY_TYPES.stream().map(Enum::name)
-            .toList();
 
     private final LoanTransactionRepository loanTransactionRepository;
     private final CodeValueRepository codeValueRepository;
@@ -116,8 +111,7 @@ public class LoanReAgingValidator {
                     .validateDateAfter(loan.getMaturityDate());
         }
         String frequencyType = command.stringValueOfParameterNamedAllowingNull(LoanReAgingApiConstants.frequencyType);
-        baseDataValidator.reset().parameter(LoanReAgingApiConstants.frequencyType).value(frequencyType).notNull()
-                .isOneOfTheseStringValues(SUPPORTED_FREQUENCY_TYPES);
+        baseDataValidator.reset().parameter(LoanReAgingApiConstants.frequencyType).value(frequencyType).notNull();
 
         Integer frequencyNumber = command.integerValueOfParameterNamed(LoanReAgingApiConstants.frequencyNumber);
         baseDataValidator.reset().parameter(LoanReAgingApiConstants.frequencyNumber).value(frequencyNumber).notNull()
@@ -245,7 +239,8 @@ public class LoanReAgingValidator {
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("loan.reAge");
 
-        final Locale locale = resolveLocale(reAgePreviewRequest.getLocale());
+        final Locale locale = reAgePreviewRequest.getLocale() != null ? Locale.forLanguageTag(reAgePreviewRequest.getLocale())
+                : Locale.getDefault();
         final LocalDate startDate = JsonParserHelper.convertFrom(reAgePreviewRequest.getStartDate(), LoanReAgingApiConstants.startDate,
                 reAgePreviewRequest.getDateFormat(), locale);
 
@@ -256,15 +251,14 @@ public class LoanReAgingValidator {
             baseDataValidator.reset().parameter(LoanReAgingApiConstants.startDate).value(startDate)
                     .validateDateAfter(loan.getMaturityDate());
         }
-        baseDataValidator.reset().parameter(LoanReAgingApiConstants.frequencyType).value(reAgePreviewRequest.getFrequencyType())
-                .isOneOfTheseStringValues(SUPPORTED_FREQUENCY_TYPES);
 
         throwExceptionIfValidationErrorsExist(dataValidationErrors);
     }
 
     private void validateReAgeOutstandingBalance(final Loan loan, final ReAgePreviewRequest reAgePreviewRequest) {
         final LocalDate businessDate = getBusinessLocalDate();
-        final Locale locale = resolveLocale(reAgePreviewRequest.getLocale());
+        Locale locale = reAgePreviewRequest.getLocale() != null ? Locale.forLanguageTag(reAgePreviewRequest.getLocale())
+                : Locale.getDefault();
         final LocalDate startDate = JsonParserHelper.convertFrom(reAgePreviewRequest.getStartDate(), LoanReAgingApiConstants.startDate,
                 reAgePreviewRequest.getDateFormat(), locale);
 
@@ -277,10 +271,6 @@ public class LoanReAgingValidator {
             throw new GeneralPlatformDomainRuleException("error.msg.loan.reage.no.outstanding.balance.to.reage",
                     "Loan cannot be re-aged as there are no outstanding balances to be re-aged", loan.getId());
         }
-    }
-
-    private Locale resolveLocale(final String locale) {
-        return locale != null ? Locale.forLanguageTag(locale.replace('_', '-')) : Locale.getDefault();
     }
 
 }

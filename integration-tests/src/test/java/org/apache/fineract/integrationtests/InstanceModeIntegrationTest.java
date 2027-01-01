@@ -26,21 +26,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
+import org.apache.fineract.client.models.ExecuteJobRequest;
 import org.apache.fineract.client.models.GetOfficesResponse;
-import org.apache.fineract.client.models.JobExecuteRequest;
 import org.apache.fineract.client.models.PostClientsRequest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
+import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.OfficeHelper;
 import org.apache.fineract.integrationtests.support.instancemode.ConfigureInstanceMode;
 import org.apache.fineract.integrationtests.support.instancemode.InstanceModeSupportExtension;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-@Tag("exclusive")
 @ExtendWith(InstanceModeSupportExtension.class)
 public class InstanceModeIntegrationTest {
 
@@ -87,7 +85,7 @@ public class InstanceModeIntegrationTest {
     @Test
     public void testCreateClientDoesntWork_WhenReadOnly() {
         // given
-        PostClientsRequest request = ClientRequestBuilders.defaultClient();
+        PostClientsRequest request = ClientHelper.defaultClientCreationRequest();
         // when/then
         assertEquals(405, clientHelper.createClientExpectingError(request).getStatus());
     }
@@ -96,7 +94,7 @@ public class InstanceModeIntegrationTest {
     @Test
     public void testCreateClientWorks_WhenWriteOnly() {
         // given
-        PostClientsRequest request = ClientRequestBuilders.defaultClient();
+        PostClientsRequest request = ClientHelper.defaultClientCreationRequest();
         // when
         var result = clientHelper.createClient(request);
         // then
@@ -107,7 +105,7 @@ public class InstanceModeIntegrationTest {
     @Test
     public void testCreateClientDoesntWork_WhenBatchOnly() {
         // given
-        PostClientsRequest request = ClientRequestBuilders.defaultClient();
+        PostClientsRequest request = ClientHelper.defaultClientCreationRequest();
         // when/then
         assertEquals(405, clientHelper.createClientExpectingError(request).getStatus());
     }
@@ -117,7 +115,7 @@ public class InstanceModeIntegrationTest {
     public void testRunSchedulerJobDoesntWork_WhenReadOnly() {
         // when/then
         CallFailedRuntimeException exception = failVoid(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob()
-                .executeJob(jobId, "executeJob", new JobExecuteRequest()));
+                .executeJob(jobId, "executeJob", new ExecuteJobRequest()));
         assertEquals(405, exception.getStatus());
     }
 
@@ -126,7 +124,7 @@ public class InstanceModeIntegrationTest {
     public void testRunSchedulerJobDoesntWork_WhenWriteOnly() {
         // when/then
         CallFailedRuntimeException exception = failVoid(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob()
-                .executeJob(jobId, "executeJob", new JobExecuteRequest()));
+                .executeJob(jobId, "executeJob", new ExecuteJobRequest()));
         assertEquals(405, exception.getStatus());
     }
 
@@ -135,7 +133,7 @@ public class InstanceModeIntegrationTest {
     public void testRunSchedulerJobWorks_WhenBatchOnly() {
         // when
         executeVoid(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().executeJob(jobId, "executeJob",
-                new JobExecuteRequest()));
+                new ExecuteJobRequest()));
         // then no exception thrown
     }
 }
