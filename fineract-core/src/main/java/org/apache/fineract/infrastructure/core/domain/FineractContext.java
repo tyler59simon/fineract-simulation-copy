@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.infrastructure.core.domain;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.io.Serializable;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -29,10 +28,6 @@ import lombok.Getter;
 import lombok.extern.jackson.Jacksonized;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 
-/**
- * Request context shared with other threads and remote workers.
- */
-@JsonIgnoreProperties(ignoreUnknown = true)
 @AllArgsConstructor
 @Jacksonized
 @Builder
@@ -42,6 +37,7 @@ public class FineractContext implements Serializable {
 
     private final String contextHolder;
     private final FineractPlatformTenant tenantContext;
+    private final String authTokenContext;
     private final HashMap<BusinessDateType, LocalDate> businessDateContext;
     private final ActionContext actionContext;
 

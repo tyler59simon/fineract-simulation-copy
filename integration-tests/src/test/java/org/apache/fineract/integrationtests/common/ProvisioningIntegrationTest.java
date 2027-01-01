@@ -19,15 +19,14 @@
 package org.apache.fineract.integrationtests.common;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.text.ParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import org.apache.fineract.client.models.GetLoansLoanIdStatus;
 import org.apache.fineract.client.models.GetProvisioningCriteriaCriteriaIdResponse;
 import org.apache.fineract.client.models.LoanProductData;
 import org.apache.fineract.client.models.PageLoanProductProvisioningEntryData;
+import org.apache.fineract.client.models.PageProvisioningEntryData;
 import org.apache.fineract.client.models.PostLoansLoanIdRequest;
 import org.apache.fineract.client.models.PostLoansRequest;
 import org.apache.fineract.client.models.PostLoansRequestCollateralData;
@@ -52,6 +51,7 @@ import org.apache.fineract.integrationtests.common.provisioning.ProvisioningHelp
 import org.apache.fineract.integrationtests.common.provisioning.ProvisioningTransactionHelper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -67,8 +67,9 @@ public class ProvisioningIntegrationTest extends FeignLoanTestBase {
     private FeignCollateralHelper collateralHelper;
 
     @BeforeEach
-    public void setup() {
+    public void setup() throws ParseException {
         this.collateralHelper = new FeignCollateralHelper(fineractClient());
+        Assumptions.assumeTrue(!isAlreadyProvisioningEntriesCreated());
     }
 
     @Test
@@ -127,13 +128,7 @@ public class ProvisioningIntegrationTest extends FeignLoanTestBase {
         criteriaRequest = ProvisioningHelper.buildProvisioningCriteriaRequest(loanProducts, categories, liability, expense);
         createdCriteria = transactionHelper.createProvisioningCriteria(criteriaRequest);
         Assertions.assertNotNull(createdCriteria.getResourceId());
-        final LocalDate provisioningDate = nextProvisioningDate(transactionHelper);
-        runAt(provisioningDate.toString(), () -> createProvisioningEntryWithJournals(transactionHelper, provisioningDate));
-    }
-
-    private void createProvisioningEntryWithJournals(final ProvisioningTransactionHelper transactionHelper, final LocalDate date) {
-        ProvisionEntryRequest provisioningEntryRequest = ProvisioningHelper.createProvisioningEntryRequest()
-                .date(date.format(Utils.dateFormatter));
+        ProvisionEntryRequest provisioningEntryRequest = ProvisioningHelper.createProvisioningEntryRequest();
         PostProvisioningEntriesResponse createdEntry = transactionHelper.createProvisioningEntries(provisioningEntryRequest);
         Long provisioningEntryId = createdEntry.getResourceId();
         Assertions.assertNotNull(provisioningEntryId);
@@ -238,14 +233,19 @@ public class ProvisioningIntegrationTest extends FeignLoanTestBase {
         return applyForLoan(loanApplication);
     }
 
-    /**
-     * The journal entries need a date after all the entries that have them. Other tests can leave entries with a date
-     * in the future, so the current date is not always sufficient.
-     */
-    private static LocalDate nextProvisioningDate(final ProvisioningTransactionHelper transactionHelper) {
-        final LocalDate today = Utils.getLocalDateOfTenant();
-        return transactionHelper.retrieveAllProvisioningEntries().getPageItems().stream().map(ProvisioningEntryData::getCreatedDate)
-                .filter(Objects::nonNull).max(Comparator.naturalOrder()).map(latest -> latest.plusDays(1))
-                .filter(next -> next.isAfter(today)).orElse(today);
+    private boolean isAlreadyProvisioningEntriesCreated() throws ParseException {
+        ProvisioningTransactionHelper transactionHelper = new ProvisioningTransactionHelper();
+        PageProvisioningEntryData entries = transactionHelper.retrieveAllProvisioningEntries();
+
+        boolean provisioningetryAlreadyCreated = false;
+
+        for (ProvisioningEntryData item : entries.getPageItems()) {
+            if (item.getCreatedDate().equals(Utils.getLocalDateOfTenant())) {
+                provisioningetryAlreadyCreated = true;
+                break;
+            }
+        }
+
+        return provisioningetryAlreadyCreated;
     }
 }

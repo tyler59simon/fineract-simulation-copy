@@ -20,7 +20,6 @@ package org.apache.fineract.notification.service;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicLong;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.service.Page;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
@@ -45,23 +44,13 @@ public class NotificationReadPlatformServiceImpl implements NotificationReadPlat
      */
     static final long UNREAD_CHECK_CACHE_SECONDS = 30L;
 
-    /**
-     * How long an entry is kept after its last write before a sweep may drop it. An entry also carries the user's
-     * invalidation generation, so it has to outlast any check that is still running: dropping it earlier would reset
-     * that generation and let a check whose query started before a mark-read put its stale answer back. Ten minutes is
-     * far longer than a request lives, and it is what bounds the cache to the users seen within that window.
-     */
-    static final long ENTRY_RETENTION_SECONDS = 600L;
-
-    /** How often the sweep may run, so a large cache costs one pass a minute rather than one pass a request. */
-    static final long SWEEP_INTERVAL_SECONDS = 60L;
-
-    // Shared by every request thread (the basic-auth filter calls hasUnreadNotifications on each request), so the map
-    // is concurrent: concurrent puts into a plain HashMap can corrupt it. One entry per user, swept once it has gone
-    // ENTRY_RETENTION_SECONDS without a write, so the map holds the users seen in that window rather than every user
-    // who has ever authenticated.
+    // Shared by every request thread (the basic-auth filter calls hasUnreadNotifications on each request), so both
+    // maps are concurrent: concurrent puts into a plain HashMap can corrupt it.
     private final ConcurrentMap<UserKey, CachedUnreadCheck> unreadCheckCache = new ConcurrentHashMap<>();
-    private final AtomicLong lastSweepAtSeconds = new AtomicLong();
+    // Per user, bumped by every mark-read (at once and again after its commit). An answer is cached with the generation
+    // its query started in and served only while that is still the user's generation, so a poll that queried before the
+    // mark-read committed can never put a stale "unread" back, whatever order its put lands in.
+    private final ConcurrentMap<UserKey, Long> unreadCheckGenerations = new ConcurrentHashMap<>();
 
     private final PlatformSecurityContext context;
     private final NotificationMapperRepository notificationMapperRepository;
@@ -69,39 +58,21 @@ public class NotificationReadPlatformServiceImpl implements NotificationReadPlat
     private record UserKey(Long tenantId, Long appUserId) {
     }
 
-    /**
-     * What is remembered for one user: the answer, when it was written, and the user's invalidation generation. A
-     * mark-read leaves an entry whose {@code answer} is {@code null}, which carries the bumped generation without
-     * answering anything, so the next check asks the database again.
-     */
-    private record CachedUnreadCheck(Boolean answer, long writtenAtSeconds, long generation) {
-
-        private boolean isFresh(final long nowSeconds) {
-            return answer != null && nowSeconds - writtenAtSeconds < UNREAD_CHECK_CACHE_SECONDS;
-        }
+    private record CachedUnreadCheck(boolean hasNotifications, long fetchedAtSeconds, long generation) {
     }
 
     @Override
     @Transactional(readOnly = true)
     public boolean hasUnreadNotifications(Long appUserId) {
-        final long now = nowSeconds();
-        sweepStaleEntries(now);
         final UserKey key = new UserKey(ThreadLocalContextUtil.getTenant().getId(), appUserId);
+        final long now = System.currentTimeMillis() / 1000L;
+        final long generation = unreadCheckGenerations.getOrDefault(key, 0L);
         final CachedUnreadCheck cached = unreadCheckCache.get(key);
-        if (cached != null && cached.isFresh(now)) {
-            return Boolean.TRUE.equals(cached.answer());
+        if (cached != null && cached.generation() == generation && (now - cached.fetchedAtSeconds()) < UNREAD_CHECK_CACHE_SECONDS) {
+            return cached.hasNotifications();
         }
-        final long generation = cached == null ? 0L : cached.generation();
         final boolean hasNotifications = checkForUnreadNotifications(appUserId);
-        // Keep the answer only while the generation its query started in is still the user's: a mark-read in between
-        // bumped the generation, which means this answer is already stale.
-        unreadCheckCache.compute(key, (ignored, current) -> {
-            final long currentGeneration = current == null ? 0L : current.generation();
-            if (currentGeneration != generation) {
-                return current;
-            }
-            return new CachedUnreadCheck(hasNotifications, now, currentGeneration);
-        });
+        unreadCheckCache.put(key, new CachedUnreadCheck(hasNotifications, now, generation));
         return hasNotifications;
     }
 
@@ -130,36 +101,8 @@ public class NotificationReadPlatformServiceImpl implements NotificationReadPlat
     }
 
     private void invalidateUnreadCheck(final UserKey key) {
-        final long now = nowSeconds();
-        // Drop the answer but keep the user's generation, bumped, so a check that is still running cannot put its
-        // stale answer back. What is left behind is swept like any other entry once it stops being written to.
-        unreadCheckCache.compute(key,
-                (ignored, current) -> new CachedUnreadCheck(null, now, (current == null ? 0L : current.generation()) + 1L));
-    }
-
-    /** The wall clock the cache ages its entries against. Overridden in the tests to drive the sweep. */
-    long nowSeconds() {
-        return System.currentTimeMillis() / 1000L;
-    }
-
-    /** Visible for tests: how many users the cache is currently holding. */
-    int cachedEntryCount() {
-        return unreadCheckCache.size();
-    }
-
-    /**
-     * Drops entries that have gone {@link #ENTRY_RETENTION_SECONDS} without a write, at most once every
-     * {@link #SWEEP_INTERVAL_SECONDS}, on whichever request thread gets there first.
-     */
-    private void sweepStaleEntries(final long nowSeconds) {
-        final long lastSweep = lastSweepAtSeconds.get();
-        if (nowSeconds - lastSweep < SWEEP_INTERVAL_SECONDS) {
-            return;
-        }
-        if (!lastSweepAtSeconds.compareAndSet(lastSweep, nowSeconds)) {
-            return;
-        }
-        unreadCheckCache.values().removeIf(entry -> nowSeconds - entry.writtenAtSeconds() >= ENTRY_RETENTION_SECONDS);
+        unreadCheckGenerations.merge(key, 1L, Long::sum);
+        unreadCheckCache.remove(key);
     }
 
     @Override
@@ -182,7 +125,7 @@ public class NotificationReadPlatformServiceImpl implements NotificationReadPlat
     }
 
     private Pageable toPageable(final SearchParameters searchParameters) {
-        final int limit = searchParameters.hasLimit() ? searchParameters.getLimit() : SearchParameters.DEFAULT_PAGE_LIMIT;
+        final int limit = searchParameters.hasLimit() ? searchParameters.getLimit() : SearchParameters.DEFAULT_MAX_LIMIT;
         final int offset = searchParameters.hasOffset() ? searchParameters.getOffset() : 0;
 
         if (limit <= 0) {
