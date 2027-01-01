@@ -54,11 +54,7 @@ public class LoanProductCreditAllocationRule extends AbstractAuditableWithUTCDat
     private CreditAllocationTransactionType transactionType;
 
     @Convert(converter = AllocationTypeListConverter.class)
-    @Column(name = "allocation_types")
+    @Column(name = "allocation_types", nullable = false)
     private List<AllocationType> allocationTypes;
-
-    @Column(name = "allocation_strategy", nullable = false)
-    @Enumerated(EnumType.STRING)
-    private CreditAllocationStrategy allocationStrategy;
 
 }

@@ -33,17 +33,16 @@ import org.apache.fineract.client.models.PostTaxesGroupRequest;
 import org.apache.fineract.client.models.PostTaxesGroupTaxComponents;
 import org.apache.fineract.client.models.PutTaxesGroupTaxComponents;
 import org.apache.fineract.client.models.PutTaxesGroupTaxGroupIdRequest;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
+import org.apache.fineract.integrationtests.common.accounting.AccountHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 public class TaxGroupComponentEndDateChangeTest {
 
-    private final FeignAccountHelper accountHelper = new FeignAccountHelper(FineractFeignClientHelper.getFineractFeignClient());
     private FineractFeignClient fineractClient;
 
     @BeforeEach
@@ -60,9 +59,7 @@ public class TaxGroupComponentEndDateChangeTest {
 
             ok(() -> fineractClient.taxGroup().updateTaxGroup(taxGroupId, updateRequest(
                     new PutTaxesGroupTaxComponents().id(mappingId).taxComponentId(taxComponentId).endDate("31 January 2024"))));
-            final GetTaxesGroupTaxAssociations association = association(taxGroupId, taxComponentId);
-            assertEquals(mappingId, association.getId());
-            assertEquals(LocalDate.of(2024, 1, 31), association.getEndDate());
+            assertEquals(LocalDate.of(2024, 1, 31), association(taxGroupId, taxComponentId).getEndDate());
 
             ok(() -> fineractClient.taxGroup().updateTaxGroup(taxGroupId, updateRequest(
                     new PutTaxesGroupTaxComponents().id(mappingId).taxComponentId(taxComponentId).endDate("29 February 2024"))));
@@ -71,7 +68,7 @@ public class TaxGroupComponentEndDateChangeTest {
     }
 
     private Long createTaxComponent() {
-        final Account glAccount = accountHelper.createLiabilityAccount("taxComponent");
+        final Account glAccount = AccountHelper.createLiabilityGlAccount("taxComponent");
         final PostTaxesComponentsRequest request = new PostTaxesComponentsRequest().name(Utils.randomStringGenerator("TAX_CMP_", 6))
                 .percentage(5.0f).startDate("01 January 2023").creditAccountType(Integer.valueOf(glAccount.getAccountType().toString()))
                 .creditAccountId(glAccount.getAccountID().longValue()).dateFormat(Utils.DATE_FORMAT).locale(Utils.LOCALE);

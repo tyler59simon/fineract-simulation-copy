@@ -19,8 +19,6 @@
 package org.apache.fineract.command.disruptor.implementation;
 
 import static java.util.Objects.requireNonNull;
-import static org.apache.fineract.command.core.CommandState.PROCESSED;
-import static org.apache.fineract.command.disruptor.DisruptorCommandConstants.COMMAND_DISRUPTOR_PROPERTY_ENABLED;
 
 import com.lmax.disruptor.EventHandler;
 import com.lmax.disruptor.dsl.Disruptor;
@@ -33,7 +31,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.command.core.Command;
-import org.apache.fineract.command.core.CommandContext;
 import org.apache.fineract.command.core.CommandDispatcher;
 import org.apache.fineract.command.core.CommandHandlerManager;
 import org.apache.fineract.command.core.CommandHookManager;
@@ -46,7 +43,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @RequiredArgsConstructor
 @Component
-@ConditionalOnProperty(value = COMMAND_DISRUPTOR_PROPERTY_ENABLED, havingValue = "true")
+@ConditionalOnProperty(value = "fineract.command.disruptor.enabled", havingValue = "true")
 @SuppressWarnings({ "unchecked", "rawtypes" })
 public class DisruptorCommandDispatcher implements CommandDispatcher, Closeable {
 
@@ -56,7 +53,9 @@ public class DisruptorCommandDispatcher implements CommandDispatcher, Closeable 
     public <REQ, RES> Supplier<RES> dispatch(Command<REQ> command) {
         requireNonNull(command, "Command must not be null");
 
-        var future = next(CommandContext.<REQ, RES>builder().command(command).build());
+        CommandEvent<REQ, RES> processedEvent = next(command);
+
+        var future = processedEvent.getFuture();
 
         return future::join;
     }
@@ -71,36 +70,25 @@ public class DisruptorCommandDispatcher implements CommandDispatcher, Closeable 
         disruptor.start();
     }
 
-    /**
-     * Ring buffer slots are reused, so each command needs a fresh future. It has to be created and handed back to the
-     * caller <i>before</i> the slot is published: from that moment the slot belongs to the consumer, which may already
-     * have completed and replaced anything read from it afterwards.
-     */
     @SuppressWarnings({ "unchecked" })
-    private <REQ, RES> CompletableFuture<RES> next(CommandContext<REQ, RES> ctx) {
+    private <REQ, RES> CommandEvent<REQ, RES> next(Command<REQ> command) {
         var ringBuffer = disruptor.getRingBuffer();
 
         var sequenceId = ringBuffer.next();
 
-        try {
-            CommandEvent<REQ, RES> event = ringBuffer.get(sequenceId);
-            var future = new CompletableFuture<RES>();
+        CommandEvent<REQ, RES> event = ringBuffer.get(sequenceId);
+        event.setCommand(command);
+        ringBuffer.publish(sequenceId);
 
-            event.setContext(ctx);
-            event.setFuture(future);
-
-            return future;
-        } finally {
-            ringBuffer.publish(sequenceId);
-        }
+        return event;
     }
 
     @Getter
     @Setter
     public static class CommandEvent<REQ, RES> {
 
-        private CommandContext<REQ, RES> context;
-        private CompletableFuture<RES> future;
+        private Command<REQ> command;
+        private CompletableFuture<RES> future = new CompletableFuture<>();
     }
 
     @RequiredArgsConstructor
@@ -112,29 +100,18 @@ public class DisruptorCommandDispatcher implements CommandDispatcher, Closeable 
 
         @Override
         public void onEvent(CommandEvent event, long sequence, boolean endOfBatch) {
-            final var ctx = event.getContext();
+            var command = event.getCommand();
 
             try {
-                hookManager.before(ctx);
+                hookManager.before(command);
 
-                if (ctx.isSkipExecution()) {
-                    event.getFuture().complete(ctx.getResponse());
-                } else {
-                    ctx.setHandlerInvoked(true);
+                var result = handlerManager.handle(command);
 
-                    var response = handlerManager.handle(ctx.getCommand());
+                hookManager.after(command, result);
 
-                    ctx.setResponse(response);
-                    ctx.setState(PROCESSED);
-
-                    hookManager.after(ctx);
-
-                    event.getFuture().complete(ctx.getResponse());
-                }
+                event.getFuture().complete(result);
             } catch (Exception e) {
-                ctx.setError(e);
-
-                hookManager.error(ctx);
+                hookManager.error(command, e);
 
                 event.getFuture().completeExceptionally(e);
             }

@@ -36,13 +36,19 @@ public class AprCalculator {
             final DaysInYearType daysInYearType) {
         BigDecimal defaultAnnualNominalInterestRate = BigDecimal.ZERO;
         switch (interestPeriodFrequencyType) {
-            case DAYS ->
+            case DAYS:
                 defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(getDaysInYear(daysInYearType)));
-            case WEEKS -> defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(52));
-            case MONTHS -> defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(12));
-            case SEMI_MONTHLY -> defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(24));
-            case YEARS -> defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(1));
-            case WHOLE_TERM -> {
+            break;
+            case WEEKS:
+                defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(52));
+            break;
+            case MONTHS:
+                defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(12));
+            break;
+            case YEARS:
+                defaultAnnualNominalInterestRate = interestRatePerPeriod.multiply(BigDecimal.valueOf(1));
+            break;
+            case WHOLE_TERM:
                 final BigDecimal ratePerPeriod = interestRatePerPeriod.divide(BigDecimal.valueOf(numberOfRepayments * repaymentEvery), 8,
                         MoneyHelper.getRoundingMode());
 
@@ -56,9 +62,6 @@ public class AprCalculator {
                     case MONTHS:
                         defaultAnnualNominalInterestRate = ratePerPeriod.multiply(BigDecimal.valueOf(12));
                     break;
-                    case SEMI_MONTHLY:
-                        defaultAnnualNominalInterestRate = ratePerPeriod.multiply(BigDecimal.valueOf(24));
-                    break;
                     case YEARS:
                         defaultAnnualNominalInterestRate = ratePerPeriod.multiply(BigDecimal.valueOf(1));
                     break;
@@ -67,9 +70,9 @@ public class AprCalculator {
                     case INVALID:
                     break;
                 }
-            }
-            case INVALID -> {
-            }
+            break;
+            case INVALID:
+            break;
         }
 
         return defaultAnnualNominalInterestRate;
