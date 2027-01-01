@@ -24,28 +24,24 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.time.LocalDate;
 import org.apache.fineract.client.models.GetLoansLoanIdResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdStatus;
+import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 public class FeignLoanCreationTest extends FeignLoanTestBase {
 
-    private Long clientId;
-    private Long onePeriodProductId;
-
-    @BeforeAll
-    void createClientAndProduct() {
-        clientId = createClient();
-        assertNotNull(clientId);
-        onePeriodProductId = createLoanProduct(onePeriod30DaysNoInterest());
-        assertNotNull(onePeriodProductId);
-    }
-
     @Test
     void testCreateAndDisburseLoan_OnePeriodNoInterest() {
+        Long clientId = createClient();
+        assertNotNull(clientId);
+
+        PostLoanProductsRequest productRequest = onePeriod30DaysNoInterest();
+        Long productId = createLoanProduct(productRequest);
+        assertNotNull(productId);
+
         String todayDate = Utils.dateFormatter.format(Utils.getLocalDateOfTenant());
-        Long loanId = createApproveAndDisburseLoan(clientId, onePeriodProductId, todayDate, 1000.0, 1);
+        Long loanId = createApproveAndDisburseLoan(clientId, productId, todayDate, 1000.0, 1);
         assertNotNull(loanId);
 
         GetLoansLoanIdResponse loan = getLoanDetails(loanId);
@@ -57,17 +53,31 @@ public class FeignLoanCreationTest extends FeignLoanTestBase {
 
         verifyJournalEntries(loanId, debit(getAccounts().getLoansReceivableAccount().getAccountID().longValue(), 1000.0),
                 credit(getAccounts().getFundSource().getAccountID().longValue(), 1000.0));
+    }
 
-        undoDisbursement(loanId);
+    @Test
+    void testLoanRepayment_FullRepayment() {
+        Long clientId = createClient();
+        Long productId = createLoanProduct(onePeriod30DaysNoInterest());
+        String todayDate = Utils.dateFormatter.format(Utils.getLocalDateOfTenant());
+        Long loanId = createApproveAndDisburseLoan(clientId, productId, todayDate, 1000.0, 1);
 
-        GetLoansLoanIdResponse loanAfterUndo = getLoanDetails(loanId);
-        verifyLoanStatus(loanAfterUndo, GetLoansLoanIdStatus::getWaitingForDisbursal);
+        Long repaymentId = addRepayment(loanId, repayment(1000.0, todayDate));
+        assertNotNull(repaymentId);
+
+        GetLoansLoanIdResponse loan = getLoanDetails(loanId);
+        verifyLoanStatus(loan, GetLoansLoanIdStatus::getClosedObligationsMet);
+
+        assertEquals(0.0, Utils.getDoubleValue(loan.getSummary().getTotalOutstanding()));
+        assertEquals(1000.0, Utils.getDoubleValue(loan.getSummary().getTotalRepayment()));
     }
 
     @Test
     void testLoanUndoApproval() {
+        Long clientId = createClient();
+        Long productId = createLoanProduct(onePeriod30DaysNoInterest());
         String todayDate = Utils.dateFormatter.format(Utils.getLocalDateOfTenant());
-        Long loanId = createApprovedLoan(clientId, onePeriodProductId, todayDate, 1000.0, 1);
+        Long loanId = createApprovedLoan(clientId, productId, todayDate, 1000.0, 1);
 
         GetLoansLoanIdResponse loanBeforeUndo = getLoanDetails(loanId);
         verifyLoanStatus(loanBeforeUndo, GetLoansLoanIdStatus::getWaitingForDisbursal);
@@ -79,7 +89,24 @@ public class FeignLoanCreationTest extends FeignLoanTestBase {
     }
 
     @Test
+    void testLoanUndoDisbursement() {
+        Long clientId = createClient();
+        Long productId = createLoanProduct(onePeriod30DaysNoInterest());
+        String todayDate = Utils.dateFormatter.format(Utils.getLocalDateOfTenant());
+        Long loanId = createApproveAndDisburseLoan(clientId, productId, todayDate, 1000.0, 1);
+
+        GetLoansLoanIdResponse loanBeforeUndo = getLoanDetails(loanId);
+        verifyLoanStatus(loanBeforeUndo, GetLoansLoanIdStatus::getActive);
+
+        undoDisbursement(loanId);
+
+        GetLoansLoanIdResponse loanAfterUndo = getLoanDetails(loanId);
+        verifyLoanStatus(loanAfterUndo, GetLoansLoanIdStatus::getWaitingForDisbursal);
+    }
+
+    @Test
     void testFourInstallmentLoan_CumulativeInterest() {
+        Long clientId = createClient();
         Long productId = createLoanProduct(fourInstallmentsCumulative());
         String todayDate = Utils.dateFormatter.format(Utils.getLocalDateOfTenant());
         Long loanId = createApproveAndDisburseLoan(clientId, productId, todayDate, 1000.0, 4);
@@ -94,8 +121,10 @@ public class FeignLoanCreationTest extends FeignLoanTestBase {
 
     @Test
     void testPartialRepayment() {
+        Long clientId = createClient();
+        Long productId = createLoanProduct(onePeriod30DaysNoInterest());
         String todayDate = Utils.dateFormatter.format(Utils.getLocalDateOfTenant());
-        Long loanId = createApproveAndDisburseLoan(clientId, onePeriodProductId, todayDate, 1000.0, 1);
+        Long loanId = createApproveAndDisburseLoan(clientId, productId, todayDate, 1000.0, 1);
 
         Long repaymentId = addRepayment(loanId, repayment(500.0, todayDate));
         assertNotNull(repaymentId);
@@ -109,16 +138,16 @@ public class FeignLoanCreationTest extends FeignLoanTestBase {
 
     @Test
     void testUndoRepayment() {
+        Long clientId = createClient();
+        Long productId = createLoanProduct(onePeriod30DaysNoInterest());
         String todayDate = Utils.dateFormatter.format(Utils.getLocalDateOfTenant());
-        Long loanId = createApproveAndDisburseLoan(clientId, onePeriodProductId, todayDate, 1000.0, 1);
+        Long loanId = createApproveAndDisburseLoan(clientId, productId, todayDate, 1000.0, 1);
 
         Long repaymentId = addRepayment(loanId, repayment(1000.0, todayDate));
         assertNotNull(repaymentId);
 
         GetLoansLoanIdResponse loanAfterRepayment = getLoanDetails(loanId);
         verifyLoanStatus(loanAfterRepayment, GetLoansLoanIdStatus::getClosedObligationsMet);
-        assertEquals(0.0, Utils.getDoubleValue(loanAfterRepayment.getSummary().getTotalOutstanding()));
-        assertEquals(1000.0, Utils.getDoubleValue(loanAfterRepayment.getSummary().getTotalRepayment()));
 
         undoRepayment(loanId, repaymentId, todayDate);
 

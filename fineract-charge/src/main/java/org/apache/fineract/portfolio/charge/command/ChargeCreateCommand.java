@@ -25,15 +25,4 @@ import org.apache.fineract.portfolio.charge.data.ChargeCreateRequest;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class ChargeCreateCommand extends Command<ChargeCreateRequest> {
-
-    @Override
-    public String entityName() {
-        return "CHARGE";
-    }
-
-    @Override
-    public String actionName() {
-        return "CREATE";
-    }
-}
+public class ChargeCreateCommand extends Command<ChargeCreateRequest> {}

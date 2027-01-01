@@ -23,9 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.SortedMap;
-import java.util.TreeSet;
-import java.util.stream.Collectors;
+import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.cob.data.BusinessStepNameAndOrder;
@@ -42,10 +40,7 @@ import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.NoTransactionException;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Slf4j
@@ -75,7 +70,7 @@ public class COBBusinessStepServiceImpl implements COBBusinessStepService {
     // thread with no transaction at all. Do not open a new transaction here either: it would commit the business
     // steps independently of the loan being marked COB'd, and the next pass would re-run them over it (FINERACT-2684).
     @Transactional
-    public <T extends COBBusinessStep<S>, S extends AbstractPersistableCustom<Long>> S run(SortedMap<Long, String> executionMap, S item) {
+    public <T extends COBBusinessStep<S>, S extends AbstractPersistableCustom<Long>> S run(TreeMap<Long, String> executionMap, S item) {
         if (executionMap == null || executionMap.isEmpty()) {
             throw new BusinessStepException("Execution map is empty! COB Business step execution skipped!");
         }
@@ -88,14 +83,13 @@ public class COBBusinessStepServiceImpl implements COBBusinessStepService {
     }
 
     @SuppressWarnings({ "unchecked" })
-    private <S extends AbstractPersistableCustom<Long>> S executeBusinessSteps(SortedMap<Long, String> executionMap, S item) {
+    private <S extends AbstractPersistableCustom<Long>> S executeBusinessSteps(TreeMap<Long, String> executionMap, S item) {
         for (String businessStep : executionMap.values()) {
             try {
                 ThreadLocalContextUtil.setActionContext(ActionContext.COB);
                 COBBusinessStep<S> businessStepBean = (COBBusinessStep<S>) applicationContext.getBean(businessStep);
                 item = reloaderService.reload(item);
                 item = businessStepBean.execute(item);
-                failIfTransactionIsRollbackOnly(businessStepBean);
             } catch (Exception e) {
                 throw new BusinessStepException("Error happened during business step execution", e);
             } finally {
@@ -106,68 +100,20 @@ public class COBBusinessStepServiceImpl implements COBBusinessStepService {
         return item;
     }
 
-    /**
-     * A business step that catches the failure of a nested transactional call returns normally, but that call has
-     * already marked the transaction rollback-only. The chunk would then be counted as written and rolled back without
-     * an error, leaving the account locked with no reason, so the step fails here instead and the failure is recorded
-     * on the account's lock like any other.
-     */
-    private void failIfTransactionIsRollbackOnly(COBBusinessStep<?> businessStep) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-            return;
-        }
-        boolean rollbackOnly;
-        try {
-            rollbackOnly = TransactionAspectSupport.currentTransactionStatus().isRollbackOnly();
-        } catch (NoTransactionException e) {
-            return;
-        }
-        if (rollbackOnly) {
-            throw new BusinessStepException(
-                    "Business step " + businessStep.getEnumStyledName() + " hid a failure that marked the transaction for rollback");
-        }
-    }
-
     @NonNull
     @Override
     public <T extends COBBusinessStep<S>, S extends AbstractPersistableCustom<Long>> Set<BusinessStepNameAndOrder> getCOBBusinessSteps(
-            Class<T> businessStepClass, String cobJobName, boolean logStepConfiguration) {
+            Class<T> businessStepClass, String cobJobName) {
         List<BatchBusinessStep> cobStepConfigs = batchBusinessStepRepository.findAllByJobName(cobJobName);
         List<String> businessSteps = Arrays.stream(beanFactory.getBeanNamesForType(businessStepClass)).toList();
         Set<BusinessStepNameAndOrder> executionMap = new HashSet<>();
-        Set<String> availableStepNames = new TreeSet<>();
         for (String businessStep : businessSteps) {
             T businessStepBean = applicationContext.getBean(businessStep, businessStepClass);
-            availableStepNames.add(businessStepBean.getEnumStyledName());
             Optional<BatchBusinessStep> businessStepConfig = cobStepConfigs.stream()
                     .filter(stepConfig -> businessStepBean.getEnumStyledName().equals(stepConfig.getStepName())).findFirst();
             businessStepConfig.ifPresent(
                     batchBusinessStep -> executionMap.add(new BusinessStepNameAndOrder(businessStep, batchBusinessStep.getStepOrder())));
         }
-        Set<String> configuredStepNames = cobStepConfigs.stream().map(BatchBusinessStep::getStepName)
-                .collect(Collectors.toCollection(TreeSet::new));
-        // A configured step has no bean when its module is disabled (for example EXTERNAL_ASSET_OWNER_TRANSFER without
-        // the investor module). The job runs without it.
-        List<String> stepsWithoutBean = configuredStepNames.stream().filter(stepName -> !availableStepNames.contains(stepName)).toList();
-        // A step that has a bean but is not configured does not run. After an upgrade, the business steps that a tenant
-        // must add through the business step configuration API show here.
-        List<String> stepsNotConfigured = availableStepNames.stream().filter(stepName -> !configuredStepNames.contains(stepName)).toList();
-        if (!stepsWithoutBean.isEmpty()) {
-            logStepConfiguration(logStepConfiguration, "Business steps {} of job {} are configured, but no business step is registered "
-                    + "for them, for example because their module is disabled. The job skips them.", stepsWithoutBean, cobJobName);
-        }
-        if (!stepsNotConfigured.isEmpty()) {
-            logStepConfiguration(logStepConfiguration, "Business steps {} are available, but job {} does not have them. "
-                    + "Use the business step configuration API to add them.", stepsNotConfigured, cobJobName);
-        }
         return executionMap;
-    }
-
-    private static void logStepConfiguration(boolean infoLevel, String message, List<String> stepNames, String cobJobName) {
-        if (infoLevel) {
-            log.info(message, stepNames, cobJobName);
-        } else {
-            log.debug(message, stepNames, cobJobName);
-        }
     }
 }

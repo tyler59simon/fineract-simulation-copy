@@ -29,7 +29,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.querydsl.sql.SQLQueryFactory;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -116,20 +115,12 @@ class DatatableBusinessEventTest {
     private DatatableReadService datatableReadService;
     @Mock
     private DatatableUtil datatableUtil;
-    @Mock
-    private SQLQueryFactory queryFactory;
 
     @InjectMocks
-    private DatatableSchemaServiceImpl datatableSchemaService;
-
-    @InjectMocks
-    private DatatableEntryWriteServiceImpl datatableEntryWriteService;
-
     private DatatableWriteServiceImpl underTest;
 
     @BeforeEach
     void setUp() {
-        underTest = new DatatableWriteServiceImpl(datatableSchemaService, datatableEntryWriteService);
         setupThreadLocalContext();
         setupSecurityContext();
         setupEntityTable();
@@ -164,7 +155,6 @@ class DatatableBusinessEventTest {
     @Test
     void shouldNotifyBusinessEventAfterDeletingDatatableEntry() {
         setupUpdateDeleteDatatableMocks();
-        when(datatableUtil.getFKField(any(EntityTables.class))).thenReturn("loan_id");
         JsonCommand command = createJsonCommand("{}", APP_TABLE_ID);
 
         underTest.deleteDatatableEntry(DATATABLE_NAME, APP_TABLE_ID, DATATABLE_ID, command);

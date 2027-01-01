@@ -22,7 +22,6 @@ import java.time.LocalDate;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
-import org.apache.fineract.infrastructure.core.jersey.serializer.legacy.JsonLocalDateArrayFormat;
 
 /**
  * Immutable data object represent the timeline events of a report mailing job (creation)
@@ -31,7 +30,6 @@ import org.apache.fineract.infrastructure.core.jersey.serializer.legacy.JsonLoca
 @NoArgsConstructor
 @Accessors(chain = true)
 @SuppressWarnings("unused")
-@JsonLocalDateArrayFormat
 public class ReportMailingJobTimelineData {
 
     private LocalDate createdOnDate;
