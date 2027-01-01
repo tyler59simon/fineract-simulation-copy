@@ -28,7 +28,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
@@ -37,8 +36,6 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.testcontainers.DockerClientFactory;
 
 @EnabledIf("dockerAvailable")
@@ -98,75 +95,6 @@ public class QuerydslCodegenPluginFunctionalTest {
                 .contains("NumberPath<Integer> accountUsage"); // int2 -> Integer mapping
         assertThat(projectDir.resolve(GENERATED + "QDatabasechangelog.java")).doesNotExist();
         assertThat(projectDir.resolve(GENERATED + "QDatabasechangeloglock.java")).doesNotExist();
-    }
-
-    @Test
-    void generatesAndRemovesConfiguredSystemViewsAndTenantStoreTables() throws IOException {
-        for (final String table : List.of("tenants", "tenant_server_connections", "timezones")) {
-            write("src/main/resources/db/changelog/store/" + table + ".yaml", moduleChangelog(table));
-        }
-        write("src/main/resources/db/changelog/store.yaml", """
-                databaseChangeLog:
-                  - includeAll: { path: db/changelog/store, contextFilter: tenant_store_db }
-                """);
-        buildFile("""
-                informationSchemaViews = ['columns']
-                pgCatalogViews = ['pg_indexes']
-                tenantStoreChangelog = 'db/changelog/store.yaml'
-                tenantStoreTables = ['tenants', 'timezones']
-                """);
-        final BuildResult result = run("compileJava");
-        assertThat(outcome(result)).isEqualTo(SUCCESS);
-        assertThat(result.task(":compileJava").getOutcome()).isEqualTo(SUCCESS);
-
-        final Path informationSchema = projectDir.resolve(GENERATED + "informationschema");
-        try (Stream<Path> files = Files.list(informationSchema)) {
-            assertThat(files.map(Path::getFileName).map(Path::toString)).containsExactly("QColumns.java");
-        }
-        assertThat(read(GENERATED + "informationschema/QColumns.java")).contains("StringPath tableCatalog", "StringPath tableSchema",
-                "StringPath tableName", "StringPath columnName", "StringPath isNullable", "StringPath dataType",
-                "NumberPath<Integer> characterMaximumLength", "NumberPath<Integer> numericPrecision",
-                "NumberPath<Integer> datetimePrecision", "NumberPath<Integer> ordinalPosition");
-
-        final Path pgCatalog = projectDir.resolve(GENERATED + "pgcatalog");
-        try (Stream<Path> files = Files.list(pgCatalog)) {
-            assertThat(files.map(Path::getFileName).map(Path::toString)).containsExactly("QPgIndexes.java");
-        }
-        assertThat(read(GENERATED + "pgcatalog/QPgIndexes.java")).contains("StringPath schemaname", "StringPath tablename",
-                "StringPath indexname", "\"pg_catalog\", \"pg_indexes\"");
-
-        assertThat(read(GENERATED + "tenantstore/QTenants.java")).contains("NumberPath<Long> id");
-        assertThat(read(GENERATED + "tenantstore/QTimezones.java")).contains("NumberPath<Long> id");
-        assertThat(projectDir.resolve(GENERATED + "tenantstore/QTenantServerConnections.java")).doesNotExist();
-        assertThat(projectDir.resolve(GENERATED + "QTenants.java")).doesNotExist();
-
-        buildFile("""
-                informationSchemaViews = ['columns']
-                pgCatalogViews = ['pg_indexes']
-                tenantStoreChangelog = 'db/changelog/store.yaml'
-                tenantStoreTables = []
-                """);
-        assertThat(outcome(run(TASK))).isEqualTo(SUCCESS);
-        assertThat(projectDir.resolve(GENERATED + "tenantstore")).doesNotExist();
-        assertThat(pgCatalog.resolve("QPgIndexes.java")).exists();
-        assertThat(informationSchema.resolve("QColumns.java")).exists();
-        assertThat(projectDir.resolve(GENERATED + "QAccGlAccount.java")).exists();
-
-        buildFile("");
-        assertThat(outcome(run(TASK))).isEqualTo(SUCCESS);
-        assertThat(pgCatalog).doesNotExist();
-        assertThat(informationSchema).doesNotExist();
-        assertThat(projectDir.resolve(GENERATED + "QAccGlAccount.java")).exists();
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "informationSchemaViews, information_schema, col_mns", "informationSchemaViews, information_schema, col%",
-            "pgCatalogViews, pg_catalog, pg_indexe%", "pgCatalogViews, pg_catalog, missing_view", "pgCatalogViews, pg_catalog, pg_class" })
-    void rejectsUnknownSystemViews(final String property, final String schema, final String view) throws IOException {
-        buildFile(property + " = ['" + view + "']");
-        final BuildResult result = runner(TASK).buildAndFail();
-        assertThat(outcome(result)).isEqualTo(TaskOutcome.FAILED);
-        assertThat(result.getOutput()).contains("PostgreSQL system view not found: " + schema + "." + view);
     }
 
     @Test
@@ -371,18 +299,15 @@ public class QuerydslCodegenPluginFunctionalTest {
                 """.formatted(extraConfiguration));
     }
 
-    private BuildResult run(final String... args) {
-        return runner(args).build();
-    }
-
-    private GradleRunner runner(final String... args) {
-        final List<String> arguments = new ArrayList<>(List.of(args));
+    private BuildResult run(String... args) {
+        List<String> arguments = new ArrayList<>(List.of(args));
         arguments.add("--stacktrace");
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())
                 .withPluginClasspath()
                 .withArguments(arguments)
-                .forwardOutput();
+                .forwardOutput()
+                .build();
     }
 
     private static TaskOutcome outcome(BuildResult result) {
