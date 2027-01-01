@@ -27,6 +27,4 @@ public interface DelinquencyBucketMappingsRepository
 
     List<DelinquencyBucketMappings> findByDelinquencyBucket(DelinquencyBucket delinquencyBucket);
 
-    Long countByDelinquencyRange(DelinquencyRange delinquencyRange);
-
 }
