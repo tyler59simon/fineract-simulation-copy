@@ -534,8 +534,7 @@ final class ProductsApiResourceSwagger {
         public Integer nominalShares;
         @Schema(example = "30")
         public Integer maximumShares;
-        @Schema(description = "Minimum holding age in days, measured from the original share purchase date to the dividend period end date. "
-                + "Purchases at least this old qualify; dividend weighting counts only days within the dividend period.", example = "1")
+        @Schema(example = "1")
         public Integer minimumActivePeriodForDividends;
         @Schema(example = "0")
         public Integer minimumactiveperiodFrequencyType;
@@ -557,18 +556,6 @@ final class ProductsApiResourceSwagger {
         public Long shareEquityId;
         @Schema(example = "4", description = "Required with accountingRule=2 (cash based)")
         public Long incomeFromFeeAccountId;
-        @Schema(description = "Optional with accountingRule=2 (cash based): routes the share reference entry to a payment type specific GL account")
-        public Set<PostProductsPaymentChannelToFundSourceMappings> paymentChannelToFundSourceMappings;
-
-        static final class PostProductsPaymentChannelToFundSourceMappings {
-
-            private PostProductsPaymentChannelToFundSourceMappings() {}
-
-            @Schema(example = "1")
-            public Long paymentTypeId;
-            @Schema(example = "12")
-            public Long fundSourceAccountId;
-        }
     }
 
     @Schema(description = "PostProductsTypeResponse")
@@ -585,8 +572,6 @@ final class ProductsApiResourceSwagger {
 
         private PutProductsTypeProductIdRequest() {}
 
-        @Schema(example = "SP")
-        public String shortName;
         @Schema(example = "Share Product Description.")
         public String description;
         @Schema(example = "en")
@@ -597,8 +582,6 @@ final class ProductsApiResourceSwagger {
         public Integer totalShares;
         @Schema(example = "2000")
         public Integer sharesIssued;
-        public Set<PostProductsTypeRequest.PostProductsChargesSelected> chargesSelected;
-        public Set<PostProductsTypeRequest.PostProductsPaymentChannelToFundSourceMappings> paymentChannelToFundSourceMappings;
     }
 
     @Schema(description = "PutProductsTypeProductIdResponse")

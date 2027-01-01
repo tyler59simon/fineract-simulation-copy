@@ -62,9 +62,6 @@ public class WorkingCapitalLoanBreachSchedule extends AbstractAuditableWithUTCDa
     @Column(name = "base_min_payment_amount", scale = 6, precision = 19)
     private BigDecimal baseMinPaymentAmount;
 
-    @Column(name = "chargeback_amount", scale = 6, precision = 19, nullable = false)
-    private BigDecimal chargebackAmount = BigDecimal.ZERO;
-
     @Column(name = "paid_amount", scale = 6, precision = 19)
     private BigDecimal paidAmount;
 
@@ -79,20 +76,4 @@ public class WorkingCapitalLoanBreachSchedule extends AbstractAuditableWithUTCDa
 
     @Column(name = "reset", nullable = false)
     private boolean reset;
-
-    /**
-     * The end date that the previous period had before a chargeback after the maturity date started this period. It is
-     * null when a chargeback did not start this period. The undo of the chargeback gives the date back to the previous
-     * period.
-     */
-    @Column(name = "previous_to_date_before_chargeback")
-    private LocalDate previousToDateBeforeChargeback;
-
-    /**
-     * A chargeback after the maturity date started this period on the chargeback date. The start date does not move,
-     * and there can be a gap between the previous period and this one.
-     */
-    public boolean isStartedByChargeback() {
-        return previousToDateBeforeChargeback != null;
-    }
 }

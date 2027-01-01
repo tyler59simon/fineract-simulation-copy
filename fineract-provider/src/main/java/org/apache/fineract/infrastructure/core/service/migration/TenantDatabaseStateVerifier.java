@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.infrastructure.core.service.migration;
 
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import javax.sql.DataSource;
@@ -46,8 +45,7 @@ public class TenantDatabaseStateVerifier {
 
     public boolean isFirstLiquibaseMigration(DataSource dataSource) {
         String tableName = "DATABASECHANGELOG";
-        return !dbQueryService.isTablePresent(dataSource,
-                databaseTypeResolver.isPostgreSQL() ? tableName.toLowerCase(Locale.ROOT) : tableName);
+        return !dbQueryService.isTablePresent(dataSource, databaseTypeResolver.isPostgreSQL() ? tableName.toLowerCase() : tableName);
     }
 
     public boolean isFlywayPresent(DataSource dataSource) {
