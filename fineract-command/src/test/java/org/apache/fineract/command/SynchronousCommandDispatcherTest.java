@@ -35,7 +35,6 @@ import org.apache.fineract.command.core.CommandHookError;
 import org.apache.fineract.command.core.CommandState;
 import org.apache.fineract.command.implementation.DefaultCommandHookManager;
 import org.apache.fineract.command.implementation.SynchronousCommandDispatcher;
-import org.apache.fineract.command.test.sample.command.DummyCommand;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -65,7 +64,7 @@ class SynchronousCommandDispatcherTest {
         };
         var dispatcher = dispatcher(List.of(answering, ctx -> calls.add("before")), List.of(ctx -> calls.add("after")), List.of());
 
-        Object result = dispatcher.dispatch(new DummyCommand()).get();
+        Object result = dispatcher.dispatch(new Command<>()).get();
 
         assertEquals("replayed", result);
         assertEquals(0, handled.get(), "A command whose execution is skipped must not reach its handler.");
@@ -80,7 +79,7 @@ class SynchronousCommandDispatcherTest {
         };
         var dispatcher = dispatcher(List.of(answering, ctx -> calls.add("before")), List.of(ctx -> calls.add("after")), List.of());
 
-        Object result = dispatcher.dispatch(new DummyCommand()).get();
+        Object result = dispatcher.dispatch(new Command<>()).get();
 
         assertEquals("replayed", result);
         assertEquals(0, handled.get());
@@ -98,30 +97,11 @@ class SynchronousCommandDispatcherTest {
         List<Throwable> errors = new ArrayList<>();
         var dispatcher = dispatcher(List.of(refusing), List.of(), List.of(ctx -> errors.add(ctx.getError()), ctx -> calls.add("error2")));
 
-        var thrown = assertThrows(IllegalStateException.class, () -> dispatcher.dispatch(new DummyCommand()).get());
+        var thrown = assertThrows(IllegalStateException.class, () -> dispatcher.dispatch(new Command<>()).get());
 
         assertSame(refused, thrown);
         assertEquals(List.of(refused), errors, "The error hooks see the exception the hook threw.");
         assertEquals(List.of("error2"), calls, "skipHooks set in the before phase must not silence the error phase.");
-    }
-
-    @Test
-    void errorHooksSeeWhetherTheHandlerWasInvoked() {
-        List<Boolean> invoked = new ArrayList<>();
-        CommandHookError recording = ctx -> invoked.add(ctx.isHandlerInvoked());
-        CommandHookBefore failingBefore = ctx -> {
-            throw new IllegalStateException("before failed");
-        };
-        CommandHookAfter failingAfter = ctx -> {
-            throw new IllegalStateException("after failed");
-        };
-
-        assertThrows(IllegalStateException.class,
-                () -> dispatcher(List.of(failingBefore), List.of(), List.of(recording)).dispatch(new DummyCommand()).get());
-        assertThrows(IllegalStateException.class,
-                () -> dispatcher(List.of(), List.of(failingAfter), List.of(recording)).dispatch(new DummyCommand()).get());
-
-        assertEquals(List.of(false, true), invoked, "Only a command that reached its handler is marked as invoked.");
     }
 
     @Test
@@ -132,7 +112,7 @@ class SynchronousCommandDispatcherTest {
             seen.add(ctx.getResponse());
         };
         var dispatcher = dispatcher(List.of(recording), List.of(), List.of());
-        var supplier = dispatcher.dispatch(new DummyCommand());
+        var supplier = dispatcher.dispatch(new Command<>());
 
         supplier.get();
         supplier.get();

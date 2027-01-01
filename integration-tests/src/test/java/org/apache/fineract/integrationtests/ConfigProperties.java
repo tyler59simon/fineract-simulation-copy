@@ -27,19 +27,12 @@ public class ConfigProperties {
         public static final Integer PORT = Integer.parseInt(getValueFromEnvOrDefault("BACKEND_PORT", "8443"));
         public static final String USERNAME = getValueFromEnvOrDefault("BACKEND_USERNAME", "mifos");
         public static final String PASSWORD = getValueFromEnvOrDefault("BACKEND_PASSWORD", "password");
-        public static final String TENANT = TestTenants.reserve(getValueFromEnvOrDefault("BACKEND_TENANT", "default"));
+        public static final String TENANT = getValueFromEnvOrDefault("BACKEND_TENANT", "default");
     }
 
     public static class ExternalServices {
 
         public static final String HOST = getValueFromEnvOrDefault("FINERACT_TEST_EXTERNAL_HOST", "localhost");
-    }
-
-    public static class Hooks {
-
-        /** Whether the Fineract under test was started with the same variable, so that it calls private addresses. */
-        public static final boolean ALLOW_PRIVATE_ADDRESSES = Boolean
-                .parseBoolean(getValueFromEnvOrDefault("FINERACT_HOOKS_ALLOW_PRIVATE_ADDRESSES", "false"));
     }
 
     private static String getValueFromEnvOrDefault(final String key, final String defaultValue) {

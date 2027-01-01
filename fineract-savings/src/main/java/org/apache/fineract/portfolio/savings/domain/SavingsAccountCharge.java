@@ -18,10 +18,13 @@
  */
 package org.apache.fineract.portfolio.savings.domain;
 
-import static org.apache.fineract.portfolio.savings.SavingsApiConstants.SAVINGS_ACCOUNT_CHARGE_RESOURCE_NAME;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.amountParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.chargeCalculationTypeParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.dateFormatParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.dueAsOfDateParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.feeIntervalParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.feeOnMonthDayParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.localeParamName;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -35,8 +38,11 @@ import java.time.LocalDate;
 import java.time.MonthDay;
 import java.time.temporal.ChronoField;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.domain.AbstractAuditableWithUTCDateTimeCustom;
@@ -52,8 +58,6 @@ import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.charge.exception.SavingsAccountChargeWithoutMandatoryFieldException;
 
 /**
- * A charge applied to a savings account.
- *
  * @author dv6
  *
  */
@@ -130,9 +134,13 @@ public class SavingsAccountCharge extends AbstractAuditableWithUTCDateTimeCustom
     @Column(name = "inactivated_on_date")
     private LocalDate inactivationDate;
 
-    public static SavingsAccountCharge createNew(final SavingsAccount savingsAccount, final Charge chargeDefinition, BigDecimal amount,
-            final LocalDate dueDate, MonthDay feeOnMonthDay, Integer feeInterval) {
+    public static SavingsAccountCharge createNewFromJson(final SavingsAccount savingsAccount, final Charge chargeDefinition,
+            final JsonCommand command) {
 
+        BigDecimal amount = command.bigDecimalValueOfParameterNamed(amountParamName);
+        final LocalDate dueDate = command.localDateValueOfParameterNamed(dueAsOfDateParamName);
+        MonthDay feeOnMonthDay = command.extractMonthDayNamed(feeOnMonthDayParamName);
+        Integer feeInterval = command.integerValueOfParameterNamed(feeIntervalParamName);
         final ChargeTimeType chargeTime = null;
         final ChargeCalculationType chargeCalculation = null;
         final boolean status = true;
@@ -485,50 +493,62 @@ public class SavingsAccountCharge extends AbstractAuditableWithUTCDateTimeCustom
         }
     }
 
-    public void updateDueDate(final LocalDate dueDate) {
-        this.dueDate = dueDate;
-        if (this.isWeeklyFee()) {
-            this.feeOnDay = this.dueDate.get(ChronoField.DAY_OF_WEEK);
-        }
-    }
+    public Map<String, Object> update(final JsonCommand command) {
 
-    public boolean updateFeeOnMonthDay(final MonthDay monthDay) {
-        assertFeeOnMonthDaySupported();
-        final Integer dayOfMonth = monthDay.getDayOfMonth();
-        final Integer monthOfYear = monthDay.getMonthValue();
-        final boolean changed = !Objects.equals(this.feeOnDay, dayOfMonth) || !Objects.equals(this.feeOnMonth, monthOfYear);
-        if (changed) {
-            this.feeOnDay = dayOfMonth;
-            this.feeOnMonth = monthOfYear;
-        }
-        return changed;
-    }
+        final Map<String, Object> actualChanges = new LinkedHashMap<>(7);
 
-    public void updateAmount(final BigDecimal amount) {
-        final ChargeCalculationType calculationType = ChargeCalculationType.fromInt(this.chargeCalculation);
-        assertSupportedSavingsChargeCalculationType(calculationType);
+        final String dateFormatAsInput = command.dateFormat();
+        final String localeAsInput = command.locale();
 
-        if (calculationType.isFlat()) {
-            this.amount = amount;
-        } else {
-            this.percentage = amount;
-            this.amountPercentageAppliedTo = BigDecimal.ZERO;
-            this.amount = percentageOf(this.amountPercentageAppliedTo, this.percentage);
-        }
-        this.amountOutstanding = calculateOutstanding();
-    }
+        if (command.isChangeInLocalDateParameterNamed(dueAsOfDateParamName, getDueDate())) {
+            final String valueAsInput = command.stringValueOfParameterNamed(dueAsOfDateParamName);
+            actualChanges.put(dueAsOfDateParamName, valueAsInput);
+            actualChanges.put(dateFormatParamName, dateFormatAsInput);
+            actualChanges.put(localeParamName, localeAsInput);
 
-    /**
-     * Only annual and monthly fees are scheduled by month and day. Weekly fees keep the ISO day of the week in
-     * {@code feeOnDay}, and other charge types have no schedule, so {@code feeOnMonthDay} is rejected for them.
-     */
-    private void assertFeeOnMonthDaySupported() {
-        if (!isAnnualFee() && !isMonthlyFee()) {
-            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-            new DataValidatorBuilder(dataValidationErrors).resource(SAVINGS_ACCOUNT_CHARGE_RESOURCE_NAME).parameter(feeOnMonthDayParamName)
-                    .value(ChargeTimeType.fromInt(this.chargeTime).getCode()).failWithCode("not.supported.for.charge.time.type");
-            throw new PlatformApiDataValidationException(dataValidationErrors);
+            this.dueDate = command.localDateValueOfParameterNamed(dueAsOfDateParamName);
+            if (this.isWeeklyFee()) {
+                this.feeOnDay = this.dueDate.get(ChronoField.DAY_OF_WEEK);
+            }
         }
+
+        if (command.hasParameter(feeOnMonthDayParamName)) {
+            final MonthDay monthDay = command.extractMonthDayNamed(feeOnMonthDayParamName);
+            final String actualValueEntered = command.stringValueOfParameterNamed(feeOnMonthDayParamName);
+            final Integer dayOfMonthValue = monthDay.getDayOfMonth();
+            if (!this.feeOnDay.equals(dayOfMonthValue)) {
+                actualChanges.put(feeOnMonthDayParamName, actualValueEntered);
+                actualChanges.put(localeParamName, localeAsInput);
+                this.feeOnDay = dayOfMonthValue;
+            }
+
+            final Integer monthOfYear = monthDay.getMonthValue();
+            if (!this.feeOnMonth.equals(monthOfYear)) {
+                actualChanges.put(feeOnMonthDayParamName, actualValueEntered);
+                actualChanges.put(localeParamName, localeAsInput);
+                this.feeOnMonth = monthOfYear;
+            }
+        }
+
+        if (command.isChangeInBigDecimalParameterNamed(amountParamName, this.amount)) {
+            final BigDecimal newValue = command.bigDecimalValueOfParameterNamed(amountParamName);
+            final ChargeCalculationType calculationType = ChargeCalculationType.fromInt(this.chargeCalculation);
+            assertSupportedSavingsChargeCalculationType(calculationType);
+
+            actualChanges.put(amountParamName, newValue);
+            actualChanges.put(localeParamName, localeAsInput);
+
+            if (calculationType.isFlat()) {
+                this.amount = newValue;
+            } else {
+                this.percentage = newValue;
+                this.amountPercentageAppliedTo = BigDecimal.ZERO;
+                this.amount = percentageOf(this.amountPercentageAppliedTo, this.percentage);
+            }
+            this.amountOutstanding = calculateOutstanding();
+        }
+
+        return actualChanges;
     }
 
     private void assertSupportedSavingsChargeCalculationType(final ChargeCalculationType calculationType) {
@@ -643,8 +663,6 @@ public class SavingsAccountCharge extends AbstractAuditableWithUTCDateTimeCustom
     }
 
     /**
-     * Pays off this charge by the given amount, up to the outstanding amount.
-     *
      * @param incrementBy
      *            Amount used to pay off this charge
      * @return Actual amount paid on this charge
@@ -807,13 +825,11 @@ public class SavingsAccountCharge extends AbstractAuditableWithUTCDateTimeCustom
     }
 
     public BigDecimal updateWithdralFeeAmount(final BigDecimal transactionAmount) {
-        amountOutstanding = calculateWithdralFeeAmount(transactionAmount);
-        return amountOutstanding;
+        return amountOutstanding = calculateWithdralFeeAmount(transactionAmount);
     }
 
     public BigDecimal updateNoWithdrawalFee() {
-        amountOutstanding = BigDecimal.ZERO;
-        return amountOutstanding;
+        return amountOutstanding = BigDecimal.ZERO;
     }
 
     public void updateToNextDueDateFrom(final LocalDate startingDate) {
