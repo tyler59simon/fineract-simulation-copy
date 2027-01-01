@@ -161,6 +161,8 @@ public final class Group extends AbstractPersistableCustom<Long> {
             final String externalId, final GroupingTypeStatus status, final LocalDate activationDate, final Set<Client> clientMembers,
             final Set<Group> groupMembers, final LocalDate submittedOnDate, final AppUser currentUser, final String accountNo) {
 
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+
         if (StringUtils.isBlank(accountNo)) {
             this.accountNumber = new RandomPasswordGenerator(19).generate();
         } else {
@@ -205,34 +207,55 @@ public final class Group extends AbstractPersistableCustom<Long> {
          * Always keep status change at the bottom, as status change rule depends on the attribute's value
          */
 
-        setStatus(activationDate, currentUser, status);
+        setStatus(activationDate, currentUser, status, dataValidationErrors);
 
+        throwExceptionIfErrors(dataValidationErrors);
     }
 
-    private void setStatus(final LocalDate activationDate, final AppUser loginUser, final GroupingTypeStatus status) {
+    private void setStatus(final LocalDate activationDate, final AppUser loginUser, final GroupingTypeStatus status,
+            final List<ApiParameterError> dataValidationErrors) {
 
         if (status.isActive()) {
-            changeDataForActivation(loginUser, activationDate);
+            activate(loginUser, activationDate, dataValidationErrors);
         } else {
             this.status = status.getValue();
         }
 
     }
 
-    private void changeDataForActivation(final AppUser loginUser, final LocalDate activationDate) {
-        this.status = GroupingTypeStatus.ACTIVE.getValue();
+    private void activate(final AppUser currentUser, final LocalDate activationLocalDate,
+            final List<ApiParameterError> dataValidationErrors) {
+
+        validateStatusNotEqualToActiveAndLogError(dataValidationErrors);
+        if (dataValidationErrors.isEmpty()) {
+            this.status = GroupingTypeStatus.ACTIVE.getValue();
+            setActivationDate(activationLocalDate, currentUser, dataValidationErrors);
+        }
+
+    }
+
+    public void activate(final AppUser currentUser, final LocalDate activationLocalDate) {
+
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+        activate(currentUser, activationLocalDate, dataValidationErrors);
+        if (this.isCenter() && this.hasStaff()) {
+            Staff staff = this.getStaff();
+            this.reassignStaff(staff, activationLocalDate);
+        }
+        throwExceptionIfErrors(dataValidationErrors);
+
+    }
+
+    private void setActivationDate(final LocalDate activationDate, final AppUser loginUser,
+            final List<ApiParameterError> dataValidationErrors) {
+
         if (activationDate != null) {
             this.activationDate = activationDate;
             this.activatedBy = loginUser;
         }
-    }
 
-    public void activate(final AppUser currentUser, final LocalDate activationLocalDate) {
-        requireNotActive();
-        changeDataForActivation(currentUser, activationLocalDate);
-        if (this.isCenter() && this.hasStaff()) {
-            this.reassignStaff(this.getStaff(), activationLocalDate);
-        }
+        validateActivationDate(dataValidationErrors);
+
     }
 
     public boolean isActivatedAfter(final LocalDate submittedOn) {
@@ -514,13 +537,54 @@ public final class Group extends AbstractPersistableCustom<Long> {
         return activeClientMembers;
     }
 
-    public void requireNotActive() {
+    private void validateActivationDate(final List<ApiParameterError> dataValidationErrors) {
+        if (getSubmittedOnDate() != null && DateUtils.isDateInTheFuture(getSubmittedOnDate())) {
+            final String defaultUserMessage = "Submitted on date cannot be in the future.";
+            final String globalisationMessageCode = "error.msg.group.submittedOnDate.in.the.future";
+            final ApiParameterError error = ApiParameterError.parameterError(globalisationMessageCode, defaultUserMessage,
+                    GroupingTypesApiConstants.submittedOnDateParamName, this.submittedOnDate);
+
+            dataValidationErrors.add(error);
+        }
+        if (getActivationDate() != null && DateUtils.isAfter(getSubmittedOnDate(), getActivationDate())) {
+            final String defaultUserMessage = "Submitted on date cannot be after the activation date";
+            final ApiParameterError error = ApiParameterError.parameterError("error.msg.group.submittedOnDate.after.activation.date",
+                    defaultUserMessage, GroupingTypesApiConstants.submittedOnDateParamName, this.submittedOnDate);
+
+            dataValidationErrors.add(error);
+        }
+        if (getActivationDate() != null && DateUtils.isDateInTheFuture(getActivationDate())) {
+            final String defaultUserMessage = "Activation date cannot be in the future.";
+            final ApiParameterError error = ApiParameterError.parameterError("error.msg.group.activationDate.in.the.future",
+                    defaultUserMessage, GroupingTypesApiConstants.activationDateParamName, getActivationDate());
+
+            dataValidationErrors.add(error);
+        }
+        if (getActivationDate() != null) {
+            if (this.office.isOpeningDateAfter(getActivationDate())) {
+                final String defaultUserMessage = "Activation date cannot be a date before the office opening date.";
+                final ApiParameterError error = ApiParameterError.parameterError(
+                        "error.msg.group.activationDate.cannot.be.before.office.activation.date", defaultUserMessage,
+                        GroupingTypesApiConstants.activationDateParamName, getActivationDate());
+                dataValidationErrors.add(error);
+            }
+        }
+    }
+
+    private void validateStatusNotEqualToActiveAndLogError(final List<ApiParameterError> dataValidationErrors) {
+
         if (isActive()) {
             final String defaultUserMessage = "Cannot activate group. Group is already active.";
             final String globalisationMessageCode = "error.msg.group.already.active";
             final ApiParameterError error = ApiParameterError.parameterError(globalisationMessageCode, defaultUserMessage,
                     GroupingTypesApiConstants.activeParamName, true);
-            throw new PlatformApiDataValidationException(List.of(error));
+            dataValidationErrors.add(error);
+        }
+    }
+
+    private void throwExceptionIfErrors(final List<ApiParameterError> dataValidationErrors) {
+        if (!dataValidationErrors.isEmpty()) {
+            throw new PlatformApiDataValidationException(dataValidationErrors);
         }
     }
 

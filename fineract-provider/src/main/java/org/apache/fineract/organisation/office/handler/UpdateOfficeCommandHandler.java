@@ -18,33 +18,26 @@
  */
 package org.apache.fineract.organisation.office.handler;
 
-import io.github.resilience4j.retry.annotation.Retry;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.fineract.command.core.Command;
-import org.apache.fineract.command.core.CommandHandler;
-import org.apache.fineract.organisation.office.data.OfficeUpdateRequest;
-import org.apache.fineract.organisation.office.data.OfficeUpdateResponse;
-import org.apache.fineract.organisation.office.service.OfficeWriteService;
-import org.springframework.stereotype.Component;
+import org.apache.fineract.commands.annotation.CommandType;
+import org.apache.fineract.commands.handler.NewCommandSourceHandler;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
+import org.apache.fineract.organisation.office.service.OfficeWritePlatformService;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-@Slf4j
-@Component
+@Service
+@CommandType(entity = "OFFICE", action = "UPDATE")
 @RequiredArgsConstructor
-public class UpdateOfficeCommandHandler implements CommandHandler<OfficeUpdateRequest, OfficeUpdateResponse> {
+public class UpdateOfficeCommandHandler implements NewCommandSourceHandler {
 
-    private final OfficeWriteService officeWriteService;
+    private final OfficeWritePlatformService writePlatformService;
 
-    @Retry(name = "commandOfficeUpdate", fallbackMethod = "fallback")
-    @Override
     @Transactional
-    public OfficeUpdateResponse handle(final Command<OfficeUpdateRequest> command) {
-        return officeWriteService.updateOffice(command.getPayload());
-    }
-
     @Override
-    public OfficeUpdateResponse fallback(final Command<OfficeUpdateRequest> command, final Throwable t) {
-        return CommandHandler.super.fallback(command, t);
+    public CommandProcessingResult processCommand(final JsonCommand command) {
+
+        return this.writePlatformService.updateOffice(command.entityId(), command);
     }
 }
