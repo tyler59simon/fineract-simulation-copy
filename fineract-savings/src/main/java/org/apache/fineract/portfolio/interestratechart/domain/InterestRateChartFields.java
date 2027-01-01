@@ -130,10 +130,10 @@ public class InterestRateChartFields {
     public boolean isOverlapping(InterestRateChartFields that) {
         final LocalDate thisFromDate = this.getFromDate();
         LocalDate thisEndDate = this.getEndDate();
-        thisEndDate = thisEndDate == null ? LocalDate.MAX : thisEndDate;
+        thisEndDate = thisEndDate == null ? DateUtils.getBusinessLocalDate() : thisEndDate;
         final LocalDate thatFromDate = that.getFromDate();
         LocalDate thatEndDate = that.getEndDate();
-        thatEndDate = thatEndDate == null ? LocalDate.MAX : thatEndDate;
+        thatEndDate = thatEndDate == null ? DateUtils.getBusinessLocalDate() : thatEndDate;
 
         final LocalDateInterval thisInterval = LocalDateInterval.create(thisFromDate, thisEndDate);
         final LocalDateInterval thatInterval = LocalDateInterval.create(thatFromDate, thatEndDate);
