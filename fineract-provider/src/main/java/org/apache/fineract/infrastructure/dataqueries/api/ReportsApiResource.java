@@ -37,16 +37,19 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.UriInfo;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.core.annotation.AlternativeOperationId;
-import org.apache.fineract.infrastructure.core.annotation.PartialResponseParameters;
 import org.apache.fineract.infrastructure.core.api.ApiRequestParameterHelper;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.serialization.ApiRequestJsonSerializationSettings;
+import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer;
 import org.apache.fineract.infrastructure.dataqueries.data.ReportData;
 import org.apache.fineract.infrastructure.dataqueries.service.ReadReportingService;
 import org.apache.fineract.infrastructure.report.provider.ReportingProcessServiceProvider;
@@ -59,8 +62,12 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ReportsApiResource {
 
+    private static final Set<String> RESPONSE_DATA_PARAMETERS = new HashSet<>(Arrays.asList("id", "reportName", "reportType",
+            "reportSubType", "reportCategory", "description", "reportSql", "coreReport", "useReport", "reportParameters"));
+
     private static final String RESOURCE_NAME_FOR_PERMISSIONS = "REPORT";
     private final PlatformSecurityContext context;
+    private final ToApiJsonSerializer<ReportData> toApiJsonSerializer;
     private final ReadReportingService readReportingService;
     private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
     private final ApiRequestParameterHelper apiRequestParameterHelper;
@@ -71,16 +78,15 @@ public class ReportsApiResource {
     @Operation(summary = "List Reports", operationId = "retrieveAllReports", description = "Lists all reports and their parameters.\n"
             + "\n" + "Example Request:\n" + "\n" + "reports")
     @AlternativeOperationId("retrieveReportList")
-    @PartialResponseParameters({ "id", "reportName", "reportType", "reportSubType", "reportCategory", "description", "reportSql",
-            "coreReport", "useReport", "reportParameters" })
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = ReportsApiResourceSwagger.GetReportsResponse.class))))
-    public Collection<ReportData> retrieveReportList(@Context final UriInfo uriInfo) {
+    public String retrieveReportList(@Context final UriInfo uriInfo) {
 
         this.context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
 
         final Collection<ReportData> result = this.readReportingService.retrieveReportList();
 
-        return result;
+        final ApiRequestJsonSerializationSettings settings = this.apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return this.toApiJsonSerializer.serialize(settings, result, RESPONSE_DATA_PARAMETERS);
     }
 
     @GET
@@ -89,10 +95,8 @@ public class ReportsApiResource {
     @Operation(summary = "Retrieve a Report\n", operationId = "retrieveOneReport", description = "Example Requests:\n" + "\n"
             + "reports/1\n" + "\n" + "\n" + "reports/1?template=true")
     @AlternativeOperationId("retrieveReport")
-    @PartialResponseParameters({ "id", "reportName", "reportType", "reportSubType", "reportCategory", "description", "reportSql",
-            "coreReport", "useReport", "reportParameters" })
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = ReportsApiResourceSwagger.GetReportsResponse.class)))
-    public ReportData retrieveReport(@PathParam("id") @Parameter(description = "id") final Long id, @Context final UriInfo uriInfo) {
+    public String retrieveReport(@PathParam("id") @Parameter(description = "id") final Long id, @Context final UriInfo uriInfo) {
 
         this.context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
 
@@ -104,7 +108,7 @@ public class ReportsApiResource {
             result.appendedTemplate(this.readReportingService.getAllowedParameters(),
                     this.reportingProcessServiceProvider.findAllReportingTypes());
         }
-        return result;
+        return this.toApiJsonSerializer.serialize(settings, result, RESPONSE_DATA_PARAMETERS);
     }
 
     @GET
@@ -113,10 +117,8 @@ public class ReportsApiResource {
     @Operation(summary = "Retrieve Report Template", operationId = "retrieveTemplateReport", description = "This is a convenience resource. It can be useful when building maintenance user interface screens for client applications. The template data returned consists of any or all of:\n"
             + "\n" + "Field Defaults\n" + "Allowed description Lists\n" + "\n" + "Example Request : \n" + "\n" + "reports/template")
     @AlternativeOperationId("retrieveOfficeTemplate")
-    @PartialResponseParameters({ "id", "reportName", "reportType", "reportSubType", "reportCategory", "description", "reportSql",
-            "coreReport", "useReport", "reportParameters" })
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = ReportsApiResourceSwagger.GetReportsTemplateResponse.class)))
-    public ReportData retrieveOfficeTemplate(@Context final UriInfo uriInfo) {
+    public String retrieveOfficeTemplate(@Context final UriInfo uriInfo) {
 
         this.context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
 
@@ -124,7 +126,8 @@ public class ReportsApiResource {
         result.appendedTemplate(this.readReportingService.getAllowedParameters(),
                 this.reportingProcessServiceProvider.findAllReportingTypes());
 
-        return result;
+        final ApiRequestJsonSerializationSettings settings = this.apiRequestParameterHelper.process(uriInfo.getQueryParameters());
+        return this.toApiJsonSerializer.serialize(settings, result, RESPONSE_DATA_PARAMETERS);
     }
 
     @POST
@@ -147,14 +150,14 @@ public class ReportsApiResource {
     @Operation(summary = "Update a Report", operationId = "updateReport", description = "Only the useReport description can be updated for core reports.")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = ReportsApiResourceSwagger.PutReportRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = ReportsApiResourceSwagger.PutReportResponse.class)))
-    public CommandProcessingResult updateReport(@PathParam("id") @Parameter(description = "id") final Long id,
+    public String updateReport(@PathParam("id") @Parameter(description = "id") final Long id,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
 
         final CommandWrapper commandRequest = new CommandWrapperBuilder().updateReport(id).withJson(apiRequestBodyAsJson).build();
 
         final CommandProcessingResult result = this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
 
-        return result;
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @DELETE

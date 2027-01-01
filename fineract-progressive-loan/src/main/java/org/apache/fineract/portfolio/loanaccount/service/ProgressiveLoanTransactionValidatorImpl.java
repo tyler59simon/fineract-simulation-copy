@@ -695,8 +695,8 @@ public class ProgressiveLoanTransactionValidatorImpl implements ProgressiveLoanT
     }
 
     @Override
-    public void validateManualRefundTransaction(final String json) {
-        loanTransactionValidator.validateManualRefundTransaction(json);
+    public void validateManualInterestRefundTransaction(final String json) {
+        loanTransactionValidator.validateManualInterestRefundTransaction(json);
     }
 
     @Override

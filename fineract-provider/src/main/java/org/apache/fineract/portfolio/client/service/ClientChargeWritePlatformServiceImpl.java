@@ -51,7 +51,6 @@ import org.apache.fineract.portfolio.charge.exception.ChargeCannotBeAppliedToExc
 import org.apache.fineract.portfolio.client.api.ClientApiConstants;
 import org.apache.fineract.portfolio.client.contract.ClientChargeDefinitionData;
 import org.apache.fineract.portfolio.client.contract.ClientChargeReadService;
-import org.apache.fineract.portfolio.client.contract.ClientChargeSavingsFundingService;
 import org.apache.fineract.portfolio.client.contract.ClientJournalEntryWriteService;
 import org.apache.fineract.portfolio.client.data.ClientChargeDataValidator;
 import org.apache.fineract.portfolio.client.domain.Client;
@@ -68,7 +67,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.NonTransientDataAccessException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -87,7 +85,6 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
     private final PaymentDetailWritePlatformService paymentDetailWritePlatformService;
     private final ClientJournalEntryWriteService journalEntryWritePlatformService;
     private final ApplicationCurrencyRepositoryWrapper applicationCurrencyRepositoryWrapper;
-    private final ClientChargeSavingsFundingService savingsFundingService;
 
     @Override
     public CommandProcessingResult addCharge(Long clientId, JsonCommand command) {
@@ -141,15 +138,9 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
     }
 
     @Override
-    @Transactional
     public CommandProcessingResult payCharge(Long clientId, Long clientChargeId, JsonCommand command) {
         try {
             this.clientChargeDataValidator.validatePayCharge(command.json());
-
-            final Long savingsAccountId = command.longValueOfParameterNamed(ClientApiConstants.savingsAccountIdParamName);
-            if (savingsAccountId != null) {
-                savingsFundingService.lockAccount(savingsAccountId);
-            }
 
             final Client client = this.clientRepository.getActiveClientInUserScope(clientId);
 
@@ -167,10 +158,6 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
             // Validate business rules for payment
             validatePaymentTransaction(client, clientCharge, fmt, transactionDate, amountPaid);
 
-            final Long fundingTransactionId = savingsAccountId == null ? null
-                    : savingsFundingService.withdraw(savingsAccountId, clientCharge.getOfficeId(), clientCharge.getCurrency().getCode(),
-                            chargeDefinition.incomeAccountId() != null, chargePaid, transactionDate, fmt);
-
             // pay the charge
             clientCharge.pay(chargePaid);
 
@@ -180,11 +167,10 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
 
             ClientTransaction clientTransaction = ClientTransaction.payCharge(client, client.getOffice(), paymentDetail, transactionDate,
                     chargePaid, clientCharge.getCurrency().getCode(), transactionExternalId);
-            clientTransaction.setFundingSavingsTransactionId(fundingTransactionId);
             this.clientTransactionRepository.saveAndFlush(clientTransaction);
 
             // update charge paid by associations
-            final ClientChargePaidBy chargePaidBy = ClientChargePaidBy.instance(clientTransaction, clientCharge, chargePaid.getAmount());
+            final ClientChargePaidBy chargePaidBy = ClientChargePaidBy.instance(clientTransaction, clientCharge, amountPaid);
             clientTransaction.getClientChargePaidByCollection().add(chargePaidBy);
 
             // generate accounting entries
@@ -197,7 +183,7 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
                     .withSubEntityExternalId(clientTransaction.getExternalId()) //
                     .withOfficeId(clientCharge.getClient().getOffice().getId()) //
                     .withClientId(clientCharge.getClient().getId()) //
-                    .withSavingsId(savingsAccountId).build();
+                    .build();
         } catch (final JpaSystemException | DataIntegrityViolationException dve) {
             final Throwable throwable = dve.getMostSpecificCause();
             handleDataIntegrityIssues(clientId, clientChargeId, throwable, dve);
@@ -207,7 +193,7 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
     }
 
     private ClientCharge findClientChargeForClient(final Long clientId, final Long clientChargeId) {
-        final ClientCharge clientCharge = this.clientChargeRepository.findOneForUpdate(clientChargeId);
+        final ClientCharge clientCharge = this.clientChargeRepository.findOneWithNotFoundDetection(clientChargeId);
         if (clientCharge.getClient() == null || !Objects.equals(clientCharge.getClient().getId(), clientId)) {
             throw new ClientChargeNotFoundException(clientChargeId, clientId);
         }
@@ -221,7 +207,6 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
     }
 
     @Override
-    @Transactional
     public CommandProcessingResult waiveCharge(Long clientId, Long clientChargeId) {
         try {
             final Client client = this.clientRepository.getActiveClientInUserScope(clientId);
@@ -289,10 +274,16 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
      * charge is not already paid or waived <br>
      * amount is not more than total due
      *
+     * @param client
+     * @param clientCharge
+     * @param fmt
+     * @param transactionDate
+     * @param amountPaid
      * @param requiresTransactionDateValidation
      *            if set to false, transaction date specific validation is skipped
      * @param requiresTransactionAmountValidation
      *            if set to false transaction amount validation is skipped
+     * @return
      */
     private void validatePaymentDateAndAmount(final Client client, final ClientCharge clientCharge, final DateTimeFormatter fmt,
             final LocalDate transactionDate, final BigDecimal amountPaid, final boolean requiresTransactionDateValidation,
@@ -376,6 +367,10 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
                 requiresTransactionAmountValidation);
     }
 
+    /**
+     * @param clientId
+     * @return
+     */
     @Override
     public CommandProcessingResult updateCharge(@SuppressWarnings("unused") Long clientId,
             @SuppressWarnings("unused") JsonCommand command) {
@@ -385,6 +380,9 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
 
     /**
      * Ensures that the charge due date is not on a holiday or a non working day
+     *
+     * @param clientCharge
+     * @param fmt
      */
     private void validateDueDateOnWorkingDay(final ClientCharge clientCharge, final DateTimeFormatter fmt) {
         validateActivityDateFallOnAWorkingDay(clientCharge.getDueLocalDate(), clientCharge.getOfficeId(),
@@ -393,6 +391,10 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
 
     /**
      * Ensures that the charge transaction date (for payments) is not on a holiday or a non working day
+     *
+     * @param transactionDate
+     * @param clientCharge
+     * @param fmt
      */
     private void validateTransactionDateOnWorkingDay(final LocalDate transactionDate, final ClientCharge clientCharge,
             final DateTimeFormatter fmt) {
@@ -401,6 +403,14 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
                 fmt);
     }
 
+    /**
+     * @param date
+     * @param officeId
+     * @param jsonPropertyName
+     * @param errorMessageFragmentForActivityOnHoliday
+     * @param errorMessageFragmentForActivityOnNonWorkingDay
+     * @param fmt
+     */
     private void validateActivityDateFallOnAWorkingDay(final LocalDate date, final Long officeId, final String jsonPropertyName,
             final String errorMessageFragmentForActivityOnHoliday, final String errorMessageFragmentForActivityOnNonWorkingDay,
             final DateTimeFormatter fmt) {
@@ -438,7 +448,7 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
 
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.client.charges.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private Money calculateRoundedChargeAmount(final ClientChargeDefinitionData charge, final JsonCommand command) {

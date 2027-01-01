@@ -19,10 +19,10 @@
 
 package org.apache.fineract.portfolio.savings.service;
 
-import java.util.Map;
+import java.util.HashMap;
 import org.apache.fineract.infrastructure.core.api.JsonQuery;
 
 public interface FixedDepositAccountInterestCalculationService {
 
-    Map<String, Object> calculateInterest(JsonQuery query);
+    HashMap<String, Object> calculateInterest(JsonQuery query);
 }
