@@ -26,7 +26,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.config.FineractProperties.FineractSecurityProperties.FineractSecurityOidcFederationProperties.OidcIssuerProperties;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
@@ -76,15 +75,11 @@ public class OidcTenantAwareFilter extends OncePerRequestFilter {
                 ThreadLocalContextUtil.setTenant(tenantDetailsService.loadTenantById(tenantId, false));
                 log.debug("OIDC tenant context set to '{}' for {}", tenantId, request.getRequestURI());
             }
+            filterChain.doFilter(request, response);
         } catch (DataAccessResourceFailureException | CannotCreateTransactionException | TransientDataAccessResourceException e) {
-            ThreadLocalContextUtil.reset();
             throw e; // the database is down: let DatabaseUnavailableFilter answer 503
         } catch (Exception e) {
             log.warn("OIDC tenant resolution failed for '{}', request will continue without tenant context", request.getRequestURI(), e);
-        }
-        // Outside the try above, so that an exception thrown further down the chain propagates instead of running the
-        // request a second time
-        try {
             filterChain.doFilter(request, response);
         } finally {
             ThreadLocalContextUtil.reset();
@@ -117,7 +112,7 @@ public class OidcTenantAwareFilter extends OncePerRequestFilter {
                     var yamlIssuers = fineractProperties.getSecurity().getOidcFederation().getIssuers();
                     if (yamlIssuers != null) {
                         var match = yamlIssuers.stream().filter(i -> issuer.equals(i.getIssuerUri())).map(OidcIssuerProperties::getTenantId)
-                                .filter(StringUtils::isNotBlank).findFirst();
+                                .findFirst();
                         if (match.isPresent()) {
                             return match.get();
                         }

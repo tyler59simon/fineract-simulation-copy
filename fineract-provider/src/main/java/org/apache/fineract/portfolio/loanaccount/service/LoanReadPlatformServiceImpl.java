@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -598,14 +599,13 @@ public class LoanReadPlatformServiceImpl implements LoanReadPlatformService, Loa
             return list;
         }
 
-        // Every overdue-installment charge of the product is applied, matching the SQL behind
-        // retrieveAllLoansWithOverdueInstallments, which emits one row per (installment, overdue charge).
-        final List<Charge> penaltyCharges = loan.getLoanProduct().getCharges().stream()
-                .filter((e) -> ChargeTimeType.OVERDUE_INSTALLMENT.getValue().equals(e.getChargeTimeType()) && e.isLoanCharge()).toList();
+        Optional<Charge> optPenaltyCharge = loan.getLoanProduct().getCharges().stream()
+                .filter((e) -> ChargeTimeType.OVERDUE_INSTALLMENT.getValue().equals(e.getChargeTimeType()) && e.isLoanCharge()).findFirst();
 
-        if (penaltyCharges.isEmpty()) {
+        if (optPenaltyCharge.isEmpty()) {
             return list;
         }
+        final Charge penaltyCharge = optPenaltyCharge.get();
 
         final Long penaltyWaitPeriod = configurationDomainService.retrievePenaltyWaitPeriod();
         final boolean backdatePenalties = configurationDomainService.isBackdatePenaltiesEnabled();
@@ -623,15 +623,11 @@ public class LoanReadPlatformServiceImpl implements LoanReadPlatformService, Loa
                     continue;
                 }
 
-                final String dueDate = DateUtils.DEFAULT_DATE_FORMATTER.format(installment.getDueDate());
-                final BigDecimal principalOutstanding = installment.getPrincipalOutstanding(loan.getCurrency()).getAmount();
-                final BigDecimal interestOutstanding = installment.getInterestOutstanding(loan.getCurrency()).getAmount();
-
-                for (final Charge penaltyCharge : penaltyCharges) {
-                    list.add(new OverdueLoanScheduleData(loan.getId(), penaltyCharge.getId(), dueDate, penaltyCharge.getAmount(),
-                            DateUtils.DEFAULT_DATE_FORMAT, Locale.ENGLISH.toLanguageTag(), principalOutstanding, interestOutstanding,
-                            installment.getInstallmentNumber()));
-                }
+                list.add(new OverdueLoanScheduleData(loan.getId(), penaltyCharge.getId(),
+                        DateUtils.DEFAULT_DATE_FORMATTER.format(installment.getDueDate()), penaltyCharge.getAmount(),
+                        DateUtils.DEFAULT_DATE_FORMAT, Locale.ENGLISH.toLanguageTag(),
+                        installment.getPrincipalOutstanding(loan.getCurrency()).getAmount(),
+                        installment.getInterestOutstanding(loan.getCurrency()).getAmount(), installment.getInstallmentNumber()));
             }
         }
         return list;
