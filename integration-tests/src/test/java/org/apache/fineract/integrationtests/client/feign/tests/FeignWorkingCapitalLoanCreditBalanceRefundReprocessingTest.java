@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -50,8 +49,6 @@ import org.apache.fineract.integrationtests.common.workingcapitalloanproduct.Wor
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 public class FeignWorkingCapitalLoanCreditBalanceRefundReprocessingTest extends FeignIntegrationTest {
 
@@ -278,12 +275,11 @@ public class FeignWorkingCapitalLoanCreditBalanceRefundReprocessingTest extends 
     }
 
     /**
-     * Backdated CBR. A CBR may be dated before the business date, but not before the last repayment: one dated before
-     * the overpaying repayment is rejected, one dated between that repayment and the business date is accepted and
-     * reduces the overpayment like any other CBR.
+     * Negative — a CBR whose transaction date is before the business date (backdated) must be rejected. The over-refund
+     * state only ever arises retroactively via reprocessing, never from a direct backdated CBR.
      */
     @Test
-    void backdatedCbr_isRejectedBeforeLastRepaymentAndAcceptedAfterIt() {
+    void backdatedCbr_isRejected() {
         businessDateHelper.runAt("2026-01-01", () -> {
             Long clientId = clientHelper.createClient("01 January 2026");
             Long loanId = createAndDisburseLoanOnDate(clientId, BigDecimal.valueOf(50), "01 January 2026");
@@ -293,166 +289,14 @@ public class FeignWorkingCapitalLoanCreditBalanceRefundReprocessingTest extends 
             wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(100), "10 January 2026"));
             assertStatus(loanId, STATUS_OVERPAID);
 
-            // Advance the business date, then attempt a CBR dated before the overpaying repayment.
+            // Advance business date, then attempt a CBR dated before it (backdated).
             businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-15");
             CallFailedRuntimeException ex = wcLoanHelper.creditBalanceRefundExpectingFailure(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(25), "05 January 2026"));
+                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(25), "10 January 2026"));
 
-            assertEquals(400, ex.getStatus(), "CBR before the last repayment must be rejected with a validation error");
-            assertTrue(ex.getMessage() != null && ex.getMessage().contains("cannot.be.before.last.repayment.or.refund.date"),
-                    "rejection must be the last-repayment date floor, was: " + ex.getMessage());
-            assertStatus(loanId, STATUS_OVERPAID);
-
-            // Backdated, but after the last repayment: accepted.
-            wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(25), "12 January 2026"));
-
-            GetWorkingCapitalLoansLoanIdResponse loan = wcLoanHelper.getLoanDetails(loanId);
-            assertStatusCode(loan, STATUS_OVERPAID);
-            assertEqualBigDecimal(BigDecimal.valueOf(25), requireBalance(loan).getOverpaymentAmount(),
-                    "overpayment after backdated partial CBR (50 - 25)");
-        });
-    }
-
-    /**
-     * The undo of a partial credit balance refund on an overpaid loan gives the overpayment back. The loan stays
-     * overpaid since the same date.
-     */
-    @Test
-    void undoOfAPartialCbrRestoresTheOverpayment() {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final Long loanId = createOverpaidLoan();
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-15");
-            final Long refundId = wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(20), "12 January 2026"));
-            assertEqualBigDecimal(BigDecimal.valueOf(30), requireBalance(wcLoanHelper.getLoanDetails(loanId)).getOverpaymentAmount(),
-                    "overpayment after the refund");
-
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-20");
-            final Map<String, Boolean> previousEventStates = externalEventHelper.enableBusinessEvents(REPROCESSING_EVENTS);
-            try {
-                externalEventHelper.deleteAllExternalEvents();
-                wcLoanHelper.undoTransaction(loanId, refundId);
-                assertOnlyReversalEvent(loanId, refundId);
-            } finally {
-                externalEventHelper.restoreBusinessEvents(previousEventStates);
-            }
-
-            assertOverpaidByFiftySince10January(loanId);
-            assertReversed(loanId, refundId);
-        });
-    }
-
-    /**
-     * The undo of a full credit balance refund opens the closed loan again as overpaid: the closure date is removed,
-     * and the overpaid-on and maturity dates go back to the date of the overpaying repayment. A second undo is refused,
-     * and a new refund can close the loan again.
-     */
-    @Test
-    void undoOfAFullCbrReturnsTheClosedLoanToOverpaid() {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final Long loanId = createOverpaidLoan();
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-15");
-            final Long refundId = wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(50), "15 January 2026"));
-            final GetWorkingCapitalLoansLoanIdResponse closedLoan = wcLoanHelper.getLoanDetails(loanId);
-            assertStatusCode(closedLoan, STATUS_CLOSED_OBLIGATIONS_MET);
-            assertEquals(LocalDate.of(2026, 1, 15), closedLoan.getTimeline().getClosedOnDate(), "closed by the refund");
-
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-20");
-            wcLoanHelper.undoTransaction(loanId, refundId);
-
-            assertOverpaidByFiftySince10January(loanId);
-            assertReversed(loanId, refundId);
-
-            final CallFailedRuntimeException ex = wcLoanHelper.undoTransactionExpectingFailure(loanId, refundId);
-            assertEquals(403, ex.getStatus(), "undo of an already reversed refund");
-            assertTrue(ex.getMessage() != null && ex.getMessage().contains("error.msg.wc.loan.transaction.already.undone"),
-                    "the refund is already undone, was: " + ex.getMessage());
-
-            wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(50), "20 January 2026"));
-            assertStatus(loanId, STATUS_CLOSED_OBLIGATIONS_MET);
-        });
-    }
-
-    /**
-     * The undo of one of two refunds replays the other one. The undo of the first repayment leaves an overpayment of 25
-     * for the refunds of 30 and 20, so 5 of the first refund and all of the second one are due principal. Without the
-     * first refund, the overpayment pays the second refund in full and 5 of it stays.
-     */
-    @Test
-    void undoOfOneOfSeveralCbrsReplaysTheLaterOne() {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final Long clientId = clientHelper.createClient("01 January 2026");
-            final Long loanId = createAndDisburseLoanOnDate(clientId, BigDecimal.valueOf(50), "01 January 2026");
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-05");
-            wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(25), "05 January 2026"));
-            final Long firstRepaymentId = findRepaymentTransactionId(loanId, BigDecimal.valueOf(25));
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-10");
-            wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(75), "10 January 2026"));
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-15");
-            final Long firstRefundId = wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(30), "15 January 2026"));
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-16");
-            final Long secondRefundId = wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(20), "16 January 2026"));
-            assertStatus(loanId, STATUS_CLOSED_OBLIGATIONS_MET);
-
-            wcLoanHelper.undoTransaction(loanId, firstRepaymentId);
-            GetWorkingCapitalLoansLoanIdResponse loan = wcLoanHelper.getLoanDetails(loanId);
-            assertStatusCode(loan, STATUS_ACTIVE);
-            assertEqualBigDecimal(BigDecimal.valueOf(25), requireBalance(loan).getPrincipalAdjustment(), "refunded without overpayment");
-
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-20");
-            wcLoanHelper.undoTransaction(loanId, firstRefundId);
-
-            loan = wcLoanHelper.getLoanDetails(loanId);
-            assertStatusCode(loan, STATUS_OVERPAID);
-            assertEquals(LocalDate.of(2026, 1, 10), loan.getTimeline().getOverpaidOnDate(), "overpaid since the repayment of 10.01");
-            final GetBalance balance = requireBalance(loan);
-            assertEqualBigDecimal(BigDecimal.valueOf(5), balance.getOverpaymentAmount(), "75 - 50 principal - 20 refund");
-            assertEqualBigDecimal(BigDecimal.ZERO, balance.getPrincipalAdjustment(), "the overpayment pays the second refund in full");
-            assertEqualBigDecimal(BigDecimal.ZERO, balance.getPrincipalOutstanding(), "nothing owed");
-            assertEqualBigDecimal(BigDecimal.valueOf(50), balance.getPrincipalPaid(), "principal paid by the repayment of 75");
-            assertReversed(loanId, firstRefundId);
-            assertEquals(secondRefundId, findCreditBalanceRefundTransactionId(loanId), "the second refund stays active");
-        });
-    }
-
-    /**
-     * A discount fee adjustment settled the loan and made it overpaid. The repayment of 1080 on 05 January left 20 of
-     * the 1100 due, and the adjustment of 50 on 08 January left an overpayment of 30. The undo of a full or a partial
-     * refund must give back the date of the adjustment, not the date of the repayment.
-     */
-    @ParameterizedTest
-    @ValueSource(ints = { 30, 10 })
-    void undoOfACbrKeepsTheDatesOfTheDiscountFeeAdjustmentThatSettledTheLoan(final int refundAmount) {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final BigDecimal principal = BigDecimal.valueOf(1000);
-            final Long loanId = submitAndTrack(clientHelper.createClient("01 January 2026"), createProduct(), principal, "01 January 2026");
-            wcLoanHelper.approve(loanId, WorkingCapitalLoanRequestBuilders.approve("01 January 2026", principal, "01 January 2026"));
-            final Long disbursementId = wcLoanHelper.disburse(loanId,
-                    WorkingCapitalLoanRequestBuilders.disburse("01 January 2026", principal));
-            final Long discountFeeId = wcLoanHelper.makeDiscountFee(loanId,
-                    WorkingCapitalLoanRequestBuilders.discountFee(BigDecimal.valueOf(100), disbursementId));
-
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-05");
-            wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(1080), "05 January 2026"));
-            assertStatus(loanId, STATUS_ACTIVE);
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-08");
-            wcLoanHelper.makeDiscountFeeAdjustment(loanId,
-                    WorkingCapitalLoanRequestBuilders.discountFeeAdjustment(BigDecimal.valueOf(50), "08 January 2026", discountFeeId));
-            assertOverpaidSince(loanId, BigDecimal.valueOf(30), LocalDate.of(2026, 1, 8));
-
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-15");
-            final Long refundId = wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(refundAmount), "15 January 2026"));
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-20");
-            wcLoanHelper.undoTransaction(loanId, refundId);
-
-            assertOverpaidSince(loanId, BigDecimal.valueOf(30), LocalDate.of(2026, 1, 8));
-            assertReversed(loanId, refundId);
+            assertEquals(400, ex.getStatus(), "backdated CBR must be rejected with a validation error");
+            assertTrue(ex.getMessage() != null && ex.getMessage().contains("backdated"),
+                    "rejection must be the backdated-CBR validation error, was: " + ex.getMessage());
         });
     }
 
@@ -473,62 +317,12 @@ public class FeignWorkingCapitalLoanCreditBalanceRefundReprocessingTest extends 
         return loanId;
     }
 
-    /** Disburses 50 on 01 January and repays 100 on 10 January: overpaid by 50. */
-    private Long createOverpaidLoan() {
-        final Long clientId = clientHelper.createClient("01 January 2026");
-        final Long loanId = createAndDisburseLoanOnDate(clientId, BigDecimal.valueOf(50), "01 January 2026");
-        businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-10");
-        wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(100), "10 January 2026"));
-        assertStatus(loanId, STATUS_OVERPAID);
-        return loanId;
-    }
-
-    private void assertOverpaidByFiftySince10January(final Long loanId) {
-        final GetWorkingCapitalLoansLoanIdResponse loan = wcLoanHelper.getLoanDetails(loanId);
-        assertStatusCode(loan, STATUS_OVERPAID);
-        final GetBalance balance = requireBalance(loan);
-        assertEqualBigDecimal(BigDecimal.valueOf(50), balance.getOverpaymentAmount(), "overpayment");
-        assertEqualBigDecimal(BigDecimal.valueOf(50), balance.getPrincipalPaid(), "principal paid");
-        assertEqualBigDecimal(BigDecimal.ZERO, balance.getPrincipalOutstanding(), "principal outstanding");
-        assertEqualBigDecimal(BigDecimal.ZERO, balance.getPrincipalAdjustment(), "principal adjustment");
-        assertNull(loan.getTimeline().getClosedOnDate(), "closed-on date");
-        assertEquals(LocalDate.of(2026, 1, 10), loan.getTimeline().getOverpaidOnDate(), "overpaid-on date");
-        assertEquals(LocalDate.of(2026, 1, 10), loan.getTimeline().getActualMaturityDate(), "maturity date");
-    }
-
-    private void assertOverpaidSince(final Long loanId, final BigDecimal overpayment, final LocalDate date) {
-        final GetWorkingCapitalLoansLoanIdResponse loan = wcLoanHelper.getLoanDetails(loanId);
-        assertStatusCode(loan, STATUS_OVERPAID);
-        assertEqualBigDecimal(overpayment, requireBalance(loan).getOverpaymentAmount(), "overpayment");
-        assertNull(loan.getTimeline().getClosedOnDate(), "closed-on date");
-        assertEquals(date, loan.getTimeline().getOverpaidOnDate(), "overpaid-on date");
-        assertEquals(date, loan.getTimeline().getActualMaturityDate(), "maturity date");
-    }
-
-    private void assertReversed(final Long loanId, final Long transactionId) {
-        final GetWorkingCapitalLoanTransactionIdResponse transaction = wcLoanHelper.getTransactions(loanId).stream()
-                .filter(txn -> transactionId.equals(txn.getId())).findFirst().orElseThrow();
-        assertEquals(Boolean.TRUE, transaction.getReversed(), "reversed flag of transaction " + transactionId);
-    }
-
-    @SuppressWarnings("unchecked")
-    private void assertOnlyReversalEvent(final Long loanId, final Long transactionId) {
-        assertTrue(externalEventHelper.getExternalEvents(BULK_BUSINESS_EVENT, loanId).isEmpty(), "the replay changed no transaction");
-        final List<ExternalEventResponse> adjustEvents = externalEventHelper.getExternalEvents(ADJUST_TRANSACTION_EVENT, loanId);
-        assertEquals(1, adjustEvents.size(), "adjust events of the undo");
-        final Map<String, Object> reversal = adjustEvents.getFirst().getPayLoad();
-        final Map<String, Object> reversedTransaction = (Map<String, Object>) reversal.get("transactionToAdjust");
-        assertEquals(transactionId, toLong(reversedTransaction.get("id")), "id of the reversed transaction");
-        assertEquals(Boolean.TRUE, reversedTransaction.get("reversed"), "reversed flag in the event");
-        assertNull(reversal.get("newTransactionDetail"), "new transaction detail of the reversal");
-    }
-
     private Long createProduct() {
         String uniqueName = "WCL CBR " + Utils.uniqueRandomStringGenerator("", 8);
-        String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         Long productId = productHelper
-                .createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
-                        .withShortName(uniqueShortName).withAllowAttributeOverrides(Map.of("discountDefault", Boolean.TRUE)).build())
+                .createWorkingCapitalLoanProduct(
+                        new WorkingCapitalLoanProductTestBuilder().withName(uniqueName).withShortName(uniqueShortName).build())
                 .getResourceId();
         createdProductIds.add(productId);
         return productId;

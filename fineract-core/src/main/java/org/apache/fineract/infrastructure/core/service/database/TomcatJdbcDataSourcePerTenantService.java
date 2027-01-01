@@ -86,11 +86,8 @@ public class TomcatJdbcDataSourcePerTenantService implements RoutingDataSourceSe
                 synchronized (tenantMoneyInitializingSet) {
                     if (!tenantMoneyInitializingSet.contains(connectionId)) {
                         tenantMoneyInitializingSet.add(connectionId);
-                        try {
-                            moneyHelperInitializationService.initializeTenantRoundingMode(tenant);
-                        } finally {
-                            tenantMoneyInitializingSet.remove(connectionId);
-                        }
+                        moneyHelperInitializationService.initializeTenantRoundingMode(tenant);
+                        tenantMoneyInitializingSet.remove(connectionId);
                     }
                 }
             }
