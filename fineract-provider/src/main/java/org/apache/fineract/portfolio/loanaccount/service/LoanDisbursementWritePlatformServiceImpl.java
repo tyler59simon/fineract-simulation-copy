@@ -245,6 +245,10 @@ public class LoanDisbursementWritePlatformServiceImpl implements LoanDisbursemen
         final Map<String, Object> changes = new LinkedHashMap<>();
 
         final PaymentDetail paymentDetail = this.paymentDetailWritePlatformService.createAndPersistPaymentDetail(command, changes);
+        if (paymentDetail != null && paymentDetail.getPaymentType() != null && paymentDetail.getPaymentType().getIsCashPayment()) {
+            BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed("transactionAmount");
+            this.cashierTransactionDataValidator.validateOnLoanDisbursal(currentUser, loan.getCurrencyCode(), transactionAmount);
+        }
         final boolean isPaymentTypeApplicableForDisbursementCharge = configurationDomainService
                 .isPaymentTypeApplicableForDisbursementCharge();
 
@@ -284,13 +288,10 @@ public class LoanDisbursementWritePlatformServiceImpl implements LoanDisbursemen
             Money amountToDisburse = disburseAmount.copy();
             final ExternalId txnExternalId = externalIdFactory.createFromCommand(command, LoanApiConstants.externalIdParameterName);
 
-            BigDecimal loanOutstanding = null;
             if (loan.isTopup() && loan.getClientId() != null) {
-                loanOutstanding = loanApplicationValidator.validateTopupLoan(loan, actualDisbursementDate);
+                final BigDecimal loanOutstanding = loanApplicationValidator.validateTopupLoan(loan, actualDisbursementDate);
+
                 amountToDisburse = disburseAmount.minus(loanOutstanding);
-            }
-            validateCashierBalance(currentUser, loan, paymentDetail, amountToDisburse);
-            if (loanOutstanding != null) {
                 disburseLoanToLoan(loan, command, loanOutstanding);
             }
 
@@ -645,7 +646,6 @@ public class LoanDisbursementWritePlatformServiceImpl implements LoanDisbursemen
             if (canDisburse(loan)) {
                 Money amountBeforeAdjust = loan.getPrincipal();
                 Money disburseAmount = loanDisbursementService.adjustDisburseAmount(loan, command, actualDisbursementDate);
-                validateCashierBalance(currentUser, loan, paymentDetail, disburseAmount);
                 boolean recalculateSchedule = amountBeforeAdjust.isNotEqualTo(loan.getPrincipal());
                 final ExternalId txnExternalId = externalIdFactory.createFromCommand(command, LoanApiConstants.externalIdParameterName);
                 final long termsBefore = loan.getTermsCount();
@@ -871,18 +871,6 @@ public class LoanDisbursementWritePlatformServiceImpl implements LoanDisbursemen
         loanApplicationValidator.validateLoanMultiDisbursementDate(element, baseDataValidator, expectedDisbursementDate, principal, loan);
         if (!dataValidationErrors.isEmpty()) {
             throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-    }
-
-    /**
-     * Checks a cash disbursement against the cash of the cashier on duty. Takes the amount that is really paid out: the
-     * request may leave it out, and then the whole approved amount or all tranches are disbursed. A top-up pays out
-     * only what is left after the old loan is closed.
-     */
-    private void validateCashierBalance(final AppUser currentUser, final Loan loan, final PaymentDetail paymentDetail,
-            final Money disburseAmount) {
-        if (paymentDetail != null && paymentDetail.getPaymentType() != null && paymentDetail.getPaymentType().getIsCashPayment()) {
-            this.cashierTransactionDataValidator.validateOnLoanDisbursal(currentUser, loan.getCurrencyCode(), disburseAmount.getAmount());
         }
     }
 
