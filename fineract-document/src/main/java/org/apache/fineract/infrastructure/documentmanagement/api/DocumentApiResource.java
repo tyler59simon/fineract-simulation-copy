@@ -136,15 +136,16 @@ public class DocumentApiResource {
             - clients/1/documents/1/attachment
             - loans/1/documents/1/inline
             """)
-    @ApiResponse(responseCode = "200", description = "The binary file", content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM, schema = @Schema(type = "string", format = "binary")))
+    @ApiResponse(responseCode = "200", description = "Not Shown: The corresponding Binary file")
     public Response downloadFile(@PathParam(DOCUMENT_API_PARAM_ENTITY_TYPE) final String entityType,
             @PathParam(DOCUMENT_API_PARAM_ENTITY_ID) final Long entityId,
             @PathParam(DOCUMENT_API_PARAM_DOCUMENT_ID) final Long documentId) {
 
         final var content = documentReadPlatformService.retrieveDocumentContent(entityType, entityId, documentId);
 
-        return StreamResponseUtil.ok(StreamResponseUtil.StreamResponseData.builder().type(content.getContentType())
-                .fileName(content.getFileName()).dispositionType(DISPOSITION_TYPE_ATTACHMENT).stream(content.getStream()).build());
+        return StreamResponseUtil
+                .ok(StreamResponseUtil.StreamResponseData.builder().type(content.getContentType()).fileName(content.getFileName())
+                        .dispositionType(DISPOSITION_TYPE_ATTACHMENT).stream(content.getStream()).size(content.getSize()).build());
     }
 
     @POST

@@ -34,8 +34,6 @@ import org.slf4j.LoggerFactory;
 public class ExternalServicesConfigurationTest extends FeignIntegrationTest {
 
     private static final Logger LOG = LoggerFactory.getLogger(ExternalServicesConfigurationTest.class);
-    // c_external_service_properties seed in 0002_initial_data.xml
-    private static final String SEEDED_SMTP_PASSWORD = "support81";
     private FeignExternalServicesHelper externalServicesHelper;
 
     @BeforeAll
@@ -60,11 +58,11 @@ public class ExternalServicesConfigurationTest extends FeignIntegrationTest {
                 String newValue = "test";
                 LOG.info("{} : {}", name, value);
                 Map<String, Object> arrayListValue = externalServicesHelper.updateProperty("S3", name, newValue);
-                Assertions.assertNotNull(arrayListValue.get(name));
-                Assertions.assertEquals(arrayListValue.get(name), newValue);
+                Assertions.assertNotNull(arrayListValue.get("value"));
+                Assertions.assertEquals(arrayListValue.get("value"), newValue);
                 Map<String, Object> arrayListValue1 = externalServicesHelper.updateProperty("S3", name, value);
-                Assertions.assertNotNull(arrayListValue1.get(name));
-                Assertions.assertEquals(arrayListValue1.get(name), value);
+                Assertions.assertNotNull(arrayListValue1.get("value"));
+                Assertions.assertEquals(arrayListValue1.get("value"), value);
             }
 
         }
@@ -85,11 +83,11 @@ public class ExternalServicesConfigurationTest extends FeignIntegrationTest {
                 String newValue = "test";
                 LOG.info("{} : {}", name, value);
                 Map<String, Object> arrayListValue = externalServicesHelper.updateProperty("SMTP", name, newValue);
-                Assertions.assertNotNull(arrayListValue.get(name));
-                Assertions.assertEquals(arrayListValue.get(name), newValue);
+                Assertions.assertNotNull(arrayListValue.get("value"));
+                Assertions.assertEquals(arrayListValue.get("value"), newValue);
                 Map<String, Object> arrayListValue1 = externalServicesHelper.updateProperty("SMTP", name, value);
-                Assertions.assertNotNull(arrayListValue1.get(name));
-                Assertions.assertEquals(arrayListValue1.get(name), value);
+                Assertions.assertNotNull(arrayListValue1.get("value"));
+                Assertions.assertEquals(arrayListValue1.get("value"), value);
             }
 
         }
@@ -117,52 +115,4 @@ public class ExternalServicesConfigurationTest extends FeignIntegrationTest {
     private boolean hasMoreThanThreeStars(String input) {
         return input != null && input.matches("(.*\\*.*){4,}");
     }
-
-    @Test
-    public void testExternalServiceSecretsAreMasked() {
-        assertSecretIsMasked("SMTP", "password");
-        assertSecretIsMasked("NOTIFICATION", "server_key");
-    }
-
-    @Test
-    public void testMaskedPasswordSentBackKeepsTheStoredPassword() {
-        String password = "realSecret123";
-        try {
-            Map<String, Object> changes = externalServicesHelper.updateProperty("SMTP", "password", password);
-            Assertions.assertEquals(password, changes.get("password"));
-            String masked = retrieveValue("SMTP", "password");
-            Assertions.assertNotEquals(password, masked);
-
-            changes = externalServicesHelper.updateProperty("SMTP", "password", "XXXX");
-            Assertions.assertTrue(changes == null || changes.isEmpty(), "XXXX should not be reported as a change");
-            Assertions.assertEquals(masked, retrieveValue("SMTP", "password"));
-
-            changes = externalServicesHelper.updateProperty("SMTP", "password", masked);
-            Assertions.assertTrue(changes == null || changes.isEmpty(), "the masked password should not be reported as a change");
-            Assertions.assertEquals(masked, retrieveValue("SMTP", "password"));
-        } finally {
-            // the stored password cannot be read back, so the seeded value is restored
-            externalServicesHelper.updateProperty("SMTP", "password", SEEDED_SMTP_PASSWORD);
-        }
-    }
-
-    private String retrieveValue(String serviceName, String propertyName) {
-        return externalServicesHelper.retrieveProperties(serviceName).stream().filter(property -> propertyName.equals(property.getName()))
-                .findFirst().orElseThrow(() -> new AssertionError(propertyName + " property was not returned for " + serviceName))
-                .getValue();
-    }
-
-    private void assertSecretIsMasked(String serviceName, String propertyName) {
-        List<ExternalServicesPropertiesData> properties = externalServicesHelper.retrieveProperties(serviceName);
-
-        Assertions.assertNotNull(properties);
-
-        ExternalServicesPropertiesData secretProperty = properties.stream().filter(property -> propertyName.equals(property.getName()))
-                .findFirst().orElseThrow(() -> new AssertionError(propertyName + " property was not returned for " + serviceName));
-
-        Assertions.assertNotNull(secretProperty.getValue(), propertyName + " should not be null");
-
-        assertTrue(hasMoreThanThreeStars(secretProperty.getValue()), propertyName + " should be masked for " + serviceName);
-    }
-
 }

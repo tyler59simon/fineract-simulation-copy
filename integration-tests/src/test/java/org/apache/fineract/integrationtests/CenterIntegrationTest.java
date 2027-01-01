@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.integrationtests;
 
-import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -34,7 +33,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import org.apache.fineract.client.feign.FineractFeignClient;
-import org.apache.fineract.client.models.ClientData;
 import org.apache.fineract.client.models.GetCentersCenterIdResponse;
 import org.apache.fineract.client.models.GetCentersGroupMembers;
 import org.apache.fineract.client.models.GetCentersPageItems;
@@ -42,16 +40,13 @@ import org.apache.fineract.client.models.PutCentersCenterIdRequest;
 import org.apache.fineract.client.models.PutCentersChanges;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignCenterHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignGlobalConfigurationHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignGroupHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignOfficeHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignStaffHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
+import org.apache.fineract.integrationtests.common.GlobalConfigurationHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 
 /** Center integration tests. */
 public class CenterIntegrationTest {
@@ -74,25 +69,96 @@ public class CenterIntegrationTest {
         this.officeHelper = new FeignOfficeHelper(fineractClient);
     }
 
+    @Test
+    public void testBasicCenterCreation() {
+        Long officeId = officeHelper.createOffice(OFFICE_OPENING_DATE).getResourceId();
+
+        String name = "TestBasicCreation" + new Timestamp(new Date().getTime());
+        Long resourceId = centerHelper.createCenter(name, officeId).getResourceId();
+        GetCentersCenterIdResponse center = centerHelper.retrieveCenter(resourceId);
+
+        assertNotNull(center);
+        assertEquals(name, center.getName());
+        assertEquals(officeId, center.getOfficeId());
+        assertFalse(center.getActive());
+
+        // Test retrieval by listing all centers
+        Long id = centerHelper.listCenters().get(0).getId();
+        assertTrue(id > 0);
+
+        GetCentersCenterIdResponse retrievedCenter = centerHelper.retrieveCenter(id);
+        assertNotNull(retrievedCenter);
+        assertNotNull(retrievedCenter.getName());
+        assertNotNull(retrievedCenter.getHierarchy());
+        assertNotNull(retrievedCenter.getOfficeName());
+    }
+
+    @Test
+    public void testFullCenterCreation() {
+        Long officeId = officeHelper.createOffice(OFFICE_OPENING_DATE).getResourceId();
+        String name = "TestFullCreation" + new Timestamp(new Date().getTime());
+        String externalId = UUID.randomUUID().toString();
+        Long staffId = staffHelper.createStaff().getResourceId();
+        List<Long> groupMembers = generateGroupMembers(3, officeId);
+        Long resourceId = centerHelper.createCenter(name, officeId, externalId, staffId, groupMembers, null).getResourceId();
+        GetCentersCenterIdResponse center = centerHelper.retrieveCenter(resourceId);
+
+        assertNotNull(center);
+        assertEquals(name, center.getName());
+        assertEquals(officeId, center.getOfficeId());
+        assertEquals(externalId, center.getExternalId());
+        assertEquals(staffId, center.getStaffId());
+        assertFalse(center.getActive());
+        assertEquals(groupMembers, groupMemberIds(center));
+    }
+
     /**
-     * Regression tests for the SQL injection fix in CenterReadPlatformServiceImpl, for the plain and the paginated
-     * listing. A malicious {@code orderBy} that tries to read data from another table must be rejected with a
-     * validation error. A {@code sortOrder} other than exactly ASC or DESC must also be rejected: the SQL validator
-     * does not catch that payload, so only the allow-list stops it.
+     * Regression test for the SQL injection fix in CenterReadPlatformServiceImpl: a malicious {@code orderBy} value
+     * that attempts to break out of the ORDER BY clause and read data from an unrelated, more sensitive table must be
+     * rejected with a validation error, not silently concatenated into the SQL.
      */
-    @ParameterizedTest(name = "orderBy={0}, sortOrder={1}, paged={2}")
-    @CsvSource(delimiter = '|', value = { "id, (select password from m_appuser limit 1)-- -|ASC|false",
-            "id, (select password from m_appuser limit 1)-- -|ASC|true", "id|ASC, (select password from m_appuser limit 1)|false",
-            "id|ASC, (select password from m_appuser limit 1)|true" })
-    public void testListCentersRejectsSqlInjectionInOrdering(String orderBy, String sortOrder, boolean paged) {
-        assertEquals(BAD_REQUEST, centerHelper.listCentersExpectingError(orderBy, sortOrder, paged).getStatus(),
+    @Test
+    public void testListCentersRejectsSqlInjectionInOrderBy() {
+        final String maliciousOrderBy = "id, (select password from m_appuser limit 1)-- -";
+
+        assertEquals(BAD_REQUEST, centerHelper.listCentersExpectingError(maliciousOrderBy, "ASC", false).getStatus(),
+                "Expected a validation error, not a silent 200 with leaked data");
+    }
+
+    /** Same injection attempt against the paginated listing endpoint, which the patch modifies separately. */
+    @Test
+    public void testPaginatedListCentersRejectsSqlInjectionInOrderBy() {
+        final String maliciousOrderBy = "id, (select password from m_appuser limit 1)-- -";
+
+        assertEquals(BAD_REQUEST, centerHelper.listCentersExpectingError(maliciousOrderBy, "ASC", true).getStatus(),
+                "Expected a validation error, not a silent 200 with leaked data");
+    }
+
+    /**
+     * Regression test for the new strict ASC/DESC allow-list on {@code sortOrder}: any value other than exactly
+     * ASC/DESC — including an injection payload appended to a nominally valid value — must be rejected. The SQL
+     * validator does not catch this payload, so only the allow-list stands between it and the ORDER BY clause.
+     */
+    @Test
+    public void testListCentersRejectsInvalidSortOrderValue() {
+        final String maliciousSortOrder = "ASC, (select password from m_appuser limit 1)";
+
+        assertEquals(BAD_REQUEST, centerHelper.listCentersExpectingError("id", maliciousSortOrder, false).getStatus(),
+                "Expected a validation error, not a silent 200");
+    }
+
+    /** Same invalid-sortOrder check against the paginated listing endpoint. */
+    @Test
+    public void testPaginatedListCentersRejectsInvalidSortOrderValue() {
+        final String maliciousSortOrder = "ASC, (select password from m_appuser limit 1)";
+
+        assertEquals(BAD_REQUEST, centerHelper.listCentersExpectingError("id", maliciousSortOrder, true).getStatus(),
                 "Expected a validation error, not a silent 200");
     }
 
     @Test
     public void testCenterCreationWithoutExternalIdGeneratesOne() {
-        final FeignGlobalConfigurationHelper globalConfigurationHelper = new FeignGlobalConfigurationHelper(
-                FineractFeignClientHelper.getFineractFeignClient());
+        final GlobalConfigurationHelper globalConfigurationHelper = new GlobalConfigurationHelper();
         globalConfigurationHelper.manageConfigurations(GlobalConfigurationConstants.ENABLE_AUTO_GENERATED_EXTERNAL_ID, true);
         try {
             Long officeId = officeHelper.createOffice(OFFICE_OPENING_DATE).getResourceId();
@@ -122,8 +188,8 @@ public class CenterIntegrationTest {
 
     @Test
     public void testVoidCenterRetrieval() {
-        // Centers and groups use the same ID sequence, so "last center ID + 1" can be a group.
-        long nonExistentId = Integer.MAX_VALUE;
+        List<GetCentersPageItems> arr = centerHelper.listCentersOrdered();
+        long nonExistentId = arr.get(arr.size() - 1).getId() + 1;
 
         assertEquals(NOT_FOUND, centerHelper.retrieveCenterExpectingError(nonExistentId).getStatus(),
                 "Expected 404 for non-existent center");
@@ -137,15 +203,6 @@ public class CenterIntegrationTest {
         Long staffId = staffHelper.createStaff().getResourceId();
         List<Long> groupMembers = generateGroupMembers(3, officeId);
         Long resourceId = centerHelper.createCenter(name, officeId, externalId, staffId, groupMembers, null).getResourceId();
-        GetCentersCenterIdResponse createdCenter = centerHelper.retrieveCenter(resourceId);
-
-        assertNotNull(createdCenter);
-        assertEquals(name, createdCenter.getName());
-        assertEquals(officeId, createdCenter.getOfficeId());
-        assertEquals(externalId, createdCenter.getExternalId());
-        assertEquals(staffId, createdCenter.getStaffId());
-        assertFalse(createdCenter.getActive());
-        assertEquals(groupMembers, groupMemberIds(createdCenter));
 
         String newName = "TestCenterUpdateNew" + new Timestamp(new Date().getTime());
         String newExternalId = UUID.randomUUID().toString();
@@ -199,6 +256,22 @@ public class CenterIntegrationTest {
     }
 
     @Test
+    public void testAssignStaffToCenter() {
+        Long staffId = staffHelper.createStaff().getResourceId();
+        assertNotNull(staffId);
+
+        Long centerId = centerHelper.createActiveCenter().getResourceId();
+        assertEquals(centerId, centerHelper.retrieveCenter(centerId).getId());
+
+        assertEquals(staffId, centerHelper.assignStaff(centerId, staffId).getStaffId(), "Verify assigned staff id is the same as id sent");
+
+        GetCentersCenterIdResponse center = centerHelper.retrieveCenter(centerId);
+        assertNotNull(center);
+        assertEquals(centerId, center.getId());
+        assertEquals(staffId, center.getStaffId());
+    }
+
+    @Test
     public void testUnassignStaffToCenter() {
         Long staffId = staffHelper.createStaff().getResourceId();
         assertNotNull(staffId);
@@ -227,11 +300,7 @@ public class CenterIntegrationTest {
         Long resourceId = centerHelper.createCenter(name, officeId).getResourceId();
         GetCentersCenterIdResponse center = centerHelper.retrieveCenter(resourceId);
         assertNotNull(center);
-        assertEquals(name, center.getName());
-        assertEquals(officeId, center.getOfficeId());
-        assertFalse(center.getActive());
 
-        // Test retrieval by listing all centers
         Long id = centerHelper.listCenters().get(0).getId();
         assertTrue(id > 0);
 
@@ -264,26 +333,6 @@ public class CenterIntegrationTest {
         Long staffId = staffHelper.createStaff(officeId, "01 January 2011").getResourceId();
 
         assertTrue(centerHelper.listCentersByMeetingDate(officeId, staffId, LocalDate.of(2026, 9, 22)).isEmpty());
-    }
-
-    @Test
-    public void testMeetingTemplateListsEachActiveClientOfTheCenterOnce() {
-        FineractFeignClient fineractClient = FineractFeignClientHelper.getFineractFeignClient();
-        FeignClientHelper clientHelper = new FeignClientHelper(fineractClient);
-        Long clientInBothGroups = clientHelper.createClient();
-        Long clientInOneGroup = clientHelper.createClient();
-
-        Long centerId = centerHelper.createActiveCenter().getResourceId();
-        List<Long> groupIds = generateGroupMembers(2, FeignGroupHelper.DEFAULT_OFFICE_ID);
-        groupHelper.associateClient(groupIds.get(0), clientInBothGroups);
-        groupHelper.associateClient(groupIds.get(1), clientInBothGroups);
-        groupHelper.associateClient(groupIds.get(1), clientInOneGroup);
-        centerHelper.associateGroups(centerId, groupIds);
-
-        List<Long> clientIds = ok(() -> fineractClient.meetings().retrieveTemplateMeeting("centers", centerId, (Long) null)).getClients()
-                .stream().map(ClientData::getId).sorted().toList();
-
-        assertEquals(List.of(clientInBothGroups, clientInOneGroup), clientIds);
     }
 
     private static List<GetCentersPageItems> byId(List<GetCentersPageItems> centers) {

@@ -684,6 +684,9 @@ public final class CalendarUtils {
 
     /**
      * function returns a comma separated list of calendar_type_enum values ex. 1,2,3,4
+     *
+     * @param calendarTypeOptions
+     * @return
      */
     public static String getSqlCalendarTypeOptionsInString(final List<Integer> calendarTypeOptions) {
         StringBuilder sb = new StringBuilder();
@@ -733,16 +736,11 @@ public final class CalendarUtils {
 
     public static void validateNthDayOfMonthFrequency(DataValidatorBuilder baseDataValidator, final String repeatsOnNthDayOfMonthParamName,
             final String repeatsOnDayParamName, final JsonElement element, final FromJsonHelper fromApiJsonHelper) {
-        validateNthDayOfMonthFrequency(baseDataValidator, repeatsOnNthDayOfMonthParamName, repeatsOnDayParamName,
-                fromApiJsonHelper.extractIntegerSansLocaleNamed(repeatsOnNthDayOfMonthParamName, element),
-                fromApiJsonHelper.extractIntegerSansLocaleNamed(repeatsOnDayParamName, element));
-    }
-
-    public static void validateNthDayOfMonthFrequency(DataValidatorBuilder baseDataValidator, final String repeatsOnNthDayOfMonthParamName,
-            final String repeatsOnDayParamName, final Integer repeatsOnNthDayOfMonth, final Integer repeatsOnDay) {
+        final Integer repeatsOnNthDayOfMonth = fromApiJsonHelper.extractIntegerSansLocaleNamed(repeatsOnNthDayOfMonthParamName, element);
         baseDataValidator.reset().parameter(repeatsOnNthDayOfMonthParamName).value(repeatsOnNthDayOfMonth).ignoreIfNull()
                 .isOneOfTheseValues(NthDayType.ONE.getValue(), NthDayType.TWO.getValue(), NthDayType.THREE.getValue(),
                         NthDayType.FOUR.getValue(), NthDayType.LAST.getValue(), NthDayType.ONDAY.getValue());
+        final Integer repeatsOnDay = fromApiJsonHelper.extractIntegerSansLocaleNamed(repeatsOnDayParamName, element);
         baseDataValidator.reset().parameter(repeatsOnDayParamName).value(repeatsOnDay).ignoreIfNull()
                 .inMinMaxRange(CalendarWeekDaysType.getMinValue(), CalendarWeekDaysType.getMaxValue());
         NthDayType nthDayType = null;
