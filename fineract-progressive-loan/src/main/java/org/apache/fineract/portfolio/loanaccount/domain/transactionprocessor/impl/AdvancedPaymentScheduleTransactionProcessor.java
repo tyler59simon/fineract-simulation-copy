@@ -2598,12 +2598,10 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
     }
 
     // The replay pays the charges again, so what the transaction paid has to be taken off them first.
-    // The deferred share of a fee refund did not pay the charge, so it is left out.
     private void undoChargePayments(final LoanTransaction transaction, final MonetaryCurrency currency) {
-        transaction.getLoanChargesPaid().stream().filter(chargePaidBy -> MathUtil.isGreaterThanZero(chargePaidBy.getAmount()))
-                .filter(chargePaidBy -> !transaction.isFeeRefund() || !LoanTransaction.isDeferredShareOfFeeRefund(chargePaidBy))
-                .forEach(chargePaidBy -> chargePaidBy.getLoanCharge().undoPaidOrPartiallyAmountBy(
-                        Money.of(currency, chargePaidBy.getAmount()), chargePaidBy.getInstallmentNumber(), Money.zero(currency)));
+        transaction.getLoanChargesPaid().stream().filter(chargePaidBy -> MathUtil.isGreaterThanZero(chargePaidBy.getAmount())).forEach(
+                chargePaidBy -> chargePaidBy.getLoanCharge().undoPaidOrPartiallyAmountBy(Money.of(currency, chargePaidBy.getAmount()),
+                        chargePaidBy.getInstallmentNumber(), Money.zero(currency)));
     }
 
     // The removed installments are merged into the current one, so their allocations belong to it.
@@ -2677,11 +2675,8 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
                         .forEach(installment -> {
                             final BigDecimal interestOutstanding = installment.getInterestOutstanding(currency).getAmount();
 
-                            // The later installments stay and contain the interest that is already paid there
-                            final BigDecimal newInterest = MathUtil.subtractToZero(
-                                    emiCalculator.getPeriodInterestTillDate(progressiveTransactionCtx.getModel(), installment.getFromDate(),
-                                            installment.getDueDate(), transactionDate, true, false).getAmount(),
-                                    getInterestMovedToLaterPeriods(progressiveTransactionCtx.getModel(), installment));
+                            final BigDecimal newInterest = emiCalculator.getPeriodInterestTillDate(progressiveTransactionCtx.getModel(),
+                                    installment.getFromDate(), installment.getDueDate(), transactionDate, true, false).getAmount();
                             if (MathUtil.isGreaterThanZero(interestOutstanding) || MathUtil.isGreaterThanZero(newInterest)) {
                                 final BigDecimal interestRemoved = MathUtil.subtract(MathUtil.nullToZero(installment.getInterestCharged()),
                                         newInterest);
@@ -4225,7 +4220,7 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
             });
         }
 
-        transactionCtx.getModel().removeRepaymentPeriodsAfter(lastPeriod);
+        transactionCtx.getModel().repaymentPeriods().removeAll(periodsToRemove);
 
         final BigDecimal newInterest = emiCalculator.getPeriodInterestTillDate(transactionCtx.getModel(), lastPeriod.getFromDate(),
                 lastPeriod.getDueDate(), transactionDate, false, false).getAmount();
@@ -4276,12 +4271,6 @@ public class AdvancedPaymentScheduleTransactionProcessor extends AbstractLoanRep
         } else {
             updateOrRegisterNewTransaction(interestRefund, processTransaction, ctx);
         }
-    }
-
-    private BigDecimal getInterestMovedToLaterPeriods(final ProgressiveLoanInterestScheduleModel model,
-            final LoanRepaymentScheduleInstallment installment) {
-        return model.findRepaymentPeriodByFromAndDueDate(installment.getFromDate(), installment.getDueDate())
-                .map(repaymentPeriod -> model.getInterestMovedToLaterPeriods(repaymentPeriod).getAmount()).orElse(ZERO);
     }
 
     private BigDecimal getInterestTillChargeOffForPeriod(final Loan loan, final LocalDate chargeOffDate,
