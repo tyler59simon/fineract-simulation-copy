@@ -25,15 +25,4 @@ import org.apache.fineract.portfolio.paymenttype.data.PaymentTypeCreateRequest;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class PaymentTypeCreateCommand extends Command<PaymentTypeCreateRequest> {
-
-    @Override
-    public String entityName() {
-        return "PAYMENTTYPE";
-    }
-
-    @Override
-    public String actionName() {
-        return "CREATE";
-    }
-}
+public class PaymentTypeCreateCommand extends Command<PaymentTypeCreateRequest> {}

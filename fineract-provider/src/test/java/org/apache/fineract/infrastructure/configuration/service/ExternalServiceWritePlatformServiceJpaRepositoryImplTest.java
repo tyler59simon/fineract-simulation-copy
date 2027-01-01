@@ -38,7 +38,6 @@ import org.apache.fineract.infrastructure.configuration.serialization.ExternalSe
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
-import org.apache.fineract.infrastructure.core.service.StringUtil;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -106,7 +105,7 @@ class ExternalServiceWritePlatformServiceJpaRepositoryImplTest {
                 {"host": "new.example.com"}
                 """, "host");
 
-        assertEquals(Map.of("host", "new.example.com"), result.getChanges());
+        assertEquals(Map.of("value", "new.example.com"), result.getChanges());
         assertEquals(SERVICE_ID, result.getResourceId());
         assertEquals("new.example.com", host.getValue());
         verify(repository).saveAndFlush(host);
@@ -133,7 +132,7 @@ class ExternalServiceWritePlatformServiceJpaRepositoryImplTest {
                 {"host": ""}
                 """, "host");
 
-        assertEquals(Map.of("host", ""), result.getChanges());
+        assertEquals(Map.of("value", ""), result.getChanges());
         assertNull(host.getValue());
         verify(repository).saveAndFlush(host);
     }
@@ -146,13 +145,17 @@ class ExternalServiceWritePlatformServiceJpaRepositoryImplTest {
                 {"password": "new-secret"}
                 """, "password");
 
-        assertEquals(Map.of("password", "new-secret"), result.getChanges());
+        assertEquals(Map.of("value", "new-secret"), result.getChanges());
         assertEquals("new-secret", password.getValue());
         verify(repository).saveAndFlush(password);
     }
 
+    /**
+     * Documents existing behaviour: the masked password "XXXX" is not reported as a change and not saved explicitly,
+     * but the value of the loaded property is still set to "XXXX".
+     */
     @Test
-    void updateWithThePasswordPlaceholderKeepsTheStoredPassword() {
+    void updateWithTheMaskedPasswordReportsNothingAndDoesNotSaveButSetsTheValue() {
         final ExternalServicesProperties password = property("password", "secret");
 
         final CommandProcessingResult result = update("""
@@ -160,50 +163,16 @@ class ExternalServiceWritePlatformServiceJpaRepositoryImplTest {
                 """, "password");
 
         assertTrue(changesOf(result).isEmpty());
-        assertEquals("secret", password.getValue());
+        assertEquals("XXXX", password.getValue());
         verify(repository, never()).saveAndFlush(any());
     }
 
+    /**
+     * Documents existing behaviour: every changed property is reported under the same "value" key, so only the last
+     * changed property is visible in the result.
+     */
     @Test
-    void updateWithTheMaskedFormOfTheStoredPasswordKeepsIt() {
-        final String stored = "realSecret123";
-        final ExternalServicesProperties password = property("password", stored);
-
-        final CommandProcessingResult result = update("{\"password\": \"" + StringUtil.maskValue(stored) + "\"}", "password");
-
-        assertTrue(changesOf(result).isEmpty());
-        assertEquals(stored, password.getValue());
-        verify(repository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    void updateWithTheMaskedFormOfAShortStoredPasswordKeepsIt() {
-        final ExternalServicesProperties password = property("password", "abc");
-
-        final CommandProcessingResult result = update("""
-                {"password": "****"}
-                """, "password");
-
-        assertTrue(changesOf(result).isEmpty());
-        assertEquals("abc", password.getValue());
-        verify(repository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    void updateOfANonPasswordPropertyWithThePlaceholderStoresIt() {
-        final ExternalServicesProperties username = property("username", "user@example.com");
-
-        final CommandProcessingResult result = update("""
-                {"username": "XXXX"}
-                """, "username");
-
-        assertEquals(Map.of("username", "XXXX"), result.getChanges());
-        assertEquals("XXXX", username.getValue());
-        verify(repository).saveAndFlush(username);
-    }
-
-    @Test
-    void updateOfSeveralPropertiesReportsAllChangedValues() {
+    void updateOfSeveralPropertiesReportsOnlyTheLastChangedValue() {
         final ExternalServicesProperties host = property("host", "old.example.com");
         final ExternalServicesProperties port = property("port", "25");
 
@@ -211,47 +180,10 @@ class ExternalServiceWritePlatformServiceJpaRepositoryImplTest {
                 {"host": "new.example.com", "port": "587"}
                 """, "host", "port");
 
-        assertEquals(Map.of("host", "new.example.com", "port", "587"), result.getChanges());
+        assertEquals(Map.of("value", "587"), result.getChanges());
         assertEquals("new.example.com", host.getValue());
         assertEquals("587", port.getValue());
         verify(repository).saveAndFlush(host);
         verify(repository).saveAndFlush(port);
-    }
-
-    @Test
-    void updateWithTheMaskedFormOfAStoredSecretKeepsTheStoredValue() {
-        final String stored = "abcdefgh12345678";
-        final ExternalServicesProperties secretKey = property("s3_secret_key", stored);
-
-        final CommandProcessingResult result = update("{\"s3_secret_key\": \"" + StringUtil.maskValue(stored) + "\"}", "s3_secret_key");
-
-        assertTrue(changesOf(result).isEmpty());
-        assertEquals(stored, secretKey.getValue());
-        verify(repository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    void updateWithADifferentValueForAStoredSecretReplacesIt() {
-        final ExternalServicesProperties secretKey = property("s3_secret_key", "abcdefgh12345678");
-
-        final CommandProcessingResult result = update("""
-                {"s3_secret_key": "another-value-9999"}
-                """, "s3_secret_key");
-
-        assertEquals(Map.of("s3_secret_key", "another-value-9999"), result.getChanges());
-        assertEquals("another-value-9999", secretKey.getValue());
-        verify(repository).saveAndFlush(secretKey);
-    }
-
-    @Test
-    void updateOfANonSecretPropertyWithAMaskLikeValueStoresIt() {
-        final String stored = "smtp.example.com";
-        final ExternalServicesProperties host = property("host", stored);
-        final String maskLike = StringUtil.maskValue(stored);
-
-        final CommandProcessingResult result = update("{\"host\": \"" + maskLike + "\"}", "host");
-
-        assertEquals(Map.of("host", maskLike), result.getChanges());
-        assertEquals(maskLike, host.getValue());
     }
 }

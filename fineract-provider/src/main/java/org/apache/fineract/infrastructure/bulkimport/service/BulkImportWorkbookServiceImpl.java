@@ -18,22 +18,16 @@
  */
 package org.apache.fineract.infrastructure.bulkimport.service;
 
-import static org.apache.fineract.query.QMDocument.mDocument;
-import static org.apache.fineract.query.QMImportDocument.mImportDocument;
-
-import com.querydsl.core.Tuple;
-import com.querydsl.sql.SQLQueryFactory;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.sql.Timestamp;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Collection;
-import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,9 +38,9 @@ import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
 import org.apache.fineract.infrastructure.bulkimport.data.ImportData;
 import org.apache.fineract.infrastructure.bulkimport.domain.ImportDocument;
 import org.apache.fineract.infrastructure.bulkimport.domain.ImportDocumentRepository;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.mapping.ImportDocumentMapper;
 import org.apache.fineract.infrastructure.contentstore.util.ContentPipe;
+import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
@@ -62,8 +56,9 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.tika.Tika;
 import org.apache.tika.io.TikaInputStream;
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -78,7 +73,7 @@ public class BulkImportWorkbookServiceImpl implements BulkImportWorkbookService 
     private final PlatformSecurityContext securityContext;
     private final ImportDocumentRepository importDocumentRepository;
     private final DocumentWritePlatformService writePlatformService;
-    private final SQLQueryFactory queryFactory;
+    private final JdbcTemplate jdbcTemplate;
     private final ContentPipe pipe;
     private final ImportDocumentMapper mapper;
 
@@ -91,42 +86,30 @@ public class BulkImportWorkbookServiceImpl implements BulkImportWorkbookService 
                 final ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 inputStream.transferTo(baos);
                 final byte[] bytes = baos.toByteArray();
-                if (bytes.length == 0) {
-                    throw invalidFile("error.msg.bulk.import.file.is.empty", "The file is empty.");
-                }
-                final InputStream clonedInputStream = new ByteArrayInputStream(bytes);
-                final String fileType = detectFileType(bytes);
+                InputStream clonedInputStream = new ByteArrayInputStream(bytes);
+                final BufferedInputStream bis = new BufferedInputStream(new ByteArrayInputStream(bytes));
+                final Tika tika = new Tika();
+                final TikaInputStream tikaInputStream = TikaInputStream.get(bis);
+                final String fileType = tika.detect(tikaInputStream);
                 if (!fileType.contains("msoffice") && !fileType.contains("application/vnd.ms-excel")
                         && !fileType.contains("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) {
                     throw unreadableWorkbook(null);
                 }
                 BulkImportFileSizeCheck.requireReadablePartSizes(bytes, ZipArchiveFakeEntry.getMaxEntrySize());
-                final Workbook workbook = readWorkbook(clonedInputStream);
-                // The workbook goes to BulkImportEventListener with the event, and that is what closes it once the
-                // import is done. Until the event is away this method still owns it, so every way out of here closes
-                // it: a POI workbook holds an OPC package or a POIFS file system, and the zip parts of a large .xlsx
-                // are spooled to temporary files. Only two of these ways out used to close it.
-                boolean handedOver = false;
-                try {
-                    final GlobalEntityType entityType = BulkImportTemplateLayout.findEntityType(entity).orElse(null);
-                    if (entityType == null) {
-                        throw new GeneralPlatformDomainRuleException("error.msg.unable.to.find.resource",
-                                "Unable to find requested resource");
-                    }
-                    final BulkImportTemplateLayout layout = BulkImportTemplateLayout.of(entityType);
-                    layout.validate(workbook);
-                    final int totalRecords = layout.countRecords(workbook);
-                    if (totalRecords == 0) {
-                        throw invalidFile("error.msg.bulk.import.file.has.no.data.rows", "The file contains no data rows.");
-                    }
-                    final Long importId = publishEvent(totalRecords, fileDetail, fileType, entityType, workbook, locale, dateFormat);
-                    handedOver = true;
-                    return importId;
-                } finally {
-                    if (!handedOver) {
-                        closeQuietly(workbook, fileDetail.getFileName());
-                    }
+                Workbook workbook = readWorkbook(clonedInputStream);
+                final GlobalEntityType entityType = BulkImportTemplateLayout.findEntityType(entity).orElse(null);
+                if (entityType == null) {
+                    workbook.close();
+                    throw new GeneralPlatformDomainRuleException("error.msg.unable.to.find.resource", "Unable to find requested resource");
                 }
+                final BulkImportTemplateLayout layout = BulkImportTemplateLayout.of(entityType);
+                try {
+                    layout.validate(workbook);
+                } catch (PlatformApiDataValidationException e) {
+                    workbook.close();
+                    throw e;
+                }
+                return publishEvent(layout, fileDetail, fileType, entityType, workbook, locale, dateFormat);
             }
             throw new GeneralPlatformDomainRuleException("error.msg.null", "One or more of the given parameters not found");
         } catch (IOException e) {
@@ -152,28 +135,6 @@ public class BulkImportWorkbookServiceImpl implements BulkImportWorkbookService 
         if (!ACCEPTED_EXTENSIONS.contains(extension.toLowerCase(Locale.ROOT))) {
             throw invalidFile("error.msg.bulk.import.file.extension.invalid",
                     "File extension ." + extension + " is not supported - only .xls and .xlsx are accepted");
-        }
-    }
-
-    /**
-     * A workbook that will not close must not replace the error on its way out: the caller needs to hear why the upload
-     * was rejected, not that POI could not let go of the file.
-     */
-    private static void closeQuietly(final Workbook workbook, final String fileName) {
-        try {
-            workbook.close();
-        } catch (final IOException | RuntimeException e) {
-            log.warn("Could not close the workbook of the rejected bulk import file {}", fileName, e);
-        }
-    }
-
-    /**
-     * The media type Tika detects for the upload. The {@link TikaInputStream} has to be closed: Tika spools a stream it
-     * cannot mark to a temporary file, and close() is what deletes it again.
-     */
-    private static String detectFileType(final byte[] bytes) throws IOException {
-        try (TikaInputStream tikaInputStream = TikaInputStream.get(new BufferedInputStream(new ByteArrayInputStream(bytes)))) {
-            return new Tika().detect(tikaInputStream);
         }
     }
 
@@ -209,11 +170,11 @@ public class BulkImportWorkbookServiceImpl implements BulkImportWorkbookService 
                         .fileName(fileDetail.getFileName()).size(fileDetail.getSize()).type(fileType).stream(pipedInputStream).build());
     }
 
-    private Long publishEvent(final int totalRecords, final FormDataContentDisposition fileDetail, final String fileType,
+    private Long publishEvent(final BulkImportTemplateLayout layout, final FormDataContentDisposition fileDetail, final String fileType,
             final GlobalEntityType entityType, final Workbook workbook, final String locale, final String dateFormat) {
 
         final var importDocument = ImportDocument.instance(null, DateUtils.getLocalDateTimeOfTenant(), entityType.getValue(),
-                securityContext.authenticatedUser(), totalRecords);
+                securityContext.authenticatedUser(), layout.countRecords(workbook));
 
         final var response = createDocument(workbook, fileDetail, fileType);
 
@@ -231,38 +192,13 @@ public class BulkImportWorkbookServiceImpl implements BulkImportWorkbookService 
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Collection<ImportData> getImports(GlobalEntityType type) {
         this.securityContext.authenticatedUser();
 
-        final List<Tuple> rows = this.queryFactory
-                .select(mImportDocument.id, mImportDocument.documentId, mDocument.name, mImportDocument.importTime, mImportDocument.endTime,
-                        mImportDocument.completed, mImportDocument.totalRecords, mImportDocument.successCount, mImportDocument.failureCount,
-                        mImportDocument.createdbyId)
-                .from(mImportDocument).innerJoin(mDocument).on(mImportDocument.documentId.eq(mDocument.id))
-                .where(mImportDocument.entityType.eq(type.getValue())).orderBy(mImportDocument.id.desc()).fetch();
+        final ImportMapper rm = new ImportMapper();
+        final String sql = "select " + rm.schema() + " order by i.id desc";
 
-        return rows.stream().map(BulkImportWorkbookServiceImpl::toImportData).toList();
-    }
-
-    private static ImportData toImportData(final Tuple row) {
-        return ImportData.instance(row.get(mImportDocument.id), toLong(row.get(mImportDocument.documentId)),
-                toLocalDate(row.get(mImportDocument.importTime)), toLocalDate(row.get(mImportDocument.endTime)),
-                Boolean.TRUE.equals(row.get(mImportDocument.completed)), row.get(mDocument.name),
-                Objects.requireNonNullElse(row.get(mImportDocument.createdbyId), 0L), toInteger(row.get(mImportDocument.totalRecords)),
-                toInteger(row.get(mImportDocument.successCount)), toInteger(row.get(mImportDocument.failureCount)));
-    }
-
-    private static LocalDate toLocalDate(final Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toLocalDateTime().toLocalDate();
-    }
-
-    private static Long toLong(final Integer value) {
-        return value == null ? null : value.longValue();
-    }
-
-    private static Integer toInteger(final Long value) {
-        return value == null ? null : value.intValue();
+        return this.jdbcTemplate.query(sql, rm, type.getValue());
     }
 
     @Override
@@ -270,4 +206,34 @@ public class BulkImportWorkbookServiceImpl implements BulkImportWorkbookService 
         return importDocumentRepository.findById(id).map(mapper::map).orElse(null);
     }
 
+    private static final class ImportMapper implements RowMapper<ImportData> {
+
+        private static final String IMPORT_SCHEMA = """
+                i.id as id, i.document_id as documentId, d.name as name, i.import_time as importTime, i.end_time as endTime,
+                i.completed as completed, i.total_records as totalRecords, i.success_count as successCount,
+                i.failure_count as failureCount, i.createdby_id as createdBy
+                from m_import_document i inner join m_document d on i.document_id=d.id where i.entity_type= ?\s""";
+
+        private String schema() {
+            return IMPORT_SCHEMA;
+        }
+
+        @Override
+        public ImportData mapRow(final ResultSet rs, @SuppressWarnings("unused") final int rowNum) throws SQLException {
+
+            final Long id = rs.getLong("id");
+            final Long documentId = rs.getLong("documentId");
+            final String name = rs.getString("name");
+            final LocalDate importTime = JdbcSupport.getLocalDate(rs, "importTime");
+            final LocalDate endTime = JdbcSupport.getLocalDate(rs, "endTime");
+            final Boolean completed = rs.getBoolean("completed");
+            final Integer totalRecords = JdbcSupport.getInteger(rs, "totalRecords");
+            final Integer successCount = JdbcSupport.getInteger(rs, "successCount");
+            final Integer failureCount = JdbcSupport.getInteger(rs, "failureCount");
+            final Long createdBy = rs.getLong("createdBy");
+
+            return ImportData.instance(id, documentId, importTime, endTime, completed, name, createdBy, totalRecords, successCount,
+                    failureCount);
+        }
+    }
 }

@@ -44,9 +44,6 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
     @Query("select sa from SavingsAccount sa where sa.id = :savingsId")
     SavingsAccount findOneLocked(@Param("savingsId") Long id);
 
-    @Query("select sa.currency.digitsAfterDecimal from SavingsAccount sa where sa.id = :savingsId")
-    Integer findCurrencyDigitsById(@Param("savingsId") Long savingsId);
-
     // the rows are locked in ascending id order, see SavingsAccountRepositoryWrapper#lockInIdOrder
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select sa from SavingsAccount sa where sa.id in :ids order by sa.id")
@@ -89,7 +86,7 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
     @Query("SELECT sa.id FROM SavingsAccount sa WHERE sa.externalId = :externalId")
     Long findIdByExternalId(@Param("externalId") ExternalId externalId);
 
-    String ACCRUAL_DATA_QUERY = """
+    @Query("""
             SELECT new org.apache.fineract.portfolio.savings.data.SavingsAccrualData(
                 savings.id,
                 savings.accountNumber,
@@ -106,14 +103,9 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
               AND msp.accountingRule = :accountingRule
               AND ( savings.closedOnDate <= :tillDate OR savings.closedOnDate IS NULL)
               AND ( savings.accruedTillDate <= :tillDate OR savings.accruedTillDate IS NULL )
-            """;
-
-    @Query(ACCRUAL_DATA_QUERY + " ORDER BY savings.id")
-    List<SavingsAccrualData> findAccrualData(@Param("tillDate") LocalDate tillDate, @Param("status") Integer status,
-            @Param("accountingRule") Integer accountingRule);
-
-    @Query(ACCRUAL_DATA_QUERY + " AND savings.id = :savingsId")
-    List<SavingsAccrualData> findAccrualDataOfAccount(@Param("tillDate") LocalDate tillDate, @Param("savingsId") Long savingsId,
+            ORDER BY savings.id
+            """)
+    List<SavingsAccrualData> findAccrualData(@Param("tillDate") LocalDate tillDate, @Param("savingsId") Long savingsId,
             @Param("status") Integer status, @Param("accountingRule") Integer accountingRule);
 
     @Query("SELECT sa.id FROM SavingsAccount sa WHERE sa.status = :status")
@@ -172,7 +164,4 @@ public interface SavingsAccountRepository extends JpaRepository<SavingsAccount, 
 
     @Query("select sa.id, sa.externalId, sa.accountNumber from SavingsAccountLock lock left join SavingsAccount sa on lock.loanId = sa.id where lock.lockPlacedOnCobBusinessDate = :cobBusinessDate")
     List<COBIdAndExternalIdAndAccountNo> findAllStayedLockedByCobBusinessDate(@Param("cobBusinessDate") LocalDate cobBusinessDate);
-
-    @Query("select sa.client.id from SavingsAccount sa where sa.id = :savingsAccountId")
-    Long findClientIdById(@Param("savingsAccountId") Long savingsAccountId);
 }
