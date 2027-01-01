@@ -33,17 +33,17 @@ jobs:
           nproc; free -m; df -h /
           nohup bash -c 'while true; do echo "$(date +%T) $(free -m | grep Mem: | tr -s " " | cut -d" " -f7)"; sleep 5; done' > "$RUNNER_TEMP/mem.log" 2>&1 &
       - name: Compile the largest module and its tests
-        run: ./gradlew --console=plain :fineract-provider:testClasses -x buildJavaSdk
+        run: ./gradlew --console=plain :fineract-provider:testClasses -x :fineract-client:buildJavaSdk -x :fineract-client-feign:buildJavaSdk
       - name: Change one loan file
         run: |
           sed -i '0,/^public .*class LoanChargeValidator.*{/s//&  static final int PROBE = 1;/' "$FILE"
           grep -c 'PROBE = 1' "$FILE"
       - name: Run one test after the change
-        run: ./gradlew --console=plain :fineract-provider:test --tests '*portfolio.loanaccount.domain.LoanTest' -x buildJavaSdk
+        run: ./gradlew --console=plain :fineract-provider:test --tests '*portfolio.loanaccount.domain.LoanTest' -x :fineract-client:buildJavaSdk -x :fineract-client-feign:buildJavaSdk
       - name: Run one test that needs Docker
-        run: ./gradlew --console=plain :fineract-provider:test --tests '*LoanCobBusinessStepsChangelogPostgresTest' -x buildJavaSdk
+        run: ./gradlew --console=plain :fineract-provider:test --tests '*LoanCobBusinessStepsChangelogPostgresTest' -x :fineract-client:buildJavaSdk -x :fineract-client-feign:buildJavaSdk
       - name: Loan and accounting tests
-        run: ./gradlew --console=plain --continue :fineract-loan:test :fineract-accounting:test -x buildJavaSdk
+        run: ./gradlew --console=plain --continue :fineract-loan:test :fineract-accounting:test -x :fineract-client:buildJavaSdk -x :fineract-client-feign:buildJavaSdk
       - name: Show test counts and lowest free memory
         if: always()
         run: |
@@ -72,7 +72,7 @@ jobs:
           MAX_HEAP=4g WORKERS_MAX=2 bash .github/scripts/gradle-memory-budget.sh
           nohup bash -c 'while true; do echo "$(date +%T) $(free -m | grep Mem: | tr -s " " | cut -d" " -f7)"; sleep 5; done' > "$RUNNER_TEMP/mem.log" 2>&1 &
       - name: Build the bank image
-        run: ./gradlew --console=plain :fineract-provider:jibDockerBuild -Djib.to.image=fineract -x test -x cucumber -x buildJavaSdk
+        run: ./gradlew --console=plain :fineract-provider:jibDockerBuild -Djib.to.image=fineract -x test -x cucumber -x :fineract-client:buildJavaSdk -x :fineract-client-feign:buildJavaSdk
       - name: Start the bank
         run: |
           docker compose up -d --quiet-pull
@@ -93,7 +93,7 @@ jobs:
         run: |
           sed -i '0,/^public .*class LoanChargeValidator.*{/s//&  static final int PROBE = 1;/' "$FILE"
           grep -c 'PROBE = 1' "$FILE"
-          ./gradlew --console=plain :fineract-provider:test --tests '*portfolio.loanaccount.domain.LoanTest' -x buildJavaSdk
+          ./gradlew --console=plain :fineract-provider:test --tests '*portfolio.loanaccount.domain.LoanTest' -x :fineract-client:buildJavaSdk -x :fineract-client-feign:buildJavaSdk
           curl -fks "$API/actuator/health"; echo; echo "RESULT bank still runs after the test"
       - name: Show lowest free memory and bank errors
         if: always()
