@@ -1179,17 +1179,6 @@ public final class LoanApplicationTerms {
 
     private BigDecimal calculateFlatInterestRateForLoanTerm(final PaymentPeriodsInOneYearCalculator calculator, final MathContext mc) {
 
-        // DAILY with ACTUAL days in year: 366 days in a leap year, the term split by calendar year like the cumulative
-        // declining balance schedule. A term without a leap year gives exactly the result of the former formula below.
-        // A rate entered per day is charged as entered (FINERACT-3201), so it keeps the former formula.
-        if (this.interestCalculationPeriodMethod.isDaily() && this.daysInYearType.isActual() && !isAnnualRateFromDailyRate()) {
-            final LocalDate loanStartDate = getFlatInterestLoanTermStartDate();
-            // without both dates the former formula below fails the same way as before
-            if (loanStartDate != null && this.loanEndDate != null) {
-                return leapYearAwareDailyInterestRate(mc, loanStartDate, this.loanEndDate);
-            }
-        }
-
         final BigDecimal divisor = BigDecimal.valueOf(Double.parseDouble("100.0"));
 
         final long loanTermPeriodsInOneYear = calculatePeriodsInOneYear(calculator);
@@ -1201,34 +1190,18 @@ public final class LoanApplicationTerms {
                 .multiply(loanTermFrequencyBigDecimal, mc);
     }
 
-    /**
-     * True where the annual rate was made from a daily rate times the days in the year (AprCalculator): a rate entered
-     * per day, or for the whole term with daily repayments. Dividing it by the same 365 charges the daily rate as
-     * entered.
-     */
-    private boolean isAnnualRateFromDailyRate() {
-        return this.interestRatePeriodFrequencyType == PeriodFrequencyType.DAYS
-                || (this.interestRatePeriodFrequencyType == PeriodFrequencyType.WHOLE_TERM
-                        && this.repaymentPeriodFrequencyType == PeriodFrequencyType.DAYS);
-    }
-
-    /** The expected disbursement date, or the interest charged from date if that is later. */
-    private LocalDate getFlatInterestLoanTermStartDate() {
-        LocalDate loanStartDate = getExpectedDisbursementDate();
-        if (DateUtils.isBefore(loanStartDate, getInterestChargedFromLocalDate())) {
-            loanStartDate = getInterestChargedFromLocalDate();
-        }
-        return loanStartDate;
-    }
-
     private BigDecimal calculatePeriodsInLoanTerm() {
 
         BigDecimal periodsInLoanTerm = BigDecimal.valueOf(this.loanTermFrequency);
         switch (this.interestCalculationPeriodMethod) {
             case DAILY -> {
                 // number of days from 'ideal disbursement' to final date
-                final int periodsInLoanTermInteger = DateUtils.getExactDifferenceInDays(getFlatInterestLoanTermStartDate(),
-                        this.loanEndDate);
+                LocalDate loanStartDate = getExpectedDisbursementDate();
+                if (DateUtils.isBefore(loanStartDate, getInterestChargedFromLocalDate())) {
+                    loanStartDate = getInterestChargedFromLocalDate();
+                }
+
+                final int periodsInLoanTermInteger = DateUtils.getExactDifferenceInDays(loanStartDate, this.loanEndDate);
                 periodsInLoanTerm = BigDecimal.valueOf(periodsInLoanTermInteger);
             }
             case INVALID -> {
@@ -1412,10 +1385,10 @@ public final class LoanApplicationTerms {
         Money interestBroughtForwardDueToGrace = cumulatingInterestPaymentDueToGrace.copy();
 
         Money interestForInstallment = calculateTotalInterestPerInstallmentWithoutGrace(calculator, mc);
-        if (isInterestFreeGracePeriod(periodNumber)) {
-            interestForInstallment = interestForInstallment.zero();
-        } else if (isInterestPaymentGraceApplicableForThisPeriod(periodNumber)) {
+        if (isInterestPaymentGraceApplicableForThisPeriod(periodNumber)) {
             interestBroughtForwardDueToGrace = interestBroughtForwardDueToGrace.plus(interestForInstallment);
+            interestForInstallment = interestForInstallment.zero();
+        } else if (isInterestFreeGracePeriod(periodNumber)) {
             interestForInstallment = interestForInstallment.zero();
         } else if (isFirstPeriodAfterInterestPaymentGracePeriod(periodNumber)) {
             interestForInstallment = cumulatingInterestPaymentDueToGrace.plus(interestForInstallment);
@@ -1548,7 +1521,7 @@ public final class LoanApplicationTerms {
                     break;
                 }
                 // ACTUAL days in year: 366 in a leap year. The EMI (isForPMT) stays on its nominal 365 day year.
-                if (!isForPMT && daysInYearType.isActual() && isChargedForActualDays(daysInMonthType) && !isAnnualRateFromDailyRate()) {
+                if (!isForPMT && daysInYearType.isActual() && isChargedForActualDays(daysInMonthType)) {
                     periodicInterestRate = leapYearAwareDailyInterestRate(mc, periodStartDate, periodEndDate);
                 }
             }
@@ -1575,8 +1548,7 @@ public final class LoanApplicationTerms {
      * (ProgressiveEMICalculator#calculatePeriodFractions). A day belongs to the year it ends in, so the split is on Dec
      * 31 only: interestRecognitionOnDisbursementDate (split on Jan 1) is not supported for cumulative loans. The days
      * are summed per year length and multiplied once, so a period without a 366 day year gives exactly the former
-     * result. A period that does not end after it starts keeps the former formula. Used for a period of a declining
-     * balance loan and for the whole loan term of a flat interest loan.
+     * result. A period that does not end after it starts keeps the former formula.
      */
     private BigDecimal leapYearAwareDailyInterestRate(final MathContext mc, final LocalDate periodStartDate,
             final LocalDate periodEndDate) {

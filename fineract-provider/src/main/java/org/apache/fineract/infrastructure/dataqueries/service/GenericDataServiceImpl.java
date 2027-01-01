@@ -27,8 +27,6 @@ import static org.apache.fineract.infrastructure.dataqueries.data.ResultsetColum
 import static org.apache.fineract.infrastructure.dataqueries.data.ResultsetColumnHeaderData.DisplayType.INTEGER;
 import static org.apache.fineract.infrastructure.dataqueries.data.ResultsetColumnHeaderData.DisplayType.TIME;
 
-import com.querydsl.core.types.dsl.NumberExpression;
-import com.querydsl.sql.SQLQueryFactory;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -50,15 +48,12 @@ import org.apache.fineract.infrastructure.dataqueries.data.ResultsetColumnHeader
 import org.apache.fineract.infrastructure.dataqueries.data.ResultsetColumnValueData;
 import org.apache.fineract.infrastructure.dataqueries.data.ResultsetRowData;
 import org.apache.fineract.infrastructure.dataqueries.exception.DatatableNotFoundException;
-import org.apache.fineract.query.QMCode;
-import org.apache.fineract.query.QMCodeValue;
 import org.jspecify.annotations.NonNull;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.rowset.SqlRowSet;
 import org.springframework.jdbc.support.rowset.SqlRowSetMetaData;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Slf4j
@@ -70,7 +65,6 @@ public class GenericDataServiceImpl implements GenericDataService {
     private final DatabaseIndependentQueryService databaseIndependentQueryService;
     private final DatatableKeywordGenerator datatableKeywordGenerator;
     private final DatabaseTypeResolver databaseTypeResolver;
-    private final SQLQueryFactory queryFactory;
 
     @Override
     public GenericResultsetData fillGenericResultSet(final String sql) {
@@ -94,8 +88,7 @@ public class GenericDataServiceImpl implements GenericDataService {
             return new GenericResultsetData(columnHeaders, resultsetDataRows);
         } catch (DataAccessException e) {
             log.error("Reporting error: {}", e.getMessage());
-            throw ErrorHandler.getMappable(e, "error.msg.report.unknown.data.integrity.issue",
-                    "The report could not be generated because of a database error.", null, e);
+            throw ErrorHandler.getMappable(e, "error.msg.report.unknown.data.integrity.issue", e.getClass().getName(), null, e);
         }
     }
 
@@ -121,13 +114,11 @@ public class GenericDataServiceImpl implements GenericDataService {
             return new GenericResultsetData(columnHeaders, resultsetDataRows);
         } catch (DataAccessException e) {
             log.error("Reporting error: {}", e.getMessage());
-            throw ErrorHandler.getMappable(e, "error.msg.report.unknown.data.integrity.issue",
-                    "The report could not be generated because of a database error.", null, e);
+            throw ErrorHandler.getMappable(e, "error.msg.report.unknown.data.integrity.issue", e.getClass().getName(), null, e);
         }
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<ResultsetColumnHeaderData> fillResultsetColumnHeaders(final String tableName) {
         final SqlRowSet columnDefinitions = getTableMetaData(tableName);
         final List<IndexDetail> indexDefinitions = getDatatableIndexData(tableName);
@@ -184,7 +175,7 @@ public class GenericDataServiceImpl implements GenericDataService {
     }
 
     @NonNull
-    static List<ResultsetRowData> fillResultsetRowData(final SqlRowSet rs, final List<ResultsetColumnHeaderData> columnHeaders) {
+    private static List<ResultsetRowData> fillResultsetRowData(SqlRowSet rs, List<ResultsetColumnHeaderData> columnHeaders) {
         final SqlRowSetMetaData rsmd = rs.getMetaData();
         final List<ResultsetRowData> resultsetDataRows = new ArrayList<>();
         while (rs.next()) {
@@ -345,13 +336,21 @@ public class GenericDataServiceImpl implements GenericDataService {
      * Candidate for using caching there to get allowed 'column values' from code/codevalue tables
      */
     private List<ResultsetColumnValueData> retrieveCodeValues(final String codeName) {
-        final QMCode m = new QMCode("m");
-        final QMCodeValue v = new QMCodeValue("v");
-        final NumberExpression<Integer> id = v.id.coalesce(0);
-        final NumberExpression<Integer> score = v.codeScore.coalesce(0);
-        return this.queryFactory.select(id, score, v.codeValue).from(m).innerJoin(v).on(v.codeId.eq(m.id)).where(m.codeName.eq(codeName))
-                .orderBy(v.orderPosition.asc(), v.id.asc()).fetch().stream()
-                .map(row -> new ResultsetColumnValueData(row.get(id), row.get(v.codeValue), row.get(score))).toList();
+        final String sql = "select v.id, v.code_score, v.code_value from m_code m join m_code_value v on v.code_id = m.id where m.code_name = ? order by v.order_position, v.id";
+        final SqlRowSet rsValues = this.jdbcTemplate.queryForRowSet(sql, codeName); // NOSONAR
+
+        final List<ResultsetColumnValueData> columnValues = new ArrayList<>();
+
+        rsValues.beforeFirst();
+        while (rsValues.next()) {
+            final Integer id = rsValues.getInt("id");
+            final String codeValue = rsValues.getString("code_value");
+            final Integer score = rsValues.getInt("code_score");
+
+            columnValues.add(new ResultsetColumnValueData(id, codeValue, score));
+        }
+
+        return columnValues;
     }
 
     @SuppressWarnings("AvoidHidingCauseException")
