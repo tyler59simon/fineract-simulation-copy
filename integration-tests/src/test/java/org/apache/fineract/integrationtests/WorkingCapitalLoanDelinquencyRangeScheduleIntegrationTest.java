@@ -37,13 +37,12 @@ import org.apache.fineract.client.models.PostDelinquencyBucketResponse;
 import org.apache.fineract.client.models.PostDelinquencyRangeResponse;
 import org.apache.fineract.client.models.PutDelinquencyBucketResponse;
 import org.apache.fineract.client.models.WorkingCapitalLoanDelinquencyRangeScheduleData;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
+import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.loans.LoanTestLifecycleExtension;
+import org.apache.fineract.integrationtests.common.products.DelinquencyRangesHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDelinquencyRangeScheduleHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDisbursementTestBuilder;
@@ -56,9 +55,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 @Slf4j
 @ExtendWith(LoanTestLifecycleExtension.class)
 public class WorkingCapitalLoanDelinquencyRangeScheduleIntegrationTest {
-
-    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
-    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
 
     @Test
     public void testDelinquencyBucketWithMinPaymentValue() {
@@ -121,13 +117,13 @@ public class WorkingCapitalLoanDelinquencyRangeScheduleIntegrationTest {
         // Create a WC product linked to this delinquency bucket
         final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
         final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+        final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
         final Long productId = productHelper.createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                 .withShortName(uniqueShortName).withDelinquencyBucketId(bucketResponse.getResourceId()).build()).getResourceId();
         assertNotNull(productId);
 
         // Create a client and submit a WC loan
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+        final Long clientId = ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
         final WorkingCapitalLoanHelper applicationHelper = new WorkingCapitalLoanHelper();
         final Long loanId = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
                 .withClientId(clientId) //
@@ -166,7 +162,7 @@ public class WorkingCapitalLoanDelinquencyRangeScheduleIntegrationTest {
             // Create product with discount allowed and linked to delinquency bucket
             final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
             final String uniqueName = "WCL Product " + UUID.randomUUID().toString().substring(0, 8);
-            final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 8);
+            final String uniqueShortName = Utils.uniqueRandomStringGenerator("", 4);
             final Long productId = productHelper
                     .createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(uniqueName)
                             .withShortName(uniqueShortName).withDiscount(discount).withDelinquencyBucketId(bucketResponse.getResourceId())
@@ -174,7 +170,7 @@ public class WorkingCapitalLoanDelinquencyRangeScheduleIntegrationTest {
                     .getResourceId();
 
             // Create client and submit WC loan
-            final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
+            final Long clientId = ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
             final WorkingCapitalLoanHelper applicationHelper = new WorkingCapitalLoanHelper();
             final Long loanId = applicationHelper.submit(new WorkingCapitalLoanApplicationTestBuilder() //
                     .withClientId(clientId) //
@@ -216,9 +212,9 @@ public class WorkingCapitalLoanDelinquencyRangeScheduleIntegrationTest {
     }
 
     private List<Long> createDelinquencyRanges() {
-        final PostDelinquencyRangeResponse range1 = delinquencyHelper.createRange(new DelinquencyRangeRequest()
+        final PostDelinquencyRangeResponse range1 = DelinquencyRangesHelper.createRange(new DelinquencyRangeRequest()
                 .classification(Utils.randomStringGenerator("DLQ_R_", 10)).minimumAgeDays(1).maximumAgeDays(30).locale("en"));
-        final PostDelinquencyRangeResponse range2 = delinquencyHelper.createRange(new DelinquencyRangeRequest()
+        final PostDelinquencyRangeResponse range2 = DelinquencyRangesHelper.createRange(new DelinquencyRangeRequest()
                 .classification(Utils.randomStringGenerator("DLQ_R_", 10)).minimumAgeDays(31).maximumAgeDays(60).locale("en"));
         return List.of(range1.getResourceId(), range2.getResourceId());
     }

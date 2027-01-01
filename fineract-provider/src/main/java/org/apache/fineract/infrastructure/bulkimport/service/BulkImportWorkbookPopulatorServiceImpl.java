@@ -32,7 +32,6 @@ import org.apache.fineract.accounting.glaccount.service.GLAccountReadPlatformSer
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
 import org.apache.fineract.infrastructure.bulkimport.data.LookupMode;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.client.ClientDatatableImportService;
 import org.apache.fineract.infrastructure.bulkimport.populator.CenterSheetPopulator;
 import org.apache.fineract.infrastructure.bulkimport.populator.ChargeSheetPopulator;
 import org.apache.fineract.infrastructure.bulkimport.populator.ClientSheetPopulator;
@@ -84,9 +83,8 @@ import org.apache.fineract.organisation.office.service.OfficeReadPlatformService
 import org.apache.fineract.organisation.staff.data.StaffData;
 import org.apache.fineract.organisation.staff.service.StaffReadService;
 import org.apache.fineract.portfolio.charge.data.ChargeData;
-import org.apache.fineract.portfolio.charge.service.ChargeReadService;
+import org.apache.fineract.portfolio.charge.service.ChargeReadPlatformService;
 import org.apache.fineract.portfolio.client.data.ClientData;
-import org.apache.fineract.portfolio.client.domain.LegalForm;
 import org.apache.fineract.portfolio.client.service.ClientReadPlatformService;
 import org.apache.fineract.portfolio.fund.data.FundData;
 import org.apache.fineract.portfolio.fund.service.FundReadPlatformService;
@@ -146,10 +144,9 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
     private final CodeValueReadPlatformService codeValueReadPlatformService;
     private final SavingsProductReadPlatformService savingsProductReadPlatformService;
     private final ShareProductReadPlatformService shareProductReadPlatformService;
-    private final ChargeReadService chargeReadService;
+    private final ChargeReadPlatformService chargeReadPlatformService;
     private final DepositProductReadPlatformService depositProductReadPlatformService;
     private final RoleReadPlatformService roleReadPlatformService;
-    private final ClientDatatableImportService clientDatatableImportService;
 
     @Autowired
     public BulkImportWorkbookPopulatorServiceImpl(final PlatformSecurityContext context,
@@ -163,9 +160,10 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
             final SavingsAccountReadPlatformService savingsAccountReadPlatformService,
             final CodeValueReadPlatformService codeValueReadPlatformService,
             final SavingsProductReadPlatformService savingsProductReadPlatformService,
-            final ShareProductReadPlatformService shareProductReadPlatformService, final ChargeReadService chargeReadService,
+            final ShareProductReadPlatformService shareProductReadPlatformService,
+            final ChargeReadPlatformService chargeReadPlatformService,
             final DepositProductReadPlatformService depositProductReadPlatformService,
-            final RoleReadPlatformService roleReadPlatformService, final ClientDatatableImportService clientDatatableImportService) {
+            final RoleReadPlatformService roleReadPlatformService) {
         this.officeReadPlatformService = officeReadPlatformService;
         this.staffReadPlatformService = staffReadPlatformService;
         this.context = context;
@@ -182,8 +180,7 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
         this.codeValueReadPlatformService = codeValueReadPlatformService;
         this.savingsProductReadPlatformService = savingsProductReadPlatformService;
         this.shareProductReadPlatformService = shareProductReadPlatformService;
-        this.chargeReadService = chargeReadService;
-        this.clientDatatableImportService = clientDatatableImportService;
+        this.chargeReadPlatformService = chargeReadPlatformService;
         this.depositProductReadPlatformService = depositProductReadPlatformService;
         this.roleReadPlatformService = roleReadPlatformService;
     }
@@ -194,14 +191,9 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
             throw new PlatformApiDataValidationException(List.of(ApiParameterError.parameterError("error.msg.dateformat.mandatory",
                     "The parameter dateFormat is mandatory", "dateFormat")));
         }
-        if (entityType == null) {
-            throw new GeneralPlatformDomainRuleException("error.msg.given.entity.type.null", "Given Entity type is null");
-        }
         WorkbookPopulator populator = null;
-        // buildResponse(..) writes the workbook into the byte array of the response, so nothing reads it afterwards.
-        // It was never closed - not on the unknown-entity path, not when a populator threw, and not on success - so
-        // every template download left the POIFS file system of an HSSFWorkbook behind.
-        try (Workbook workbook = new HSSFWorkbook()) {
+        final Workbook workbook = new HSSFWorkbook();
+        if (entityType != null) {
             if (entityType.trim().equalsIgnoreCase(GlobalEntityType.CLIENTS_PERSON.toString())
                     || entityType.trim().equalsIgnoreCase(GlobalEntityType.CLIENTS_ENTITY.toString())) {
                 populator = populateClientWorkbook(entityType, officeId, staffId);
@@ -244,10 +236,8 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
             }
             populator.populate(workbook, dateFormat);
             return buildResponse(workbook, entityType);
-        } catch (final IOException e) {
-            LOG.error("Could not close the {} template workbook", entityType, e);
-            throw new GeneralPlatformDomainRuleException("error.msg.io.exception",
-                    "IO exception occurred while building the template: " + e.getMessage(), e);
+        } else {
+            throw new GeneralPlatformDomainRuleException("error.msg.given.entity.type.null", "Given Entity type is null");
         }
     }
 
@@ -270,13 +260,13 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
             List<CodeValueData> genderCodeValues = fetchCodeValuesByCodeName("Gender");
             return new ClientPersonWorkbookPopulator(new OfficeSheetPopulator(offices), new PersonnelSheetPopulator(staff, offices),
                     clientTypeCodeValues, genderCodeValues, clientClassification, addressTypesCodeValues, stateProvinceCodeValues,
-                    countryCodeValues, clientDatatableImportService.requiredDatatables(LegalForm.PERSON));
+                    countryCodeValues);
         } else if (entityType.trim().equalsIgnoreCase(GlobalEntityType.CLIENTS_ENTITY.toString())) {
             List<CodeValueData> constitutionCodeValues = fetchCodeValuesByCodeName("Constitution");
             List<CodeValueData> mainBusinessline = fetchCodeValuesByCodeName("Main Business Line");
             return new ClientEntityWorkbookPopulator(new OfficeSheetPopulator(offices), new PersonnelSheetPopulator(staff, offices),
                     clientTypeCodeValues, constitutionCodeValues, mainBusinessline, clientClassification, addressTypesCodeValues,
-                    stateProvinceCodeValues, countryCodeValues, clientDatatableImportService.requiredDatatables(LegalForm.ENTITY));
+                    stateProvinceCodeValues, countryCodeValues);
         }
         return null;
     }
@@ -311,13 +301,13 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
     }
 
     private List<ChargeData> fetchCharges() {
-        return this.chargeReadService.retrieveAllCharges();
+        return this.chargeReadPlatformService.retrieveAllCharges();
     }
 
     private List<StaffData> fetchStaff(final Long staffId) {
         List<StaffData> staff = null;
         if (staffId == null) {
-            staff = this.staffReadPlatformService.retrieveAllStaff(null, false, null);
+            staff = this.staffReadPlatformService.retrieveAllStaff(null, Boolean.FALSE, null);
         } else {
             staff = new ArrayList<>();
             staff.add(this.staffReadPlatformService.retrieveStaff(staffId));
@@ -558,7 +548,7 @@ public class BulkImportWorkbookPopulatorServiceImpl implements BulkImportWorkboo
     }
 
     private List<ChargeData> fetchChargesForShares() {
-        return chargeReadService.retrieveSharesApplicableCharges();
+        return chargeReadPlatformService.retrieveSharesApplicableCharges();
     }
 
     private List<ShareProductData> fetchSharedProducts() {
