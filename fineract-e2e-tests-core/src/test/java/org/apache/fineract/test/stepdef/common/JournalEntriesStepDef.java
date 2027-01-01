@@ -47,7 +47,6 @@ import org.apache.fineract.client.models.PostLoansResponse;
 import org.apache.fineract.test.data.TransactionType;
 import org.apache.fineract.test.factory.LoanRequestFactory;
 import org.apache.fineract.test.helper.ErrorMessageHelper;
-import org.apache.fineract.test.helper.PageReader;
 import org.apache.fineract.test.helper.Utils;
 import org.apache.fineract.test.stepdef.AbstractStepDef;
 import org.apache.fineract.test.support.TestContextKey;
@@ -221,7 +220,7 @@ public class JournalEntriesStepDef extends AbstractStepDef {
                 Map<String, Object> journalQueryParams = new HashMap<>();
                 journalQueryParams.put("transactionId", transactionId);
                 journalQueryParams.put("runningBalance", true);
-                journalEntryDataResponse = PageReader.readAllJournalEntries(journalEntriesApi(), journalQueryParams);
+                journalEntryDataResponse = journalEntriesApi().retrieveAllJournalEntries(journalQueryParams);
             } catch (Exception e) {
                 log.error("Exception", e);
             }
@@ -334,7 +333,7 @@ public class JournalEntriesStepDef extends AbstractStepDef {
             journalQueryParams.put("transactionId", transactionId);
             journalQueryParams.put("loanId", loanId);
             journalQueryParams.put("runningBalance", true);
-            journalEntryDataResponse = PageReader.readAllJournalEntries(journalEntriesApi(), journalQueryParams);
+            journalEntryDataResponse = journalEntriesApi().retrieveAllJournalEntries(journalQueryParams);
         } catch (Exception e) {
             log.error("Exception", e);
         }
@@ -382,7 +381,7 @@ public class JournalEntriesStepDef extends AbstractStepDef {
                 Map<String, Object> journalQueryParams = new HashMap<>();
                 journalQueryParams.put("transactionId", t);
                 journalQueryParams.put("runningBalance", true);
-                journalEntryDataResponse = PageReader.readAllJournalEntries(journalEntriesApi(), journalQueryParams);
+                journalEntryDataResponse = journalEntriesApi().retrieveAllJournalEntries(journalQueryParams);
             } catch (Exception e) {
                 log.error("Exception", e);
             }
@@ -452,7 +451,7 @@ public class JournalEntriesStepDef extends AbstractStepDef {
             Map<String, Object> journalQueryParams = new HashMap<>();
             journalQueryParams.put("transactionId", transactionId);
             journalQueryParams.put("runningBalance", true);
-            journalEntryDataResponse = PageReader.readAllJournalEntries(journalEntriesApi(), journalQueryParams);
+            journalEntryDataResponse = journalEntriesApi().retrieveAllJournalEntries(journalQueryParams);
         } catch (Exception e) {
             log.error("Exception", e);
         }
