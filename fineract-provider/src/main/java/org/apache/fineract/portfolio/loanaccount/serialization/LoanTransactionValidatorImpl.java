@@ -378,7 +378,7 @@ public class LoanTransactionValidatorImpl implements LoanTransactionValidator {
         throwExceptionIfValidationWarningsExist(dataValidationErrors);
     }
 
-    protected Set<String> getTransactionParametersForEdit() {
+    protected HashSet<String> getTransactionParametersForEdit() {
         return new HashSet<>(Arrays.asList("transactionDate", "transactionAmount", "externalId", "note", "locale", "dateFormat",
                 "paymentTypeId", "accountNumber", "checkNumber", "routingCode", "receiptNumber", "bankNumber",
                 LoanApiConstants.REVERSAL_EXTERNAL_ID_PARAMNAME));
@@ -592,8 +592,7 @@ public class LoanTransactionValidatorImpl implements LoanTransactionValidator {
         final Locale locale = this.fromApiJsonHelper.extractLocaleParameter(element.getAsJsonObject());
         final BigDecimal principal = this.fromApiJsonHelper
                 .extractBigDecimalNamed(LoanApiConstants.updatedDisbursementPrincipalParameterName, element, locale);
-        baseDataValidator.reset().parameter(LoanApiConstants.disbursementPrincipalParameterName).value(principal).notNull()
-                .zeroOrPositiveAmount();
+        baseDataValidator.reset().parameter(LoanApiConstants.disbursementPrincipalParameterName).value(principal).notNull();
 
         final BigDecimal approvedPrincipal = this.fromApiJsonHelper.extractBigDecimalNamed(LoanApiConstants.approvedLoanAmountParameterName,
                 element, locale);
@@ -864,7 +863,7 @@ public class LoanTransactionValidatorImpl implements LoanTransactionValidator {
     @Override
     public void validateRefund(final Loan loan, LoanTransactionType loanTransactionType, final LocalDate transactionDate,
             ScheduleGeneratorDTO scheduleGeneratorDTO) {
-        loanUtilService.checkClientOrGroupActive(loan);
+        checkClientOrGroupActive(loan);
         validateLoanNotClosedOrOverpaidForTransactions(loan, loanTransactionType);
         loanDownPaymentTransactionValidator.validateLoanStatusIsActiveOrFullyPaidOrOverpaid(loan);
         validateActivityNotBeforeClientOrGroupTransferDate(loan, transactionDate);
@@ -1029,7 +1028,7 @@ public class LoanTransactionValidatorImpl implements LoanTransactionValidator {
     protected Set<String> getRepaymentParameters() {
         return new HashSet<>(Arrays.asList("transactionDate", "transactionAmount", "externalId", "note", "locale", "dateFormat",
                 "paymentTypeId", "accountNumber", "checkNumber", "routingCode", "receiptNumber", "bankNumber", "loanId",
-                "numberOfRepayments", "interestRefundCalculation", "feeRefundCalculation"));
+                "numberOfRepayments", "interestRefundCalculation"));
     }
 
     @Override
@@ -1045,6 +1044,17 @@ public class LoanTransactionValidatorImpl implements LoanTransactionValidator {
             final String paymentDetailParameterValue = this.fromApiJsonHelper.extractStringNamed(paymentDetailParameterName, element);
             baseDataValidator.reset().parameter(paymentDetailParameterName).value(paymentDetailParameterValue).ignoreIfNull()
                     .notExceedingLengthOf(50);
+        }
+    }
+
+    private void checkClientOrGroupActive(final Loan loan) {
+        final Client client = loan.client();
+        if (client != null && client.isNotActive()) {
+            throw new ClientNotActiveException(client.getId());
+        }
+        final Group group = loan.group();
+        if (group != null && group.isNotActive()) {
+            throw new GroupNotActiveException(group.getId());
         }
     }
 
@@ -1140,7 +1150,7 @@ public class LoanTransactionValidatorImpl implements LoanTransactionValidator {
     }
 
     @Override
-    public void validateManualRefundTransaction(final String json) {
+    public void validateManualInterestRefundTransaction(final String json) {
         if (StringUtils.isBlank(json)) {
             throw new InvalidJsonException();
         }

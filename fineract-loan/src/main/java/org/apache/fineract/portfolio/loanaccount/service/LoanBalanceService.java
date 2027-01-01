@@ -23,7 +23,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.persistence.FlushModeHandler;
@@ -31,10 +30,8 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
-import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanCharge;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanCreditAllocationRule;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanDisbursementDetails;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanInstallmentCharge;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanRepaymentScheduleInstallment;
@@ -42,7 +39,7 @@ import org.apache.fineract.portfolio.loanaccount.domain.LoanRepaymentSchedulePro
 import org.apache.fineract.portfolio.loanaccount.domain.LoanSummary;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransaction;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionComparator;
-import org.apache.fineract.portfolio.loanproduct.domain.CreditAllocationStrategy;
+import org.apache.fineract.portfolio.loanproduct.domain.CreditAllocationTransactionType;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -78,13 +75,10 @@ public class LoanBalanceService {
                     totalPaidInRepayments = totalPaidInRepayments.minus(loanTransaction.getOverPaymentPortion(currency));
                 }
             } else if (loanTransaction.isChargeback()) {
-                final CreditAllocationStrategy creditAllocationStrategy = LoanCreditAllocationRule
-                        .resolveAllocationStrategy(loan.getCreditAllocationRules(), loanTransaction.getTypeOf());
-                final boolean overpaymentCoversPrincipalOnly = switch (creditAllocationStrategy) {
-                    case PRINCIPAL_ONLY -> true;
-                    case RULE_BASED -> false;
-                };
-                if (loanTransaction.getPrincipalPortion(currency).isZero() && overpaymentCoversPrincipalOnly) {
+                if (loanTransaction.getPrincipalPortion(currency).isZero() && loan.getCreditAllocationRules().stream() //
+                        .filter(car -> car.getTransactionType().equals(CreditAllocationTransactionType.CHARGEBACK)) //
+                        .findAny() //
+                        .isEmpty()) {
                     totalPaidInRepayments = totalPaidInRepayments.minus(loanTransaction.getOverPaymentPortion(currency));
                 }
             }
@@ -187,10 +181,8 @@ public class LoanBalanceService {
             } else if (loanTransaction.isChargeback() || loanTransaction.isCreditBalanceRefund()) {
                 Money transactionOutstanding = loanTransaction.getPrincipalPortion(loan.getCurrency());
                 if (loanTransaction.isOverPaid()) {
-                    // in case of advanced payment strategy and rule based creditAllocations the full amount is
-                    // recognized first
-                    if (loan.getCreditAllocationRules() != null && loan.getCreditAllocationRules().stream()
-                            .anyMatch(rule -> rule.getAllocationStrategy() == CreditAllocationStrategy.RULE_BASED)) {
+                    // in case of advanced payment strategy and creditAllocations the full amount is recognized first
+                    if (loan.getCreditAllocationRules() != null && !loan.getCreditAllocationRules().isEmpty()) {
                         Money payedPrincipal = loanTransaction.getLoanTransactionToRepaymentScheduleMappings().stream() //
                                 .map(mapping -> mapping.getPrincipalPortion(loan.getCurrency())) //
                                 .reduce(Money.zero(loan.getCurrency()), Money::plus);
@@ -223,7 +215,8 @@ public class LoanBalanceService {
         for (final LoanCharge charge : loan.getActiveCharges()) {
             if (charge.isOverdueInstallmentCharge()) {
                 charge.setActive(false);
-            } else if (charge.isTrancheDisbursementChargeOf(disbursementDetail)) {
+            } else if (charge.isTrancheDisbursementCharge() && disbursementDetail.getDisbursementDate()
+                    .equals(charge.getTrancheDisbursementCharge().getloanDisbursementDetails().actualDisbursementDate())) {
                 charge.resetToOriginal(loan.getCurrency());
             }
         }
@@ -234,29 +227,21 @@ public class LoanBalanceService {
     }
 
     public Money getReceivableInterest(final Loan loan, final LocalDate tillDate) {
-        return getReceivableInterest(loan, tillDate, null);
-    }
-
-    /**
-     * Interest accrued but not yet received or waived up to {@code tillDate}, leaving out {@code excludedTransaction}.
-     * An adjustment builds the replacement of a transaction before it reverses the original, so the original has to be
-     * left out explicitly for the replacement to see the balance it will actually apply to.
-     */
-    public Money getReceivableInterest(final Loan loan, final LocalDate tillDate, final LoanTransaction excludedTransaction) {
         Money receivableInterest = Money.zero(loan.getCurrency());
         for (final LoanTransaction transaction : loan.getLoanTransactions()) {
-            if (!Objects.equals(transaction, excludedTransaction) && transaction.isNotReversed() && !transaction.isRepaymentAtDisbursement()
-                    && !transaction.isDisbursement() && !DateUtils.isAfter(transaction.getTransactionDate(), tillDate)) {
+            if (transaction.isNotReversed() && !transaction.isRepaymentAtDisbursement() && !transaction.isDisbursement()
+                    && !DateUtils.isAfter(transaction.getTransactionDate(), tillDate)) {
                 if (transaction.isAccrual()) {
                     receivableInterest = receivableInterest.plus(transaction.getInterestPortion(loan.getCurrency()));
                 } else if (transaction.isRepaymentLikeType() || transaction.isInterestWaiver() || transaction.isAccrualAdjustment()) {
                     receivableInterest = receivableInterest.minus(transaction.getInterestPortion(loan.getCurrency()));
                 }
             }
+            if (receivableInterest.isLessThanZero()) {
+                receivableInterest = receivableInterest.zero();
+            }
         }
-        // Floor only the net balance: interest received before it is accrued (a repayment made before the accrual job
-        // posts that interest) offsets that later accrual instead of leaving it receivable.
-        return receivableInterest.isLessThanZero() ? receivableInterest.zero() : receivableInterest;
+        return receivableInterest;
     }
 
     public LoanRepaymentScheduleInstallment fetchLoanForeclosureDetail(final Loan loan, final LocalDate closureDate) {
@@ -351,8 +336,8 @@ public class LoanBalanceService {
         Money feeAccountedForCurrentPeriod = Money.zero(loan.getCurrency());
         int totalPeriodDays = DateUtils.getExactDifferenceInDays(installment.getFromDate(), installment.getDueDate());
         int tillDays = DateUtils.getExactDifferenceInDays(installment.getFromDate(), paymentDate);
-        Money interestForCurrentPeriod = Money.of(loan.getCurrency(),
-                calculateInterestForDays(totalPeriodDays, installment.getInterestCharged(loan.getCurrency()).getAmount(), tillDays));
+        Money interestForCurrentPeriod = Money.of(loan.getCurrency(), BigDecimal.valueOf(
+                calculateInterestForDays(totalPeriodDays, installment.getInterestCharged(loan.getCurrency()).getAmount(), tillDays)));
         Money interestAccountedForCurrentPeriod = installment.getInterestWaived(loan.getCurrency())
                 .plus(installment.getInterestPaid(loan.getCurrency()));
         for (LoanCharge loanCharge : loan.getLoanCharges()) {
@@ -392,11 +377,11 @@ public class LoanBalanceService {
         return balances;
     }
 
-    private BigDecimal calculateInterestForDays(final int daysInPeriod, final BigDecimal interest, final int days) {
-        if (interest.signum() == 0) {
-            return BigDecimal.ZERO;
+    private double calculateInterestForDays(final int daysInPeriod, final BigDecimal interest, final int days) {
+        if (interest.doubleValue() == 0) {
+            return 0;
         }
-        return interest.multiply(BigDecimal.valueOf(days)).divide(BigDecimal.valueOf(daysInPeriod), MoneyHelper.getMathContext());
+        return interest.doubleValue() / daysInPeriod * days;
     }
 
 }

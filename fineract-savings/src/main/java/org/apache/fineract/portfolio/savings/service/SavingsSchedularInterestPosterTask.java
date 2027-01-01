@@ -29,8 +29,6 @@ import org.apache.fineract.infrastructure.jobs.exception.JobExecutionException;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountData;
 
 /**
- * Task that posts the interest of savings accounts using the savings interest poster.
- *
  * @author manoj
  */
 
@@ -38,9 +36,9 @@ import org.apache.fineract.portfolio.savings.data.SavingsAccountData;
 @RequiredArgsConstructor
 public class SavingsSchedularInterestPosterTask implements Callable<Void> {
 
-    protected final SavingsSchedularInterestPoster interestPoster;
+    private final SavingsSchedularInterestPoster interestPoster;
     @Setter
-    protected FineractContext context;
+    private FineractContext context;
 
     @Override
     public Void call() throws JobExecutionException {
