@@ -30,7 +30,7 @@ import org.apache.fineract.client.models.PostLoansRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -51,34 +51,43 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
     private String externalId;
     private Long zeroInterestLoanId;
 
-    @BeforeAll
-    public void setupInterestPauseFixtures() {
+    @BeforeEach
+    public void initialize() {
         clientId = createClient();
+        externalId = UUID.randomUUID().toString();
         loanProductId = createLoanProduct(create4IProgressive().numberOfRepayments(NUMBER_OF_REPAYMENTS)
                 .interestRatePerPeriod(INTEREST_RATE_PER_PERIOD).principal(Double.parseDouble(LOAN_PRINCIPAL_AMOUNT)));
+        loanId = createLoan();
 
         Assertions.assertNotNull(loanProductId, "Loan Product ID should not be null after creation");
+        Assertions.assertNotNull(loanId, "Loan ID should not be null after creation");
+        Assertions.assertNotNull(externalId, "External Loan ID should not be null after creation");
     }
 
     @Test
-    public void testInterestPauseByLoanId_invalidRequests_shouldFail() {
-        createLoan();
+    public void testCreateInterestPauseByLoanId_validRequest_shouldSucceed() {
+        CommandProcessingResult response = loanHelper.createInterestPause(loanId, pause("2023-01-01", "2023-01-12"));
 
+        Assertions.assertNotNull(response);
+        Assertions.assertNotNull(response.getResourceId());
+    }
+
+    @Test
+    public void testCreateInterestPauseByLoanId_endDateBeforeStartDate_shouldFail() {
         assertPauseFails(403, "interest.pause.end.date.before.start.date",
                 () -> loanHelper.createInterestPause(loanId, pause("2024-12-05", "2023-01-12")));
+    }
+
+    @Test
+    public void testCreateInterestPauseByLoanId_startDateBeforeLoanStart_shouldFail() {
         assertPauseFails(403, "interest.pause.start.date.before.loan.start.date",
                 () -> loanHelper.createInterestPause(loanId, pause("2022-12-01", "2023-01-12")));
+    }
+
+    @Test
+    public void testCreateInterestPauseByLoanId_endDateAfterLoanMaturity_shouldFail() {
         assertPauseFails(403, "interest.pause.end.date.after.loan.maturity.date",
                 () -> loanHelper.createInterestPause(loanId, pause("2024-12-01", "2025-12-05")));
-        assertPauseFails(403, "error.msg.variation.not.found", () -> loanHelper.deleteInterestPause(loanId, NON_EXIST_LOAN_ID));
-
-        Long variationId = createPauseByLoanId("2023-01-01", "2023-01-12");
-
-        assertPauseFails(403, "interest.pause.end.date.before.start.date",
-                () -> loanHelper.updateInterestPause(loanId, variationId, pause("2023-03-01", "2023-01-12")));
-        assertPauseFails(403, "interest.pause.start.date.before.loan.start.date",
-                () -> loanHelper.updateInterestPause(loanId, variationId, pause("2022-12-01", "2023-01-12")));
-        assertPauseFails(404, "error.msg.loan.id.invalid", () -> loanHelper.deleteInterestPause(NON_EXIST_LOAN_ID, variationId));
     }
 
     @Test
@@ -88,33 +97,35 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testRetrieveInterestPausesByLoanId_shouldReturnData() {
-        createLoan();
         loanHelper.createInterestPause(loanId, pause("2023-01-01", "2023-01-12"));
 
         assertContainsPause(loanHelper.retrieveInterestPauses(loanId), "2023-01-01", "2023-01-12");
     }
 
     @Test
-    public void testInterestPauseByExternalLoanId_invalidRequests_shouldFail() {
-        createLoan();
+    public void testCreateInterestPauseByExternalLoanId_validRequest_shouldSucceed() {
+        CommandProcessingResult response = loanHelper.createInterestPauseByExternalId(externalId, pause("2023-01-01", "2023-01-12"));
 
+        Assertions.assertNotNull(response);
+        Assertions.assertNotNull(response.getResourceId());
+    }
+
+    @Test
+    public void testCreateInterestPauseByExternalLoanId_endDateBeforeStartDate_shouldFail() {
         assertPauseFails(403, "interest.pause.end.date.before.start.date",
                 () -> loanHelper.createInterestPauseByExternalId(externalId, pause("2023-01-01", "2022-01-12")));
+    }
+
+    @Test
+    public void testCreateInterestPauseByExternalLoanId_startDateBeforeLoanStart_shouldFail() {
         assertPauseFails(403, "interest.pause.start.date.before.loan.start.date",
                 () -> loanHelper.createInterestPauseByExternalId(externalId, pause("2022-12-01", "2024-12-05")));
+    }
+
+    @Test
+    public void testCreateInterestPauseByExternalLoanId_endDateAfterLoanMaturity_shouldFail() {
         assertPauseFails(403, "interest.pause.end.date.after.loan.maturity.date",
                 () -> loanHelper.createInterestPauseByExternalId(externalId, pause("2024-12-01", "2025-12-05")));
-        assertPauseFails(403, "error.msg.variation.not.found",
-                () -> loanHelper.deleteInterestPauseByExternalId(externalId, NON_EXIST_LOAN_ID));
-
-        Long variationId = createPauseByExternalId("2023-01-03", "2023-01-12");
-
-        assertPauseFails(403, "interest.pause.end.date.before.start.date",
-                () -> loanHelper.updateInterestPauseByExternalId(externalId, variationId, pause("2023-03-01", "2023-01-12")));
-        assertPauseFails(403, "interest.pause.start.date.before.loan.start.date",
-                () -> loanHelper.updateInterestPauseByExternalId(externalId, variationId, pause("2022-12-01", "2023-01-12")));
-        assertPauseFails(404, "error.msg.loan.external.id.invalid",
-                () -> loanHelper.deleteInterestPauseByExternalId(NON_EXIST_EXTERNAL_ID, variationId));
     }
 
     @Test
@@ -124,7 +135,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testRetrieveInterestPausesByExternalLoanId_shouldReturnData() {
-        createLoan();
         loanHelper.createInterestPauseByExternalId(externalId, pause("2023-01-01", "2023-01-12"));
 
         assertContainsPause(loanHelper.retrieveInterestPausesByExternalId(externalId), "2023-01-01", "2023-01-12");
@@ -132,7 +142,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByLoanId_overlapping_shouldFail() {
-        createLoan();
         Long variationId = createPauseByLoanId("2023-01-01", "2023-01-03");
         loanHelper.createInterestPause(loanId, pause("2023-01-08", "2023-01-10"));
 
@@ -142,7 +151,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByLoanId_overlapping_shouldNotFail() {
-        createLoan();
         Long variationId = createPauseByLoanId("2023-01-01", "2023-01-03");
         loanHelper.createInterestPause(loanId, pause("2023-01-08", "2023-01-10"));
 
@@ -154,7 +162,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByLoanId_overlapping_shouldFail2() {
-        createLoan();
         Long variationId = createPauseByLoanId("2023-01-01", "2023-01-06");
         loanHelper.createInterestPause(loanId, pause("2023-01-07", "2023-01-12"));
 
@@ -164,7 +171,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByLoanId_overlapping_shouldFail3() {
-        createLoan();
         Long variationId = createPauseByLoanId("2023-01-03", "2023-01-06");
         loanHelper.createInterestPause(loanId, pause("2023-01-07", "2023-01-12"));
 
@@ -174,7 +180,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByLoanId_validRequest_shouldSucceed() {
-        createLoan();
         Long variationId = createPauseByLoanId("2023-01-01", "2023-01-02");
 
         CommandProcessingResult updateResponse = loanHelper.updateInterestPause(loanId, variationId, pause("2023-01-03", "2023-01-04"));
@@ -184,8 +189,23 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
     }
 
     @Test
+    public void testUpdateInterestPauseByLoanId_endDateBeforeStartDate_shouldFail() {
+        Long variationId = createPauseByLoanId("2023-01-01", "2023-01-12");
+
+        assertPauseFails(403, "interest.pause.end.date.before.start.date",
+                () -> loanHelper.updateInterestPause(loanId, variationId, pause("2023-03-01", "2023-01-12")));
+    }
+
+    @Test
+    public void testUpdateInterestPauseByLoanId_startDateBeforeLoanStart_shouldFail() {
+        Long variationId = createPauseByLoanId("2023-01-01", "2023-01-12");
+
+        assertPauseFails(403, "interest.pause.start.date.before.loan.start.date",
+                () -> loanHelper.updateInterestPause(loanId, variationId, pause("2022-12-01", "2023-01-12")));
+    }
+
+    @Test
     public void testDeleteInterestPauseByLoanId_validRequest_shouldSucceed() {
-        createLoan();
         Long variationId = createPauseByLoanId("2023-01-01", "2023-01-12");
 
         loanHelper.deleteInterestPause(loanId, variationId);
@@ -194,8 +214,19 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
     }
 
     @Test
+    public void testDeleteInterestPauseByLoanId_nonExistentVariation_shouldFail() {
+        assertPauseFails(403, "error.msg.variation.not.found", () -> loanHelper.deleteInterestPause(loanId, NON_EXIST_LOAN_ID));
+    }
+
+    @Test
+    public void testDeleteInterestPauseByLoanId_invalidLoanId_shouldFail() {
+        Long variationId = createPauseByLoanId("2023-01-01", "2023-01-12");
+
+        assertPauseFails(404, "error.msg.loan.id.invalid", () -> loanHelper.deleteInterestPause(NON_EXIST_LOAN_ID, variationId));
+    }
+
+    @Test
     public void testUpdateInterestPauseByExternalId_validRequest_shouldSucceed() {
-        createLoan();
         Long variationId = createPauseByExternalId("2023-01-01", "2023-01-02");
 
         CommandProcessingResult updateResponse = loanHelper.updateInterestPauseByExternalId(externalId, variationId,
@@ -207,7 +238,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByExternalId_overlapping_shouldFail() {
-        createLoan();
         Long variationId = createPauseByExternalId("2023-01-01", "2023-01-06");
         loanHelper.createInterestPauseByExternalId(externalId, pause("2023-01-07", "2023-01-12"));
 
@@ -217,7 +247,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByExternalId_overlapping_shouldFail2() {
-        createLoan();
         Long variationId = createPauseByExternalId("2023-01-01", "2023-01-06");
         loanHelper.createInterestPauseByExternalId(externalId, pause("2023-01-07", "2023-01-12"));
 
@@ -227,7 +256,6 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
 
     @Test
     public void testUpdateInterestPauseByExternalId_overlapping_shouldFail3() {
-        createLoan();
         Long variationId = createPauseByExternalId("2023-01-03", "2023-01-06");
         loanHelper.createInterestPauseByExternalId(externalId, pause("2023-01-07", "2023-01-12"));
 
@@ -236,13 +264,42 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
     }
 
     @Test
+    public void testUpdateInterestPauseByExternalId_endDateBeforeStartDate_shouldFail() {
+        Long variationId = createPauseByExternalId("2023-01-03", "2023-01-12");
+
+        assertPauseFails(403, "interest.pause.end.date.before.start.date",
+                () -> loanHelper.updateInterestPauseByExternalId(externalId, variationId, pause("2023-03-01", "2023-01-12")));
+    }
+
+    @Test
+    public void testUpdateInterestPauseByExternalId_startDateBeforeLoanStart_shouldFail() {
+        Long variationId = createPauseByExternalId("2023-01-03", "2023-01-12");
+
+        assertPauseFails(403, "interest.pause.start.date.before.loan.start.date",
+                () -> loanHelper.updateInterestPauseByExternalId(externalId, variationId, pause("2022-12-01", "2023-01-12")));
+    }
+
+    @Test
     public void testDeleteInterestPauseByExternalId_validRequest_shouldSucceed() {
-        createLoan();
         Long variationId = createPauseByExternalId("2023-01-03", "2023-01-12");
 
         loanHelper.deleteInterestPauseByExternalId(externalId, variationId);
 
         assertDoesNotContainPause(loanHelper.retrieveInterestPausesByExternalId(externalId), variationId);
+    }
+
+    @Test
+    public void testDeleteInterestPauseByExternalId_nonExistentVariation_shouldFail() {
+        assertPauseFails(403, "error.msg.variation.not.found",
+                () -> loanHelper.deleteInterestPauseByExternalId(externalId, NON_EXIST_LOAN_ID));
+    }
+
+    @Test
+    public void testDeleteInterestPauseByExternalId_invalidExternalId_shouldFail() {
+        Long variationId = createPauseByExternalId("2023-01-03", "2023-01-12");
+
+        assertPauseFails(404, "error.msg.loan.external.id.invalid",
+                () -> loanHelper.deleteInterestPauseByExternalId(NON_EXIST_EXTERNAL_ID, variationId));
     }
 
     @Test
@@ -302,8 +359,7 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
         });
     }
 
-    private void createLoan() {
-        externalId = UUID.randomUUID().toString();
+    private Long createLoan() {
         PostLoansRequest request = applyLP2ProgressiveLoanRequest(clientId, loanProductId, LOAN_START_DATE,
                 Double.parseDouble(LOAN_PRINCIPAL_AMOUNT), INTEREST_RATE_PER_PERIOD, NUMBER_OF_REPAYMENTS,
                 r -> r.repaymentEvery(1).repaymentFrequencyType(LoanTestData.RepaymentFrequencyType.DAYS)
@@ -312,7 +368,7 @@ public class LoanInterestPauseApiTest extends FeignLoanTestBase {
         Long newLoanId = applyForLoan(request);
         approveLoan(newLoanId, approveLoanRequest(Double.parseDouble(LOAN_PRINCIPAL_AMOUNT), LOAN_START_DATE));
         disburseLoan(newLoanId, new BigDecimal(LOAN_PRINCIPAL_AMOUNT), LOAN_START_DATE);
-        loanId = newLoanId;
+        return newLoanId;
     }
 
     private Long createPauseByLoanId(String startDate, String endDate) {

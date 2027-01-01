@@ -22,20 +22,23 @@ import java.util.concurrent.LinkedBlockingQueue;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.fineract.cob.exceptions.LockedReadException;
 import org.apache.fineract.cob.service.BeforeStepLockingItemReaderHelper;
+import org.apache.fineract.portfolio.loanaccount.exception.LoanNotFoundException;
+import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoan;
+import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapitalLoanRepository;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.batch.core.listener.StepExecutionListener;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.item.ItemReader;
 
-/**
- * Hands the ids of the loans to close to the writer, which loads each loan itself; see
- * {@code AbstractAccountItemReader} for why reading touches no database.
- */
+@Slf4j
 @RequiredArgsConstructor
-public class WorkingCapitalLoanCOBWorkerItemReader implements ItemReader<Long>, StepExecutionListener {
+public class WorkingCapitalLoanCOBWorkerItemReader implements ItemReader<WorkingCapitalLoan>, StepExecutionListener {
 
+    private final WorkingCapitalLoanRepository repository;
     private final BeforeStepLockingItemReaderHelper itemReaderHelper;
 
     @Setter(AccessLevel.PROTECTED)
@@ -43,12 +46,21 @@ public class WorkingCapitalLoanCOBWorkerItemReader implements ItemReader<Long>, 
 
     @Nullable
     @Override
-    public Long read() {
-        return remainingData.poll();
+    public WorkingCapitalLoan read() throws Exception {
+        final Long loanId = remainingData.poll();
+        if (loanId != null) {
+            try {
+                return repository.findById(loanId).orElseThrow(() -> new LoanNotFoundException(loanId));
+            } catch (Exception e) {
+                throw new LockedReadException(loanId, e);
+            }
+        }
+        return null;
     }
 
     @Override
     public void beforeStep(@NonNull StepExecution stepExecution) {
         setRemainingData(itemReaderHelper.filterRemainingData(stepExecution));
     }
+
 }

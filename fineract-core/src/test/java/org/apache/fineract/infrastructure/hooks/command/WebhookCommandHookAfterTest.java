@@ -37,9 +37,8 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.fineract.command.core.Command;
-import org.apache.fineract.command.core.CommandContext;
+import org.apache.fineract.command.core.HookableCommand;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
-import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.hooks.event.HookEvent;
 import org.apache.fineract.infrastructure.hooks.event.HookEventSource;
@@ -72,8 +71,7 @@ class WebhookCommandHookAfterTest {
         when(user.getId()).thenReturn(1L);
         when(user.getUsername()).thenReturn("mifos");
         when(user.getDisplayName()).thenReturn("App Administrator");
-        underTest = new WebhookCommandHookAfter(
-                new WebhookCommandEventPublisher(context, eventPublisher, mapper, mock(ErrorHandler.class)));
+        underTest = new WebhookCommandHookAfter(context, eventPublisher, mapper);
     }
 
     @AfterEach
@@ -85,10 +83,10 @@ class WebhookCommandHookAfterTest {
     }
 
     @Test
-    void shouldPublishHookEventForCommand() {
+    void shouldPublishHookEventForHookableCommand() {
         final TestResponse response = new TestResponse(7L);
 
-        underTest.onAfter(afterContext(documentCommand(), response));
+        underTest.onAfter(hookableCommand(), response);
 
         final HookEvent event = publishedEvent();
         final HookEventSource source = (HookEventSource) event.getSource();
@@ -113,7 +111,7 @@ class WebhookCommandHookAfterTest {
 
     @Test
     void shouldExposeOfficeAndClientAtTopLevelOfPayload() {
-        underTest.onAfter(afterContext(documentCommand(), new TestClientResponse(7L, 2L, 3L)));
+        underTest.onAfter(hookableCommand(), new TestClientResponse(7L, 2L, 3L));
 
         final JsonNode payload = mapper.readTree(publishedEvent().getPayload());
         assertEquals(2L, payload.get("officeId").asLong());
@@ -124,22 +122,20 @@ class WebhookCommandHookAfterTest {
     }
 
     @Test
-    void shouldPublishHookEventForEveryCommand() {
-        final Command<Object> command = new TestStaffCommand();
-        command.setPayload(new TestRequest("staff", null));
+    void shouldIgnoreCommandThatIsNotHookable() {
+        final Command<Object> command = new Command<>();
+        command.setPayload(new TestRequest("contract.pdf", null));
 
-        underTest.onAfter(afterContext(command, new TestResponse(7L)));
+        underTest.onAfter(command, new TestResponse(7L));
 
-        final HookEventSource source = (HookEventSource) publishedEvent().getSource();
-        assertEquals("STAFF", source.getEntityName());
-        assertEquals("CREATE", source.getActionName());
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
     void shouldDeferPublicationUntilEnclosingTransactionCommits() {
         TransactionSynchronizationManager.initSynchronization();
 
-        underTest.onAfter(afterContext(documentCommand(), new TestResponse(7L)));
+        underTest.onAfter(hookableCommand(), new TestResponse(7L));
 
         verifyNoInteractions(eventPublisher);
 
@@ -152,7 +148,7 @@ class WebhookCommandHookAfterTest {
     void shouldNotFailCommandWhenPublishingFails() {
         doThrow(new IllegalStateException("listener failed")).when(eventPublisher).publishEvent(any(HookEvent.class));
 
-        assertDoesNotThrow(() -> underTest.onAfter(afterContext(documentCommand(), new TestResponse(7L))));
+        assertDoesNotThrow(() -> underTest.onAfter(hookableCommand(), new TestResponse(7L)));
     }
 
     private HookEvent publishedEvent() {
@@ -161,35 +157,21 @@ class WebhookCommandHookAfterTest {
         return captor.getValue();
     }
 
-    private static Command<Object> documentCommand() {
-        final TestDocumentCommand command = new TestDocumentCommand();
+    private static Command<Object> hookableCommand() {
+        final TestHookableCommand command = new TestHookableCommand();
         command.setPayload(new TestRequest("contract.pdf", new ByteArrayInputStream(new byte[] { 1, 2, 3 })));
         return command;
     }
 
-    /** A command that declares nothing but its names, like every command migrated to the new command processing. */
-    private static final class TestStaffCommand extends Command<Object> {
+    private static final class TestHookableCommand extends Command<Object> implements HookableCommand {
 
         @Override
-        public String entityName() {
-            return "STAFF";
-        }
-
-        @Override
-        public String actionName() {
-            return "CREATE";
-        }
-    }
-
-    private static final class TestDocumentCommand extends Command<Object> {
-
-        @Override
-        public String entityName() {
+        public String hookEntityName() {
             return "DOCUMENT";
         }
 
         @Override
-        public String actionName() {
+        public String hookActionName() {
             return "CREATE";
         }
     }
@@ -201,10 +183,5 @@ class WebhookCommandHookAfterTest {
     }
 
     private record TestClientResponse(Long resourceId, Long officeId, Long clientId) {
-    }
-
-    /** The hook takes the context now, so the command and its result are handed over together. */
-    private static CommandContext<Object, Object> afterContext(Command<Object> command, Object response) {
-        return CommandContext.<Object, Object>builder().command(command).response(response).build();
     }
 }
