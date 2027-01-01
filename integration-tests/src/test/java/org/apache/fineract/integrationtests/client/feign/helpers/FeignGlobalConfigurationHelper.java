@@ -32,10 +32,9 @@ import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.GetGlobalConfigurationsResponse;
 import org.apache.fineract.client.models.GlobalConfigurationPropertyData;
 import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
-import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
-import org.apache.fineract.integrationtests.common.BusinessDatePin;
 import org.apache.fineract.integrationtests.common.GlobalConfigurationHelper;
 
+@SuppressWarnings("rawtypes")
 @Slf4j
 public class FeignGlobalConfigurationHelper {
 
@@ -64,7 +63,8 @@ public class FeignGlobalConfigurationHelper {
     }
 
     public void updateConfigurationByName(String configName, boolean enabled) {
-        updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().enabled(enabled));
+        ok(() -> fineractClient.globalConfiguration().updateConfigurationByName(configName,
+                new PutGlobalConfigurationsRequest().enabled(enabled)));
     }
 
     public void manageConfigurations(String configName, boolean enabled) {
@@ -73,11 +73,6 @@ public class FeignGlobalConfigurationHelper {
     }
 
     public void updateGlobalConfiguration(String configName, PutGlobalConfigurationsRequest request) {
-        if (GlobalConfigurationConstants.ENABLE_BUSINESS_DATE.equals(configName) && Boolean.FALSE.equals(request.getEnabled())) {
-            // Business date stays pinned for the whole run, so that tests never depend on the wall clock
-            BusinessDatePin.restore();
-            return;
-        }
         ok(() -> fineractClient.globalConfiguration().updateConfigurationByName(configName, request));
     }
 
@@ -122,11 +117,11 @@ public class FeignGlobalConfigurationHelper {
 
     /** Restores every modifiable global configuration to its default so a test cannot leak state into the next one. */
     public void resetAllDefaultGlobalConfigurations() {
-        Map<String, Map<String, Object>> defaults = defaultsByName();
+        Map<String, HashMap> defaults = defaultsByName();
 
         int changedNo = 0;
         for (GlobalConfigurationPropertyData actual : getConfigurationList()) {
-            Map<String, Object> expected = defaults.get(actual.getName());
+            HashMap expected = defaults.get(actual.getName());
             if (expected == null) {
                 throw new IllegalStateException("Global configuration '" + actual.getName()
                         + "' found in database but not in integration test defaults. "
@@ -145,19 +140,18 @@ public class FeignGlobalConfigurationHelper {
         }
         log.info("--------------------------------- UPDATED GLOBAL CONFIG ENTRY SIZE: {} ---------------------------------------------",
                 changedNo);
-        BusinessDatePin.restore();
     }
 
     /** Fails the test class if any global configuration is left away from its default. */
     public void verifyAllDefaultGlobalConfigurations() {
-        Map<String, Map<String, Object>> expectedByName = defaultsByName();
+        Map<String, HashMap> expectedByName = defaultsByName();
         List<GlobalConfigurationPropertyData> actualConfigurations = getConfigurationList();
 
         assertEquals(expectedByName.size(), actualConfigurations.size(), "Unexpected number of global configurations");
 
         for (GlobalConfigurationPropertyData actual : actualConfigurations) {
             String configName = actual.getName();
-            Map<String, Object> expected = expectedByName.get(configName);
+            HashMap expected = expectedByName.get(configName);
             assertNotNull(expected, "Configuration found in API but not in expected defaults: " + configName);
 
             final String assertionFailedMessage = "Assertion failed for configName:<" + configName + ">";
@@ -168,15 +162,15 @@ public class FeignGlobalConfigurationHelper {
         }
     }
 
-    private static Map<String, Map<String, Object>> defaultsByName() {
-        Map<String, Map<String, Object>> defaultsByName = new HashMap<>();
-        for (Map<String, Object> config : GlobalConfigurationHelper.getAllDefaultGlobalConfigurations()) {
+    private static Map<String, HashMap> defaultsByName() {
+        Map<String, HashMap> defaultsByName = new HashMap<>();
+        for (HashMap config : GlobalConfigurationHelper.getAllDefaultGlobalConfigurations()) {
             defaultsByName.put((String) config.get("name"), config);
         }
         return defaultsByName;
     }
 
-    private static boolean isMatching(Map<String, Object> expected, GlobalConfigurationPropertyData actual) {
+    private static boolean isMatching(HashMap expected, GlobalConfigurationPropertyData actual) {
         return expected.get("name").equals(actual.getName()) && expected.get("value").equals(actual.getValue())
                 && expected.get("enabled").equals(actual.getEnabled()) && expected.get("trapDoor").equals(actual.getTrapDoor());
     }
