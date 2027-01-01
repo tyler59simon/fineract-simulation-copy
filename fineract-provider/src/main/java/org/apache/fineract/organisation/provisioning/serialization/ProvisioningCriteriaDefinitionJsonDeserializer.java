@@ -172,11 +172,10 @@ public class ProvisioningCriteriaDefinitionJsonDeserializer implements Provision
         }
 
         // if the param present, then we should have the loan product ids. If
-        // not, the update leaves the criteria's loan products unchanged; an
-        // explicit null is refused
-        final JsonArray jsonloanProducts = extractUpdatedArray(ProvisioningCriteriaConstants.JSON_LOANPRODUCTS_PARAM, element,
-                baseDataValidator);
-        if (jsonloanProducts != null) {
+        // not we will load all loan products
+        if (this.fromApiJsonHelper.parameterExists(ProvisioningCriteriaConstants.JSON_LOANPRODUCTS_PARAM, element)) {
+            JsonArray jsonloanProducts = this.fromApiJsonHelper.extractJsonArrayNamed(ProvisioningCriteriaConstants.JSON_LOANPRODUCTS_PARAM,
+                    element);
             baseDataValidator.reset().parameter(ProvisioningCriteriaConstants.JSON_LOANPRODUCTS_PARAM).value(jsonloanProducts)
                     .jsonArrayNotEmpty();
             // check for unsupported params
@@ -190,9 +189,9 @@ public class ProvisioningCriteriaDefinitionJsonDeserializer implements Provision
             }
         }
 
-        final JsonArray jsonProvisioningCriteria = extractUpdatedArray(ProvisioningCriteriaConstants.JSON_PROVISIONING_DEFINITIONS_PARAM,
-                element, baseDataValidator);
-        if (jsonProvisioningCriteria != null) {
+        if (this.fromApiJsonHelper.parameterExists(ProvisioningCriteriaConstants.JSON_PROVISIONING_DEFINITIONS_PARAM, element)) {
+            JsonArray jsonProvisioningCriteria = this.fromApiJsonHelper
+                    .extractJsonArrayNamed(ProvisioningCriteriaConstants.JSON_PROVISIONING_DEFINITIONS_PARAM, element);
             baseDataValidator.reset().parameter(ProvisioningCriteriaConstants.JSON_PROVISIONING_DEFINITIONS_PARAM)
                     .value(jsonProvisioningCriteria).jsonArrayNotEmpty();
             for (int i = 0; i < jsonProvisioningCriteria.size(); i++) {
@@ -240,20 +239,4 @@ public class ProvisioningCriteriaDefinitionJsonDeserializer implements Provision
 
     }
 
-    /**
-     * Reads an array parameter of an update. A parameter that is left out returns null, so the stored value is kept. An
-     * explicit JSON null is refused as a missing mandatory value, instead of failing when it is read as an array.
-     */
-    private JsonArray extractUpdatedArray(final String parameterName, final JsonElement element,
-            final DataValidatorBuilder baseDataValidator) {
-        final JsonElement value = element.getAsJsonObject().get(parameterName);
-        if (value == null) {
-            return null;
-        }
-        if (value.isJsonNull()) {
-            baseDataValidator.reset().parameter(parameterName).value(null).notNull();
-            return null;
-        }
-        return this.fromApiJsonHelper.extractJsonArrayNamed(parameterName, element);
-    }
 }

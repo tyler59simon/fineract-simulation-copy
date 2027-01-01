@@ -102,11 +102,8 @@ public class ProvisioningTransactionHelper {
                 .retrieveProvisioningEntriesLoanProducts(provisioningEntry, null, null, null, null, null));
     }
 
-    // The maximum number of rows that the API gives in one page.
-    private static final Integer MAX_PAGE_LIMIT = 100;
-
     public PageProvisioningEntryData retrieveAllProvisioningEntries() {
         return ok(() -> FineractFeignClientHelper.getFineractFeignClient().provisioningEntries()
-                .retrieveAllProvisioningEntries((Integer) null, MAX_PAGE_LIMIT));
+                .retrieveAllProvisioningEntries((Integer) null, (Integer) null));
     }
 }
