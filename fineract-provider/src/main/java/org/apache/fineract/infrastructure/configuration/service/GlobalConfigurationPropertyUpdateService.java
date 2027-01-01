@@ -18,13 +18,6 @@
  */
 package org.apache.fineract.infrastructure.configuration.service;
 
-import static org.apache.fineract.query.QMLoan.mLoan;
-import static org.apache.fineract.query.QMSavingsAccount.mSavingsAccount;
-import static org.apache.fineract.query.QMShareAccount.mShareAccount;
-
-import com.querydsl.core.types.dsl.BooleanExpression;
-import com.querydsl.sql.SQLExpressions;
-import com.querydsl.sql.SQLQueryFactory;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -38,13 +31,14 @@ import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurati
 import org.apache.fineract.infrastructure.configuration.exception.GlobalConfigurationPropertyCannotBeModfied;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.security.exception.ForcePasswordResetException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 @Service
 @AllArgsConstructor
 public class GlobalConfigurationPropertyUpdateService {
 
-    private final SQLQueryFactory queryFactory;
+    private final JdbcTemplate jdbcTemplate;
     private final GlobalConfigurationDataValidator globalConfigurationDataValidator;
 
     public Map<String, Object> update(final GlobalConfigurationProperty property, final JsonCommand command) {
@@ -102,8 +96,9 @@ public class GlobalConfigurationPropertyUpdateService {
     }
 
     private boolean isAnyProductAlreadyCreated() {
-        final BooleanExpression productsExist = SQLExpressions.selectOne().from(mLoan).exists()
-                .or(SQLExpressions.selectOne().from(mSavingsAccount).exists()).or(SQLExpressions.selectOne().from(mShareAccount).exists());
-        return BooleanUtils.isTrue(queryFactory.select(productsExist.as("products_exist")).fetchOne());
+        String productExistenceSql = "SELECT EXISTS (SELECT 1 FROM m_loan) OR EXISTS (SELECT 1 FROM m_savings_account) OR"
+                + " EXISTS (SELECT 1 FROM m_share_account) AS products_exist";
+        Boolean productsExist = this.jdbcTemplate.queryForObject(productExistenceSql, Boolean.class);
+        return BooleanUtils.isTrue(productsExist);
     }
 }

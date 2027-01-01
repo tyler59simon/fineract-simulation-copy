@@ -22,27 +22,26 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
-import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType;
 import org.apache.fineract.portfolio.workingcapitalloan.accounting.WorkingCapitalLoanAccountingProcessor;
+import org.apache.fineract.portfolio.workingcapitalloan.data.TransactionDateAndAmountHolder;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoan;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanBalance;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanCharge;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanLifecycleStateMachine;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanTransaction;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanTransactionAllocation;
-import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanTransactionComparator;
 import org.apache.fineract.portfolio.workingcapitalloan.domain.WorkingCapitalLoanTransactionFinder;
 import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapitalLoanBalanceRepository;
 import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapitalLoanChargePaidByRepository;
 import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapitalLoanChargeRepository;
 import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapitalLoanTransactionAllocationRepository;
 import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapitalLoanTransactionRepository;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -91,12 +90,11 @@ public class WorkingCapitalLoanTransactionProcessor {
         // A backdated transaction that can reshuffle later allocations is handed straight to reprocessing, which
         // allocates this transaction as part of the replay. Charges reshuffle across the whole history (full rebuild);
         // charge-free overpayment reshuffles only from the insertion point on (suffix rebuild). A money-mover before an
-        // active charge-off also goes through reprocessing so the charge-off snapshot and routing can be restated, and
-        // so does one before an active chargeback, whose split depends on the overpayment in front of it.
+        // active charge-off also goes through reprocessing so the charge-off snapshot and routing can be restated.
         // Either way, computing an incremental allocation first would only be rewound and redone.
         final boolean affectsChargeOffSnapshot = transactionFinder.isBeforeActiveChargeOff(loan, transaction);
-        final boolean reprocessRebuildsEverything = backdated && (!charges.isEmpty() || isLoanOverpaidWithCurrentTransaction
-                || affectsChargeOffSnapshot || transactionFinder.isBeforeActiveChargeback(loan, transaction));
+        final boolean reprocessRebuildsEverything = backdated
+                && (!charges.isEmpty() || isLoanOverpaidWithCurrentTransaction || affectsChargeOffSnapshot);
 
         final WorkingCapitalLoanDelinquencyClassificationMode delinquencyClassification;
         if (reprocessRebuildsEverything) {
@@ -173,9 +171,6 @@ public class WorkingCapitalLoanTransactionProcessor {
             final LocalDate transactionDate, final BigDecimal transactionAmount) {
         // Breach schedule is maintained incrementally here; reprocessing does not rebuild it.
         breachScheduleService.applyRepayment(loan, transactionDate, transactionAmount);
-        // A backdated repayment can use up a later chargeback, which then does not extend the schedules any more.
-        // It can also pay the loan off before a later chargeback, which then starts a period.
-        breachScheduleService.syncPeriodsWithChargebacksAfterMaturity(loan);
 
         stateMachine.determineAndTransition(loan, transactionDate);
         recalculateOverpaidOnDate(loan, transaction);
@@ -190,8 +185,8 @@ public class WorkingCapitalLoanTransactionProcessor {
      * Re-derives {@code overpaidOnDate}, correcting the optimistic value the lifecycle state machine stamps when a loan
      * first becomes overpaid.
      * <p>
-     * The rule is: the first day of the current overpaid period, as {@link #findStartOfCurrentOverpayment} finds it --
-     * the first day money was actually on the loan in excess of what was due, and stayed on it since. That is not the
+     * The rule is: the date of the earliest non-reversed repayment-like transaction whose allocation carries an
+     * overpayment portion -- the first day money was actually on the loan in excess of what was due. That is not the
      * same as the date of whichever transaction triggered the transition, which is all the state machine knows. Two
      * cases make them differ:
      * <ul>
@@ -208,10 +203,6 @@ public class WorkingCapitalLoanTransactionProcessor {
      * clamp in {@code WorkingCapitalLoanWritePlatformServiceImpl.updateBalanceForDiscountChange}, before that path
      * reprocessed allocations, has no transaction carrying an overpayment portion at all -- its date is left as the
      * backfill found it, which for those rows is null.
-     * <p>
-     * A transaction after the stored date cannot move the start of the current overpaid period either: a repayment only
-     * adds to an overpayment that already exists, and a refund or a chargeback that ends the overpayment leaves the
-     * loan not overpaid, which returns before the guard.
      */
     public void recalculateOverpaidOnDate(final WorkingCapitalLoan loan, final WorkingCapitalLoanTransaction transaction) {
         // Mirrors determineAndTransition's own tolerance of a not-yet-established status: it returns without
@@ -226,119 +217,11 @@ public class WorkingCapitalLoanTransactionProcessor {
         if (!storedDateMayBeStale) {
             return;
         }
-        rederiveOverpaidOnDate(loan);
-    }
-
-    /**
-     * Sets the overpaid-on date of an overpaid loan to the first day of its current overpaid period. This method does
-     * not use the guard of {@link #recalculateOverpaidOnDate(WorkingCapitalLoan, WorkingCapitalLoanTransaction)}. Use
-     * it when the state machine can have set the business date on a loan that was overpaid before, for example after
-     * the undo of a chargeback. When the history shows no overpaid period, the date does not change.
-     */
-    public void rederiveOverpaidOnDate(final WorkingCapitalLoan loan) {
-        if (loan.getLoanStatus() == null || !loan.getLoanStatus().isOverpaid()) {
-            return;
-        }
-        final List<WorkingCapitalLoanTransaction> transactions = transactionRepository
-                .findByWcLoan_IdOrderByTransactionDateAscIdAsc(loan.getId());
-        findStartOfCurrentOverpayment(transactions).ifPresent(loan::setOverpaidOnDate);
-    }
-
-    /**
-     * Finds the first day of the current overpaid period from the stored allocations.
-     * <p>
-     * The first repayment with an overpayment portion is not always the start of the current period. A refund or a
-     * chargeback can use all of its overpayment, and a later repayment can then make the loan overpaid again. A
-     * discount fee adjustment can also make the loan overpaid, on a day after the last repayment.
-     *
-     * @return the start date of the overpaid period that is open at the end of the history, or empty when the loan has
-     *         no excess at the end
-     */
-    static Optional<LocalDate> findStartOfCurrentOverpayment(final List<WorkingCapitalLoanTransaction> transactions) {
-        final List<WorkingCapitalLoanTransaction> history = activeInReplayOrder(transactions);
-        return findStartOfOpenPeriod(history, 0, excess -> excess.signum() > 0);
-    }
-
-    /**
-     * Finds the day on which the loan was settled: the date of the last repayment that paid a due amount, or a later
-     * date when the loan needed a discount fee adjustment too.
-     */
-    static Optional<LocalDate> findSettlementDate(final List<WorkingCapitalLoanTransaction> transactions) {
-        final List<WorkingCapitalLoanTransaction> history = activeInReplayOrder(transactions);
-        return findStartOfOpenPeriod(history, Math.max(indexOfLastDuePayment(history), 0), excess -> excess.signum() >= 0);
-    }
-
-    private static List<WorkingCapitalLoanTransaction> activeInReplayOrder(final List<WorkingCapitalLoanTransaction> transactions) {
-        return transactions.stream().filter(txn -> !txn.isReversed() && txn.getAllocation() != null)
-                .sorted(WorkingCapitalLoanTransactionComparator.TRANSACTION_ORDER).toList();
-    }
-
-    /**
-     * Finds the first day of the last period in which the excess agrees with the condition.
-     * <p>
-     * The overpayment portion of a repayment-like transaction adds to a running overpayment. The overpayment portion of
-     * a credit balance refund or a chargeback is the overpayment that the transaction used, so it subtracts from it.
-     * <p>
-     * A replay allocates each repayment against the final discount fee. Thus, the overpayment portion of a repayment
-     * includes the discount fee adjustments that came after it, although the customer still owed that amount until the
-     * adjustment. The excess on a day is the running overpayment less these later adjustments.
-     *
-     * @param firstIndex
-     *            the index of the first transaction that can start a period
-     */
-    private static Optional<LocalDate> findStartOfOpenPeriod(final List<WorkingCapitalLoanTransaction> history, final int firstIndex,
-            final Predicate<BigDecimal> condition) {
-        final List<WorkingCapitalLoanTransaction> laterAdjustments = findAdjustmentsAfterLastDuePayment(history);
-        BigDecimal pendingAdjustments = laterAdjustments.stream().map(WorkingCapitalLoanTransaction::getTransactionAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal runningOverpayment = BigDecimal.ZERO;
-        LocalDate periodStart = null;
-        for (int i = 0; i < history.size(); i++) {
-            final WorkingCapitalLoanTransaction txn = history.get(i);
-            final BigDecimal overpaymentPortion = MathUtil.nullToZero(txn.getAllocation().getOverpaymentPortion());
-            final LoanTransactionType type = txn.getTypeOf();
-            if (laterAdjustments.contains(txn)) {
-                pendingAdjustments = pendingAdjustments.subtract(txn.getTransactionAmount());
-            } else if (type.isRepaymentType()) {
-                runningOverpayment = runningOverpayment.add(overpaymentPortion);
-            } else if (type == LoanTransactionType.CREDIT_BALANCE_REFUND || type == LoanTransactionType.CHARGEBACK) {
-                runningOverpayment = runningOverpayment.subtract(overpaymentPortion).max(BigDecimal.ZERO);
-            } else {
-                continue;
-            }
-            if (i < firstIndex || !condition.test(runningOverpayment.subtract(pendingAdjustments))) {
-                periodStart = null;
-            } else if (periodStart == null) {
-                periodStart = txn.getTransactionDate();
-            }
-        }
-        return Optional.ofNullable(periodStart);
-    }
-
-    /**
-     * The discount fee adjustments that changed the amount owed after the last repayment that paid a due amount.
-     * <p>
-     * The adjustment must have a later position in the replay order, and the user must have booked it after the
-     * repayment. When the user books a backdated repayment after the adjustment, the loan already owes the smaller
-     * amount. Then the repayment settles the loan on its own date.
-     */
-    private static List<WorkingCapitalLoanTransaction> findAdjustmentsAfterLastDuePayment(
-            final List<WorkingCapitalLoanTransaction> history) {
-        final int lastDuePayment = indexOfLastDuePayment(history);
-        return history.stream().skip(lastDuePayment + 1L).filter(txn -> txn.getTypeOf() == LoanTransactionType.DISCOUNT_FEE_ADJUSTMENT)
-                .filter(txn -> lastDuePayment < 0 || txn.getId() > history.get(lastDuePayment).getId()).toList();
-    }
-
-    /** The index of the last repayment-like transaction that is not fully an overpayment, or -1 when there is none. */
-    private static int indexOfLastDuePayment(final List<WorkingCapitalLoanTransaction> history) {
-        for (int i = history.size() - 1; i >= 0; i--) {
-            final WorkingCapitalLoanTransaction txn = history.get(i);
-            if (txn.getTypeOf().isRepaymentType()
-                    && MathUtil.nullToZero(txn.getAllocation().getOverpaymentPortion()).compareTo(txn.getTransactionAmount()) < 0) {
-                return i;
-            }
-        }
-        return -1;
+        final List<TransactionDateAndAmountHolder> firstOverpayingTransaction = transactionRepository
+                .findFirstActiveTransactionDateAndAmountByLoanIdWithOverpaidPortion(loan.getId(),
+                        LoanTransactionType.getRepaymentLikeTransactionTypes(), Pageable.ofSize(1));
+        firstOverpayingTransaction.stream().findFirst().map(TransactionDateAndAmountHolder::transactionDate)
+                .ifPresent(loan::setOverpaidOnDate);
     }
 
     /**
@@ -412,19 +295,20 @@ public class WorkingCapitalLoanTransactionProcessor {
      * about when the loan was settled. Being a function of history alone it lands on the same day whichever event
      * recalculates it, including when that moves the answer earlier.
      * <p>
-     * A discount fee adjustment can settle a loan too, because it decreases the amount owed to the amount already paid.
-     * It is not a repayment-like transaction, so the query does not find it. When an adjustment comes after the last
-     * repayment that the loan needed, the transactions show which of the two settled the loan.
+     * A discount fee adjustment can settle a loan too, by reducing what is owed to what has already been paid. It is
+     * not a repayment-like transaction, so the query cannot see it, and the stamp is the only record of that day - kept
+     * for exactly as long as an adjustment on that day backs it up, so a payment-derived stamp cannot outlive the
+     * payment it came from.
      */
     private LocalDate settlementDateFromHistory(final WorkingCapitalLoan loan) {
-        final LocalDate lastDuePaymentDate = transactionRepository.findLatestActiveTransactionDateWithDuePortion(loan.getId(),
+        final LocalDate obligationsMetOn = transactionRepository.findLatestActiveTransactionDateWithDuePortion(loan.getId(),
                 LoanTransactionType.getRepaymentLikeTransactionTypes());
-        if (lastDuePaymentDate == null || !transactionRepository.existsActiveTransactionAfter(loan.getId(),
-                LoanTransactionType.DISCOUNT_FEE_ADJUSTMENT, lastDuePaymentDate)) {
-            return lastDuePaymentDate;
+        final LocalDate stamped = loan.getMaturedOnDate();
+        if (DateUtils.isAfter(stamped, obligationsMetOn)
+                && transactionRepository.existsActiveTransactionOn(loan.getId(), LoanTransactionType.DISCOUNT_FEE_ADJUSTMENT, stamped)) {
+            return stamped;
         }
-        return findSettlementDate(transactionRepository.findByWcLoan_IdOrderByTransactionDateAscIdAsc(loan.getId()))
-                .orElse(lastDuePaymentDate);
+        return obligationsMetOn;
     }
 
     /**

@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -128,7 +127,7 @@ public class LoanIncomePostingServiceImpl implements LoanIncomePostingService {
         BigDecimal interest = BigDecimal.ZERO;
         BigDecimal fee = BigDecimal.ZERO;
         BigDecimal penalties = BigDecimal.ZERO;
-        Map<String, Object> feeDetails = new HashMap<>();
+        HashMap<String, Object> feeDetails = new HashMap<>();
 
         if (loan.getLoanInterestRecalculationDetails().getInterestRecalculationCompoundingMethod()
                 .equals(InterestRecalculationCompoundingMethod.INTEREST)) {
@@ -178,7 +177,7 @@ public class LoanIncomePostingServiceImpl implements LoanIncomePostingService {
     }
 
     private void createUpdateAccrualTransaction(Loan loan, LoanInterestRecalcualtionAdditionalDetails compoundingDetail,
-            BigDecimal interest, BigDecimal fee, BigDecimal penalties, Map<String, Object> feeDetails, ExternalId externalId,
+            BigDecimal interest, BigDecimal fee, BigDecimal penalties, HashMap<String, Object> feeDetails, ExternalId externalId,
             boolean addEvent) {
         if (configurationDomainService.isExternalIdAutoGenerationEnabled()) {
             externalId = ExternalId.generate();
