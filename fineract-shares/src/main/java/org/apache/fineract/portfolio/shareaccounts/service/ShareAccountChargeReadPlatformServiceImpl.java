@@ -35,7 +35,7 @@ import org.springframework.jdbc.core.RowMapper;
 @RequiredArgsConstructor
 public class ShareAccountChargeReadPlatformServiceImpl implements ShareAccountChargeReadPlatformService {
 
-    protected final JdbcTemplate jdbcTemplate;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     public Collection<ShareAccountChargeData> retrieveAccountCharges(Long accountId, String status) {
@@ -112,7 +112,7 @@ public class ShareAccountChargeReadPlatformServiceImpl implements ShareAccountCh
                     isActive, chargeamountorpercentage);
         }
 
-        private String schema() {
+        public String schema() {
             return this.schema;
         }
     }

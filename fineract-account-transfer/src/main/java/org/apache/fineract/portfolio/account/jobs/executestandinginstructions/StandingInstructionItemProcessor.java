@@ -30,7 +30,7 @@ import org.apache.fineract.portfolio.account.data.StandingInstructionData;
 import org.apache.fineract.portfolio.account.data.StandingInstructionDuesData;
 import org.apache.fineract.portfolio.account.domain.AccountTransferRecurrenceType;
 import org.apache.fineract.portfolio.account.domain.StandingInstructionType;
-import org.apache.fineract.portfolio.account.service.StandingInstructionReadService;
+import org.apache.fineract.portfolio.account.service.StandingInstructionReadPlatformService;
 import org.apache.fineract.portfolio.common.domain.PeriodFrequencyType;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.DefaultScheduledDateGenerator;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.ScheduledDateGenerator;
@@ -48,7 +48,7 @@ import org.springframework.batch.infrastructure.item.ItemProcessor;
 @RequiredArgsConstructor
 public class StandingInstructionItemProcessor implements ItemProcessor<StandingInstructionData, DueStandingInstruction> {
 
-    private final StandingInstructionReadService standingInstructionReadService;
+    private final StandingInstructionReadPlatformService standingInstructionReadPlatformService;
 
     @Override
     public DueStandingInstruction process(final StandingInstructionData data) {
@@ -62,7 +62,7 @@ public class StandingInstructionItemProcessor implements ItemProcessor<StandingI
 
         if (PortfolioAccountType.LOAN.equals(data.getToAccountTypeEnum())
                 && (recurrenceType.isDuesRecurrence() || (isDueForTransfer && instructionType.isDuesAmoutTransfer()))) {
-            final StandingInstructionDuesData standingInstructionDuesData = standingInstructionReadService
+            final StandingInstructionDuesData standingInstructionDuesData = standingInstructionReadPlatformService
                     .retriveLoanDuesData(data.getToAccount().getId());
             if (instructionType.isDuesAmoutTransfer()) {
                 transactionAmount = standingInstructionDuesData.totalDueAmount();
@@ -107,6 +107,6 @@ public class StandingInstructionItemProcessor implements ItemProcessor<StandingI
 
     public boolean isDueForTransfer(final StandingInstructionDuesData standingInstructionDuesData) {
         return standingInstructionDuesData.dueDate() != null
-                && !DateUtils.isAfter(standingInstructionDuesData.dueDate(), DateUtils.getBusinessLocalDate());
+                && !DateUtils.isAfter(standingInstructionDuesData.dueDate(), DateUtils.getLocalDateOfTenant());
     }
 }

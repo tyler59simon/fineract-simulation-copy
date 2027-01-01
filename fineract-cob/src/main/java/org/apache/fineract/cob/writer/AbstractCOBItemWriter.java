@@ -23,7 +23,7 @@ import static org.apache.fineract.cob.data.BusinessStepNameAndOrder.getBusinessS
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
-import java.util.SortedMap;
+import java.util.TreeMap;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -70,7 +70,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
  * so takes part in scan mode, instead of surfacing at commit, outside the write, where Batch fails the step.
  * <p>
  * A failure that can be put down to one account - its loading, its business steps, or the flush of a chunk of that
- * account alone - is raised as a {@link COBAccountFailedException} naming it, so that {@code AbstractItemListener}
+ * account alone - is raised as a {@link COBAccountFailedException} naming it, so that {@code AbstractLoanItemListener}
  * records the failure on that account's lock and not on its chunk's, also where no scan follows to single it out.
  */
 @RequiredArgsConstructor
@@ -91,13 +91,7 @@ public abstract class AbstractCOBItemWriter<I extends AbstractPersistableCustom<
         if (accountIds.isEmpty()) {
             return;
         }
-        SortedMap<Long, String> businessStepMap = getBusinessStepMap(getBusinessSteps());
-        List<Long> ids = List.copyOf(accountIds.getItems());
-        try {
-            prefetch(ids);
-        } catch (RuntimeException e) {
-            throw chunkFailure(ids, e);
-        }
+        TreeMap<Long, String> businessStepMap = getBusinessStepMap(getBusinessSteps());
         for (Long accountId : accountIds) {
             try {
                 runBusinessSteps(businessStepMap, accountId);
@@ -105,6 +99,7 @@ public abstract class AbstractCOBItemWriter<I extends AbstractPersistableCustom<
                 throw new COBAccountFailedException(accountId, e);
             }
         }
+        List<Long> ids = List.copyOf(accountIds.getItems());
         try {
             // The accounts were loaded in this transaction and are managed, so flushing writes their changes; saving
             // them as well would only merge, and cascade the merge through every association of the account, to no
@@ -112,24 +107,15 @@ public abstract class AbstractCOBItemWriter<I extends AbstractPersistableCustom<
             repository.flush();
             lockingService.deleteByLoanIdInAndLockOwner(ids, getLockOwner());
         } catch (RuntimeException e) {
-            throw chunkFailure(ids, e);
+            // A flush covers the whole chunk, so its failure belongs to one account only when the chunk has one.
+            if (ids.size() == 1) {
+                throw new COBAccountFailedException(ids.getFirst(), e);
+            }
+            throw e;
         }
     }
 
-    /**
-     * Runs once per chunk, in the transaction the business steps run in, before they run. A subclass can load the
-     * accounts of the chunk here, together with what their business steps read, in a few queries for the whole chunk.
-     * Loading each account for its steps then finds it already managed and reads no row again.
-     */
-    protected void prefetch(List<Long> accountIds) {}
-
-    private RuntimeException chunkFailure(List<Long> ids, RuntimeException e) {
-        // A prefetch or flush covers the whole chunk, so its failure belongs to one account only when the chunk has
-        // one.
-        return ids.size() == 1 ? new COBAccountFailedException(ids.getFirst(), e) : e;
-    }
-
-    private void runBusinessSteps(SortedMap<Long, String> businessStepMap, Long accountId) throws Exception {
+    private void runBusinessSteps(TreeMap<Long, String> businessStepMap, Long accountId) throws Exception {
         I current = beforeBusinessSteps(load(accountId));
         I processed = cobBusinessStepService.run(businessStepMap, current);
         setLastRun(processed);
@@ -154,8 +140,8 @@ public abstract class AbstractCOBItemWriter<I extends AbstractPersistableCustom<
     }
 
     /**
-     * Saves any COB error still waiting for its transaction's cleanup (see {@code AbstractItemListener}), so that none
-     * is left behind on this thread when the step ends.
+     * Saves any COB error still waiting for its transaction's cleanup (see {@code AbstractLoanItemListener}), so that
+     * none is left behind on this thread when the step ends.
      */
     @Override
     public ExitStatus afterStep(@NonNull StepExecution stepExecution) {

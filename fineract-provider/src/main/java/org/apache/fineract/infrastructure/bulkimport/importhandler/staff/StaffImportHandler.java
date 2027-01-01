@@ -22,7 +22,6 @@ import com.google.gson.GsonBuilder;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,13 +29,10 @@ import org.apache.fineract.command.core.CommandDispatcher;
 import org.apache.fineract.infrastructure.bulkimport.constants.StaffConstants;
 import org.apache.fineract.infrastructure.bulkimport.constants.TemplatePopulateImportConstants;
 import org.apache.fineract.infrastructure.bulkimport.data.Count;
-import org.apache.fineract.infrastructure.bulkimport.data.GlobalEntityType;
-import org.apache.fineract.infrastructure.bulkimport.importhandler.BulkImportTemplateLayout;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandler;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.ImportHandlerUtils;
 import org.apache.fineract.infrastructure.bulkimport.importhandler.helper.DateSerializer;
 import org.apache.fineract.infrastructure.core.serialization.GoogleGsonSerializerHelper;
-import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.staff.command.StaffCreateCommand;
 import org.apache.fineract.organisation.staff.data.StaffCreateResponse;
 import org.apache.fineract.organisation.staff.data.StaffData;
@@ -57,32 +53,22 @@ public class StaffImportHandler implements ImportHandler {
     private final CommandDispatcher dispatcher;
     private final StaffDataMapper staffDataMapper;
     private final StaffDateMapper staffDateMapper;
-    private final PlatformSecurityContext context;
 
     @Override
     public Count process(final Workbook workbook, final String locale, final String dateFormat) {
-        if (this.context.authenticatedUser().hasNotPermissionForAnyOf("ALL_FUNCTIONS", "CREATE_STAFF")) {
-            return ImportHandlerUtils.rejectUnauthorizedRows(workbook.getSheet(TemplatePopulateImportConstants.EMPLOYEE_SHEET_NAME),
-                    StaffConstants.STATUS_COL, "User has no authority to create staff", GlobalEntityType.STAFF);
-        }
-        AtomicInteger errorCount = new AtomicInteger();
-        List<StaffData> staffList = readExcelFile(workbook, locale, dateFormat, errorCount);
-        return importEntity(workbook, staffList, dateFormat, errorCount.get());
+        List<StaffData> staffList = readExcelFile(workbook, locale, dateFormat);
+        return importEntity(workbook, staffList, dateFormat);
     }
 
-    private List<StaffData> readExcelFile(final Workbook workbook, final String locale, final String dateFormat, AtomicInteger errorCount) {
+    private List<StaffData> readExcelFile(final Workbook workbook, final String locale, final String dateFormat) {
         List<StaffData> staffList = new ArrayList<>();
         Sheet staffSheet = workbook.getSheet(TemplatePopulateImportConstants.EMPLOYEE_SHEET_NAME);
-        Integer noOfEntries = BulkImportTemplateLayout.of(GlobalEntityType.STAFF).countRows(staffSheet);
+        Integer noOfEntries = ImportHandlerUtils.getNumberOfRows(staffSheet, TemplatePopulateImportConstants.FIRST_COLUMN_INDEX);
         for (int rowIndex = 1; rowIndex <= noOfEntries; rowIndex++) {
             Row row;
             row = staffSheet.getRow(rowIndex);
             if (ImportHandlerUtils.isNotImported(row, StaffConstants.STATUS_COL)) {
-                try {
-                    staffList.add(readStaff(workbook, row, locale, dateFormat));
-                } catch (RuntimeException re) {
-                    ImportHandlerUtils.logReadExcelError(re, staffSheet, rowIndex, StaffConstants.STATUS_COL, errorCount);
-                }
+                staffList.add(readStaff(workbook, row, locale, dateFormat));
             }
         }
         return staffList;
@@ -94,8 +80,11 @@ public class StaffImportHandler implements ImportHandler {
         String firstName = ImportHandlerUtils.readAsString(StaffConstants.FIRST_NAME_COL, row);
         String lastName = ImportHandlerUtils.readAsString(StaffConstants.LAST_NAME_COL, row);
         Boolean isLoanOfficer = ImportHandlerUtils.readAsBoolean(StaffConstants.IS_LOAN_OFFICER, row);
-        String mobileNo = ImportHandlerUtils.readAsDigits(StaffConstants.MOBILE_NO_COL, row, "Mobile number");
-        LocalDate joinedOnDate = ImportHandlerUtils.readAsDate(StaffConstants.JOINED_ON_COL, row, dateFormat, locale);
+        String mobileNo = null;
+        if (ImportHandlerUtils.readAsLong(StaffConstants.MOBILE_NO_COL, row) != null) {
+            mobileNo = ImportHandlerUtils.readAsLong(StaffConstants.MOBILE_NO_COL, row).toString();
+        }
+        LocalDate joinedOnDate = ImportHandlerUtils.readAsDate(StaffConstants.JOINED_ON_COL, row);
         String externalId = ImportHandlerUtils.readAsString(StaffConstants.EXTERNAL_ID_COL, row);
         Boolean isActive = ImportHandlerUtils.readAsBoolean(StaffConstants.IS_ACTIVE_COL, row);
 
@@ -104,11 +93,10 @@ public class StaffImportHandler implements ImportHandler {
                 .rowIndex(row.getRowNum()).build();
     }
 
-    private Count importEntity(final Workbook workbook, final List<StaffData> staffList, final String dateFormat,
-            final int readErrorCount) {
-        int errorCount = readErrorCount;
+    private Count importEntity(final Workbook workbook, final List<StaffData> staffList, final String dateFormat) {
         Sheet staffSheet = workbook.getSheet(TemplatePopulateImportConstants.EMPLOYEE_SHEET_NAME);
         int successCount = 0;
+        int errorCount = 0;
         String errorMessage;
         GsonBuilder gsonBuilder = GoogleGsonSerializerHelper.createGsonBuilder();
         gsonBuilder.registerTypeAdapter(LocalDate.class, new DateSerializer(dateFormat));
@@ -123,7 +111,7 @@ public class StaffImportHandler implements ImportHandler {
 
                 final Supplier<StaffCreateResponse> response = dispatcher.dispatch(command);
 
-                log.debug("Imported staff {}", response.get().getResourceId());
+                response.get();
 
                 successCount++;
                 Cell statusCell = staffSheet.getRow(staff.getRowIndex()).createCell(StaffConstants.STATUS_COL);

@@ -20,7 +20,6 @@ package org.apache.fineract.portfolio.workingcapitalloan.calc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -173,8 +172,6 @@ class ProjectedAmortizationSchedulePrincipalAdjustmentTest {
      * would leave the projection disagreeing with the loan balance, which still owes the amount - and a credit balance
      * refund lands on an overpaid loan, so a date at or past maturity is the normal case rather than the exotic one.
      */
-    // Identity on purpose: every period except the last one
-    @SuppressWarnings("ReferenceEquality")
     @Test
     void clampsAnAdjustmentDatedBeyondTheTermOntoTheLastPeriod() {
         final ProjectedAmortizationScheduleModel model = model();
@@ -221,31 +218,5 @@ class ProjectedAmortizationSchedulePrincipalAdjustmentTest {
                 .forEach(adjustment -> restated.applyPrincipalAdjustment(adjustment.date(), adjustment.amount().getAmount()));
 
         assertEquals(0, paymentOn(restated, ADJUSTMENT_DATE).expectedPaymentAmount().getAmount().compareTo(new BigDecimal("250")));
-    }
-
-    /** A chargeback undone takes its principal adjustment back out and the period bills what it did before. */
-    @Test
-    void undoRemovesTheAdjustmentAgain() {
-        final ProjectedAmortizationScheduleModel model = model();
-        model.applyPrincipalAdjustment(ADJUSTMENT_DATE, ADJUSTMENT);
-        model.applyPrincipalAdjustment(ADJUSTMENT_DATE, new BigDecimal("30"));
-
-        model.undoPrincipalAdjustment(ADJUSTMENT_DATE, ADJUSTMENT);
-
-        assertEquals(1, model.snapshotPrincipalAdjustments().size());
-        assertEquals(0, paymentOn(model, ADJUSTMENT_DATE).expectedPaymentAmount().getAmount().compareTo(new BigDecimal("80")));
-
-        model.undoPrincipalAdjustment(ADJUSTMENT_DATE, new BigDecimal("30"));
-
-        assertTrue(model.snapshotPrincipalAdjustments().isEmpty());
-        assertEquals(0, paymentOn(model, ADJUSTMENT_DATE).expectedPaymentAmount().getAmount().compareTo(new BigDecimal("50")));
-    }
-
-    @Test
-    void undoOfAnAdjustmentNeverRecordedFails() {
-        final ProjectedAmortizationScheduleModel model = model();
-        model.applyPrincipalAdjustment(ADJUSTMENT_DATE, ADJUSTMENT);
-
-        assertThrows(IllegalStateException.class, () -> model.undoPrincipalAdjustment(ADJUSTMENT_DATE, new BigDecimal("1")));
     }
 }

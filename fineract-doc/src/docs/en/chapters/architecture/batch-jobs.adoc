@@ -54,11 +54,6 @@ Most of the jobs are normal batch jobs with limited scalability because Fineract
 |Yes
 |TBD
 
-|SAVINGS_CLOSE_OF_BUSINESS
-|No
-|Yes
-|Savings Close of Business (job `SAVINGS_COB`, display name "Savings COB"). See <<Savings COB (Close of Business)>>.
-
 |===
 
 == Batch job execution
@@ -155,7 +150,6 @@ There's another type of distinction on the batch jobs. Some of them are configur
 The currently supported configurable batch jobs are the following:
 
 * LOAN_CLOSE_OF_BUSINESS
-* SAVINGS_CLOSE_OF_BUSINESS
 
 The behavior of these batch jobs are configurable. There's a new terminology we're introducing called *business steps*.
 
@@ -263,129 +257,7 @@ PUT /fineract-provider/api/v1/jobs/{jobName}/steps?tenantIdentifier={tenantId}
 }
 ----
 
-The update replaces the whole configured list of the job and answers `204 No Content`. It is validated per job, and a rejected update answers `400 Bad Request`:
-
-* The list must contain at least one business step.
-* Every business step must belong to the job being configured. A Loan COB step sent to `SAVINGS_CLOSE_OF_BUSINESS` is rejected, and so is a Savings COB step sent to `LOAN_CLOSE_OF_BUSINESS`.
-
-Retrieving the business steps that can be configured for a job:
-
-[source,text]
-----
-GET /fineract-provider/api/v1/jobs/{jobName}/available-steps?tenantIdentifier={tenantId}
-HTTP 200
-
-{
-  "jobName": "SAVINGS_CLOSE_OF_BUSINESS",
-  "availableBusinessSteps": [
-    {
-      "stepName": "POST_INTEREST_FOR_SAVINGS",
-      "stepDescription": "Post interest for savings"
-    },
-    {
-      "stepName": "PAY_DUE_SAVINGS_CHARGES",
-      "stepDescription": "Pay due savings charges"
-    }
-  ]
-}
-----
-
-Here `{jobName}` is either the job name (`LOAN_CLOSE_OF_BUSINESS`, `SAVINGS_CLOSE_OF_BUSINESS`) or the name of its business step category (`loan`, `savings`), and the response echoes the value that was sent. The example is shortened; the Savings COB steps are listed in <<savings-cob-business-step-configuration,the Savings COB chapter>>.
-
 The business step configuration for jobs are tracked within the database in the `m_batch_business_steps` table.
-
-Some business steps are available only when their module is enabled. For example, `EXTERNAL_ASSET_OWNER_TRANSFER` is available only when `fineract.module.investor.enabled` is `true`. A job can have such a step in its configuration while the module is disabled. In this condition, the job does not run the step and Fineract writes an `INFO` message to the log when the job starts. An inline COB run writes this message at the `DEBUG` level. The configuration API returns the step, and an update can keep it in the list. An update cannot add a step that is not available and that the job does not have.
-
-If a business step is available but the job does not have it, the job does not run the step. Fineract writes an `INFO` message with the names of these steps to the log when the job starts. An inline COB run writes this message at the `DEBUG` level. Use this message to find the steps that an upgrade did not add (see <<loan-cob-steps-added-on-upgrade>>).
-
-Some business steps do work only for loans that use a related feature. For example, `CAPITALIZED_INCOME_AMORTIZATION` does nothing for a loan without income capitalization, and `BUY_DOWN_FEE_AMORTIZATION` does nothing for a loan without buy down fees.
-
-[[loan-cob-steps-added-on-upgrade]]
-=== Loan COB steps that an upgrade adds
-
-The changelog `0304_add_missing_loan_cob_business_steps.xml` adds six business steps to `LOAN_CLOSE_OF_BUSINESS`. It adds a step only if the job does not have it. The result for a tenant is different if Loan COB ran before the upgrade:
-
-* If Loan COB did not run, the upgrade adds the steps. This is the condition of each new tenant.
-* If Loan COB ran, the upgrade does not change the steps. A scheduled, manual, catch-up or inline run has the same result, and also a run that failed. To add the steps, use the business step configuration API.
-
-Liquibase makes this decision only one time, during the upgrade. These steps can have an effect in the first COB run after you or the upgrade add them:
-
-[cols="2,4",options="header"]
-|===
-|Business step |Effect in the first COB run
-
-|`ACCRUAL_ACTIVITY_POSTING`
-|Applies to open loans with accrual activity posting enabled. The step adds each missing accrual activity transaction for all installments that are due on or before the COB date. The date of each transaction is the due date of its installment.
-
-|`CAPITALIZED_INCOME_AMORTIZATION`, `BUY_DOWN_FEE_AMORTIZATION`
-|Applies to loans with income capitalization or buy down fees. The step adds one amortization transaction for the full amount that is not yet amortized up to the COB date. The date of the transaction is the COB date.
-
-|`LOAN_INTEREST_RECALCULATION`
-|Applies to the same active loans as the `Recalculate Interest For Loans` job. See <<Interest recalculation in Loan COB>>.
-
-|`CHECK_DUE_INSTALLMENTS`
-|Sends `LoanAccountCustomSnapshotBusinessEvent` only if this external event is enabled.
-
-|`EXTERNAL_ASSET_OWNER_TRANSFER`
-|Processes only the transfers with a settlement date equal to the COB date. It does not process transfers with an earlier settlement date.
-|===
-
-The `Recalculate Interest For Loans` job and the `LOAN_INTEREST_RECALCULATION` step do the same work. The changelog makes the job inactive if the job did not run before. This is the condition of each new tenant. If the job ran at least one time, the upgrade does not change the job.
-
-The changelog also makes the `Loan COB` job active on a new tenant. A tenant is new if no scheduled job and no COB ran. For all other tenants, the upgrade does not change the `Loan COB` job.
-
-On a new tenant, the changelog also makes the jobs inactive that do the same work as a Loan COB business step:
-
-[cols="3,3",options="header"]
-|===
-|Inactive job on a new tenant |Business step that does the work
-
-|`Apply penalty to overdue loans`
-|`APPLY_CHARGE_TO_OVERDUE_LOANS`
-
-|`Loan Delinquency Classification`
-|`LOAN_DELINQUENCY_CLASSIFICATION`
-
-|`Update Loan Arrears Ageing`
-|`UPDATE_LOAN_ARREARS_AGING`
-
-|`Add Periodic Accrual Transactions`, `Add Accrual Transactions`
-|`ADD_PERIODIC_ACCRUAL_ENTRIES`
-
-|`Recalculate Interest For Loans`
-|`LOAN_INTEREST_RECALCULATION`
-|===
-
-The `Add Accrual Transactions For Loans With Income Posted As Transactions` job stays active, because the `ADD_PERIODIC_ACCRUAL_ENTRIES` step ignores these loans.
-
-The `Update Non Performing Assets` job reads the arrears data that the `UPDATE_LOAN_ARREARS_AGING` step writes. On a new tenant, this job is in the scheduler group of the `Loan COB` job. Thus it starts after `Loan COB` is completed. If you use the `Update Loan Arrears Ageing` job as an alternative to the step, that job is in a different scheduler group. In this condition, make sure that the cron expression of `Update Non Performing Assets` gives the arrears job sufficient time.
-
-IMPORTANT: If you deactivate the `Loan COB` job, or remove one of these steps from it, activate the related jobs from the table. If you do not, Fineract does not do this work automatically.
-
-[WARNING]
-====
-If a `Loan COB` run did not occur on a day, start the COB catch-up with `POST /loans/catch-up`. If you do not, Fineract does not add accruals or penalties to the loans that are more than one day behind. It also does not update their arrears and delinquency, and it does not recalculate their interest.
-
-A scheduled `Loan COB` run includes only the loans that are one day behind, and the loans that COB never closed. The jobs from the table do not have this limit, but they are inactive on a new tenant.
-
-If `fineract.job.execute-missed-runs` is `true`, the catch-up starts automatically after a completed `Loan COB` run. The default is `false`. See <<COB catch-up after a replayed COB run>>.
-====
-
-==== Interest recalculation in Loan COB
-
-The `LOAN_INTEREST_RECALCULATION` step recalculates the interest of an active loan in these conditions:
-
-* Interest recalculation is enabled, and the loan has an overdue installment.
-* Interest recalculation is enabled, and the loan has an expected disbursement date in the past without a disbursement.
-* The loan uses a floating interest rate, and a new period was added to this rate or to its base lending rate. The period was added on the business date or on the day before it. The step ignores loans that have a reschedule request.
-
-The step ignores non performing loans and charged-off loans.
-
-Fineract keeps the date of the last interest recalculation in the `interest_recalcualated_on` column of the `m_loan` table. The job, the step and all other operations that recalculate the interest set this date to the business date.
-
-The step ignores a loan if its interest was recalculated on the same business date. Thus the job and the step can both be active, and the step does not repeat the work of the job. The job has the same check, but not for a change of the floating rate. If the job runs after the step, it can recalculate these loans again.
-
-If the `Loan COB` job is active and has this step, it is not necessary to activate the job.
 
 == Inline Jobs
 
@@ -401,9 +273,6 @@ When the Inline job gets triggered then the corresponding existing job will run 
 
 |LOAN_COB
 |LOAN_CLOSE_OF_BUSINESS
-
-|SAVINGS_COB
-|SAVINGS_CLOSE_OF_BUSINESS
 
 |===
 
@@ -438,32 +307,7 @@ The replay happens in two places:
 
 `next_run_time` is the instant of a Quartz fire time and is compared as an instant, so neither the tenant's nor the JVM's time zone changes what counts as missed. The cron expression itself is evaluated in the tenant's time zone. The column has no zone, a `Date` is mapped with the JVM's default zone, so keep the same default zone (the shipped images use `-Duser.timezone=UTC`) across restarts.
 
-There is no dependency between jobs in general. The jobs that have to run in order are `Increase Business Date by 1 day`, `Increase COB Date by 1 day`, `Loan COB` and `Working Capital Loan COB`: the COB reads the COB date when it starts, so it must not start before the business date has caught up. On a tenant that was in use before the upgrade, they are in `scheduler_group` 1, which has a Quartz scheduler of its own with a single thread, so they never run concurrently. Jobs are registered by `task_priority` (highest first, then by id), and when several fires are due the one with the oldest fire time goes first, so the replayed business date runs come before the COB runs. `Post Interest For Savings`, `Transfer Interest To Savings` and `Update Savings Dormant Accounts` are in `scheduler_group` 2, so they do not delay the COB. The upgrade also moves `Post Interest For Savings` and `Update Savings Dormant Accounts` from 00:00 to 00:01, after the business date jobs. If you changed the cron expression of one of these jobs, the upgrade does not change it. Most other jobs are in `scheduler_group` 0, the shared scheduler with several threads. The group of a job cannot be changed through the API. The consequence of the single thread is that a long Loan COB delays the Working Capital COB and the next midnight fires of the group; the business date job still fires once per missed day.
-
-A new tenant has different scheduler groups:
-
-[cols="1,4",options="header"]
-|===
-|Group |Jobs
-
-|1
-|`Loan COB`, then `Update Non Performing Assets`
-
-|2
-|`Savings COB`, `Post Interest For Savings`, `Transfer Interest To Savings`, `Update Savings Dormant Accounts`, `Apply Annual Fee For Savings`, `Pay Due Savings Charges`, `Generate Mandatory Savings Schedule`, `Update Deposit Accounts Maturity details`, `Add Accrual Transactions For Savings`
-
-|3
-|`Working Capital Loan COB`
-
-|0
-|All other jobs, also `Increase Business Date by 1 day` and `Increase COB Date by 1 day`
-|===
-
-Jobs in groups 1 to 3 run one at a time in their group. The groups run in parallel.
-
-On a new tenant, the business date jobs start at 00:00. The jobs in groups 1 to 3 do not wait for the business date jobs. Thus no job in these groups starts before 00:01. `Loan COB`, `Savings COB` and `Working Capital Loan COB` start at 00:01. On a tenant that was in use before the upgrade, `Savings COB` starts at 01:00.
-
-IMPORTANT: If you change the cron expression of a business date job, make sure that the jobs in groups 1 to 3 start later. If you set `fineract.job.execute-missed-runs` to `true` on a new tenant, all missed runs start immediately after a restart. In this condition, a COB job can start before the business date jobs are completed, and it can use an incorrect date.
+There is no dependency between jobs in general. The jobs that have to run in order are `Increase Business Date by 1 day`, `Increase COB Date by 1 day`, `Loan COB` and `Working Capital Loan COB`: the COB reads the COB date when it starts, so it must not start before the business date has caught up. They are in `scheduler_group` 1, which has a Quartz scheduler of its own with a single thread, so they never run concurrently. Jobs are registered by `task_priority` (highest first, then by id), and when several fires are due the one with the oldest fire time goes first, so the replayed business date runs come before the COB runs. Every other job is in `scheduler_group` 0, the shared scheduler with several threads. The group of a job cannot be changed through the API. The consequence of the single thread is that a long Loan COB delays the Working Capital COB and the next midnight fires of the group; the business date job still fires once per missed day.
 
 A replayed run executes on the day of the catch-up, not on the day it was missed, so a job that depends on the real clock or on a business date that has not caught up yet sees the current state. Known limits:
 
@@ -481,21 +325,6 @@ A regular `Loan COB` run only closes the loans that are exactly one day behind (
 * It is not started when a catch-up is already running.
 * It is never started at the end of a catch-up run itself (a run whose `IS_CATCH_UP` parameter is `true`). The final status of a run is saved before the listener runs, so at the end of each day of a catch-up no catch-up is seen as running, and the catch-up thread still holds the COB date. Starting another one there would queue a catch-up per day, and one loan that keeps failing would keep the queue growing.
 * Like the catch-up endpoint, it first unlocks loans that are hard locked by a COB that failed, so with the property on such loans are retried every night. One loan that is stuck far in the past makes the catch-up run every day since its last closed date.
-Triggering the Inline Savings COB Job:
-
-[source,text]
-----
-POST /fineract-provider/api/v1/jobs/SAVINGS_COB/inline?tenantIdentifier={tenantId}
-
-{
-  "savingsIds": [
-      1, 2, 3
-  ]
-}
-----
-In this case the Savings COB job will work only with the given savings account IDs. Both inline jobs share the same request size limit (`fineract.api.body-item-size-limit.inline-loan-cob`, 1000 by default) and the same account-lock rules. A list over the limit is rejected with `400 Bad Request` and the globalisation code `error.msg.validation.request.body.item.limit.validation`.
-
-Both `loanIds` and `savingsIds` are declared on the `InlineJobRequest` schema of the OpenAPI specification, so the generated clients can trigger either job. See <<Inline Savings COB>> for the rules the Savings job follows.
 
 == Global Configuration for enabling/disabling jobs
 

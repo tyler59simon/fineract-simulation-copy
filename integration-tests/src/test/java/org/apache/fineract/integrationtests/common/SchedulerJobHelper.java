@@ -21,24 +21,24 @@ package org.apache.fineract.integrationtests.common;
 import static org.apache.fineract.client.feign.util.FeignCalls.executeVoid;
 import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 import static org.awaitility.Awaitility.await;
-import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.core.Is.is;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.fineract.client.feign.services.SchedulerJobApi.RetrieveHistoryQueryParams;
+import org.apache.fineract.client.models.CommandProcessingResult;
+import org.apache.fineract.client.models.ExecuteJobRequest;
 import org.apache.fineract.client.models.GetJobsJobIDJobRunHistoryResponse;
 import org.apache.fineract.client.models.GetJobsResponse;
 import org.apache.fineract.client.models.GetSchedulerResponse;
 import org.apache.fineract.client.models.JobDetailHistoryDataSwagger;
-import org.apache.fineract.client.models.JobExecuteRequest;
-import org.apache.fineract.client.models.JobUpdateRequest;
-import org.apache.fineract.client.models.JobUpdateResponse;
+import org.apache.fineract.client.models.PutJobsJobIDRequest;
 import org.hamcrest.MatcherAssert;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,62 +94,26 @@ public final class SchedulerJobHelper {
         executeVoid(() -> FineractFeignClientHelper.getFineractFeignClient().scheduler().handleCommandsScheduler(command));
     }
 
-    /**
-     * Starts a stopped scheduler, but does not run the jobs that were due while it was stopped.
-     * <p>
-     * A start immediately runs each active job that was due while the scheduler was stopped. If a job is not active,
-     * the start only removes its mark. Thus, this method makes the active jobs inactive during the start.
-     */
-    public static void startSchedulerWithoutMissedJobs() {
-        List<Integer> activeJobIds = getAllSchedulerJobs().stream().filter(job -> Boolean.TRUE.equals(job.getActive()))
-                .map(job -> job.getJobId().intValue()).toList();
-        try {
-            ParallelExecutionHelper.runInParallel(activeJobIds, jobId -> updateSchedulerJob(jobId, false));
-            updateSchedulerStatus(true);
-        } finally {
-            ParallelExecutionHelper.runInParallel(activeJobIds, jobId -> updateSchedulerJob(jobId, true));
-        }
-    }
-
-    /**
-     * Stops the scheduler and waits until no job runs. If a job does not stop, the failure message gives its name.
-     * <p>
-     * A stop does not end a job that runs already. A start also runs each job that was due while the scheduler was
-     * stopped, and those jobs continue after the next stop.
-     */
-    public static void stopSchedulerAndAwaitRunningJobs() {
-        updateSchedulerStatus(false);
-        await("scheduler jobs that still run") //
-                .atMost(Duration.ofMinutes(2)) //
-                .pollInterval(Duration.ofSeconds(1)) //
-                .pollDelay(Duration.ZERO) //
-                .until(SchedulerJobHelper::getRunningSchedulerJobNames, is(empty()));
-    }
-
-    private static List<String> getRunningSchedulerJobNames() {
-        return getAllSchedulerJobs().stream().filter(job -> Boolean.TRUE.equals(job.getCurrentlyRunning()))
-                .map(GetJobsResponse::getDisplayName).toList();
-    }
-
-    public static JobUpdateResponse updateSchedulerJob(int jobId, final boolean active) {
+    public static Map<String, Object> updateSchedulerJob(int jobId, final boolean active) {
         LOG.info("------------------------ UPDATING SCHEDULER JOB -------------------------");
-        return ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().updateJobDetail((long) jobId,
-                new JobUpdateRequest().active(active)));
+        CommandProcessingResult response = ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob()
+                .updateJobDetail((long) jobId, new PutJobsJobIDRequest().active(active)));
+        return response.getChanges();
     }
 
-    public static JobUpdateResponse updateSchedulerJob(long jobId, JobUpdateRequest request) {
-        return ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().updateJobDetail(jobId, request));
+    public static void updateSchedulerJob(long jobId, PutJobsJobIDRequest request) {
+        ok(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().updateJobDetail(jobId, request));
     }
 
     public static void runSchedulerJob(int jobId) {
         executeVoid(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().executeJob((long) jobId, "executeJob",
-                new JobExecuteRequest()));
+                new ExecuteJobRequest()));
     }
 
     public static void runSchedulerJobByShortName(String shortName) {
         LOG.info("------------------------ RUN SCHEDULER JOB -------------------------");
         executeVoid(() -> FineractFeignClientHelper.getFineractFeignClient().schedulerJob().executeJobByShortName(shortName, "executeJob",
-                new JobExecuteRequest()));
+                new ExecuteJobRequest()));
     }
 
     public static int getSchedulerJobIdByName(String jobName) {

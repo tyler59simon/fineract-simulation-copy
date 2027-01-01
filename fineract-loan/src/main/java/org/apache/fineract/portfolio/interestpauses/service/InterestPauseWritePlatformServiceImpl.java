@@ -54,12 +54,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class InterestPauseWritePlatformServiceImpl implements InterestPauseWritePlatformService {
 
-    protected final LoanTermVariationsRepository loanTermVariationsRepository;
-    protected final LoanRepositoryWrapper loanRepositoryWrapper;
-    protected final LoanAssembler loanAssembler;
-    protected final BusinessEventNotifierService businessEventNotifierService;
-    protected final LoanScheduleService loanScheduleService;
-    protected final PlatformSecurityContext context;
+    private final LoanTermVariationsRepository loanTermVariationsRepository;
+    private final LoanRepositoryWrapper loanRepositoryWrapper;
+    private final LoanAssembler loanAssembler;
+    private final BusinessEventNotifierService businessEventNotifierService;
+    private final LoanScheduleService loanScheduleService;
+    private final PlatformSecurityContext context;
 
     @Override
     public CommandProcessingResult createInterestPause(final ExternalId loanExternalId, final String startDateString,
@@ -247,7 +247,7 @@ public class InterestPauseWritePlatformServiceImpl implements InterestPauseWrite
 
     private LocalDate parseDate(String date, String dateFormat, String locale) {
         try {
-            DateTimeFormatter formatter = DateTimeFormatter.ofPattern(dateFormat, Locale.forLanguageTag(locale.replace('_', '-')));
+            DateTimeFormatter formatter = DateTimeFormatter.ofPattern(dateFormat, Locale.forLanguageTag(locale));
             return LocalDate.parse(date, formatter);
         } catch (DateTimeParseException e) {
             throw new PlatformApiDataValidationException("validation.msg.invalid.date.format",
