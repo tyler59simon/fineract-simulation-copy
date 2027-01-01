@@ -77,7 +77,6 @@ import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCap
 import org.apache.fineract.portfolio.workingcapitalloanproduct.exception.WorkingCapitalLoanProductNotFoundException;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.repository.WorkingCapitalLoanProductRepository;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalAmountScaleValidator;
-import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalCreditAllocationDataValidator;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalDependentSettingsValidator;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalPaymentAllocationDataValidator;
 import org.springframework.stereotype.Component;
@@ -105,8 +104,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
             WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName, WorkingCapitalLoanProductConstants.repaymentEveryParamName,
             WorkingCapitalLoanProductConstants.repaymentFrequencyTypeParamName, WorkingCapitalLoanConstants.submittedOnNoteParameterName,
             WorkingCapitalLoanProductConstants.breachIdParamName, WorkingCapitalLoanProductConstants.allowAttributeOverridesParamName,
-            WorkingCapitalLoanProductConstants.paymentAllocationParamName, WorkingCapitalLoanProductConstants.creditAllocationParamName,
-            WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName,
+            WorkingCapitalLoanProductConstants.paymentAllocationParamName, WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName,
             WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, WorkingCapitalLoanProductConstants.nearBreachIdParamName,
             WorkingCapitalLoanProductConstants.breachGraceDaysParamName, WorkingCapitalLoanProductConstants.breachStartTypeParamName));
 
@@ -117,7 +115,6 @@ public class WorkingCapitalLoanApplicationDataValidator {
 
     private final FromJsonHelper fromApiJsonHelper;
     private final WorkingCapitalPaymentAllocationDataValidator paymentAllocationDataValidator;
-    private final WorkingCapitalCreditAllocationDataValidator creditAllocationDataValidator;
     private final WorkingCapitalLoanProductRepository productRepository;
     private final ClientRepository clientRepository;
     private final WorkingCapitalLoanRepository workingCapitalLoanRepository;
@@ -287,10 +284,6 @@ public class WorkingCapitalLoanApplicationDataValidator {
             this.paymentAllocationDataValidator.validate(element, baseDataValidator);
         }
 
-        // Credit allocation (optional override at loan level; the business rules are checked when the loan is
-        // assembled)
-        this.creditAllocationDataValidator.validate(element, baseDataValidator);
-
         validateDelinquencyGraceAndStartTypeFields(element, baseDataValidator, resolveEffectiveDelinquencyBucketId(element, product, null));
         validateBreachGraceAndStartTypeFields(element, baseDataValidator, resolveEffectiveBreachId(element, product, null));
 
@@ -320,7 +313,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.fundIdParameterName, element)) {
             final Long fundId = this.fromApiJsonHelper.extractLongNamed(WorkingCapitalLoanConstants.fundIdParameterName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.fundIdParameterName).value(fundId).ignoreIfNull()
-                    .longGreaterThanZero();
+                    .integerGreaterThanZero();
         }
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.datatablesParameterName, element)) {
@@ -766,17 +759,12 @@ public class WorkingCapitalLoanApplicationDataValidator {
             atLeastOneParameterPassedForUpdate = true;
             final Long fundId = this.fromApiJsonHelper.extractLongNamed(WorkingCapitalLoanConstants.fundIdParameterName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.fundIdParameterName).value(fundId).ignoreIfNull()
-                    .longGreaterThanZero();
+                    .integerGreaterThanZero();
         }
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.paymentAllocationParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
             this.paymentAllocationDataValidator.validate(element, baseDataValidator);
-        }
-
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.creditAllocationParamName, element)) {
-            atLeastOneParameterPassedForUpdate = true;
-            this.creditAllocationDataValidator.validate(element, baseDataValidator);
         }
 
         if (product != null && product.getConfigurableAttributes() != null && existsAnyOverridableParameter(element)) {
@@ -994,7 +982,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
                 final Long bucketId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName).value(bucketId)
-                        .ignoreIfNull().longGreaterThanZero();
+                        .ignoreIfNull().integerGreaterThanZero();
             } else {
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName)
                         .failWithCode("override.not.allowed.by.product");

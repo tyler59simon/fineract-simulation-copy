@@ -38,7 +38,6 @@ import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.accounting.common.AccountingConstants.AccrualAccountsForLoan;
 import org.apache.fineract.accounting.common.AccountingConstants.LoanProductAccountingParams;
@@ -269,7 +268,7 @@ public final class LoanProductDataValidator {
         baseDataValidator.reset().parameter(NAME).value(name).notBlank().notExceedingLengthOf(100);
 
         final String shortName = this.fromApiJsonHelper.extractStringNamed(LoanProductConstants.SHORT_NAME, element);
-        baseDataValidator.reset().parameter(LoanProductConstants.SHORT_NAME).value(shortName).notBlank().notExceedingLengthOf(8);
+        baseDataValidator.reset().parameter(LoanProductConstants.SHORT_NAME).value(shortName).notBlank().notExceedingLengthOf(4);
 
         final String description = this.fromApiJsonHelper.extractStringNamed(DESCRIPTION, element);
         baseDataValidator.reset().parameter(DESCRIPTION).value(description).notExceedingLengthOf(500);
@@ -810,9 +809,9 @@ public final class LoanProductDataValidator {
                     .extractBooleanNamed(LoanProductConstants.ENABLE_ACCRUAL_ACTIVITY_POSTING, element);
             baseDataValidator.reset().parameter(LoanProductConstants.ENABLE_ACCRUAL_ACTIVITY_POSTING).value(enableAccrualActivityPosting)
                     .ignoreIfNull().validateForBooleanValue();
-            if (Boolean.TRUE.equals(enableAccrualActivityPosting)) {
-                baseDataValidator.reset().parameter(LoanProductConstants.ENABLE_ACCRUAL_ACTIVITY_POSTING)
-                        .value(enableAccrualActivityPosting).failWithCode("should be false for non accrual accounting");
+            if (!AccountingValidations.isAccrualBasedAccounting(accountingRuleType)) {
+                baseDataValidator.reset().parameter(LoanProductConstants.ENABLE_ACCRUAL_ACTIVITY_POSTING).isOneOfTheseValues(true)
+                        .failWithCode("should be false for non accrual accounting");
             }
         }
 
@@ -1031,11 +1030,10 @@ public final class LoanProductDataValidator {
             if (this.fromApiJsonHelper.parameterExists(LoanProductConstants.maximumGapBetweenInstallments, element)) {
                 final Long maximumGapBetweenInstallments = this.fromApiJsonHelper
                         .extractLongNamed(LoanProductConstants.maximumGapBetweenInstallments, element);
-                final DataValidatorBuilder maximumGapValidator = baseDataValidator.reset()
-                        .parameter(LoanProductConstants.maximumGapBetweenInstallments).value(maximumGapBetweenInstallments).notNull();
-                if (minimumGapBetweenInstallments != null) {
-                    maximumGapValidator.longGreaterThanNumber(minimumGapBetweenInstallments);
-                }
+                baseDataValidator.reset().parameter(LoanProductConstants.minimumGapBetweenInstallments).value(maximumGapBetweenInstallments)
+                        .notNull();
+                baseDataValidator.reset().parameter(LoanProductConstants.maximumGapBetweenInstallments).value(maximumGapBetweenInstallments)
+                        .notNull().longGreaterThanNumber(minimumGapBetweenInstallments);
             }
 
         } else {
@@ -1253,8 +1251,6 @@ public final class LoanProductDataValidator {
             }
         }
 
-        validateRestFrequencyTypeForProgressiveLoan(element, baseDataValidator, loanProduct, frequencyType);
-
         if (!frequencyType.isSameAsRepayment()) {
             if (loanProduct == null || this.fromApiJsonHelper
                     .parameterExists(LoanProductConstants.recalculationRestFrequencyIntervalParameterName, element)) {
@@ -1386,36 +1382,6 @@ public final class LoanProductDataValidator {
     }
 
     /**
-     * The progressive interest calculation supports only the daily and the same as repayment period rest frequencies.
-     * For an update, the values that are not in the request come from the loan product. An update request that contains
-     * none of the related parameters is not checked. Thus, a user can change other parameters of an existing product.
-     */
-    private void validateRestFrequencyTypeForProgressiveLoan(final JsonElement element, final DataValidatorBuilder baseDataValidator,
-            final LoanProduct loanProduct, final RecalculationFrequencyType restFrequencyType) {
-        final boolean isLoanScheduleTypePassed = this.fromApiJsonHelper.parameterExists(LoanProductConstants.LOAN_SCHEDULE_TYPE, element);
-        if (loanProduct != null && !isLoanScheduleTypePassed
-                && !this.fromApiJsonHelper.parameterExists(LoanProductConstants.recalculationRestFrequencyTypeParameterName, element)
-                && !this.fromApiJsonHelper.parameterExists(LoanProductConstants.IS_INTEREST_RECALCULATION_ENABLED_PARAMETER_NAME,
-                        element)) {
-            return;
-        }
-
-        String loanScheduleType = LoanScheduleType.CUMULATIVE.name();
-        if (isLoanScheduleTypePassed) {
-            loanScheduleType = this.fromApiJsonHelper.extractStringNamed(LoanProductConstants.LOAN_SCHEDULE_TYPE, element);
-        } else if (loanProduct != null) {
-            loanScheduleType = loanProduct.getLoanProductRelatedDetail().getLoanScheduleType().name();
-        }
-
-        if (LoanScheduleType.PROGRESSIVE.name().equals(loanScheduleType)
-                && (restFrequencyType == RecalculationFrequencyType.WEEKLY || restFrequencyType == RecalculationFrequencyType.MONTHLY)) {
-            baseDataValidator.reset().parameter(LoanProductConstants.recalculationRestFrequencyTypeParameterName).failWithCode(
-                    "recalculation.rest.frequency.type.not.supported.for.loan.schedule.type.progressive",
-                    restFrequencyType + " recalculation rest frequency type is not supported for Progressive loan schedule type");
-        }
-    }
-
-    /**
      * Validates the daysInYearCustomStrategy value and, when {@code validateCombination} is set, that a strategy passed
      * in the payload is only used with a progressive schedule and ACTUAL days in year. The days in year type is taken
      * from the payload when present, otherwise from {@code currentDaysInYearType}. A {@code null} strategy is always
@@ -1475,7 +1441,7 @@ public final class LoanProductDataValidator {
 
         if (this.fromApiJsonHelper.parameterExists(LoanProductConstants.SHORT_NAME, element)) {
             final String shortName = this.fromApiJsonHelper.extractStringNamed(LoanProductConstants.SHORT_NAME, element);
-            baseDataValidator.reset().parameter(LoanProductConstants.SHORT_NAME).value(shortName).notBlank().notExceedingLengthOf(8);
+            baseDataValidator.reset().parameter(LoanProductConstants.SHORT_NAME).value(shortName).notBlank().notExceedingLengthOf(4);
         }
 
         if (this.fromApiJsonHelper.parameterExists(DESCRIPTION, element)) {
@@ -3182,8 +3148,7 @@ public final class LoanProductDataValidator {
                     element);
             baseDataValidator.reset().parameter(LoanProductConstants.ENABLE_BUY_DOWN_FEE_PARAM_NAME).value(enableBuyDownFee).ignoreIfNull()
                     .validateForBooleanValue();
-            // ignoreIfNull above: the parameter exists but can still be JSON null, which unboxed to HTTP 500 here
-            if (BooleanUtils.isTrue(enableBuyDownFee)) {
+            if (enableBuyDownFee) {
                 final String buyDownFeeCalculationType = this.fromApiJsonHelper
                         .extractStringNamed(LoanProductConstants.BUY_DOWN_FEE_CALCULATION_TYPE_PARAM_NAME, element);
                 baseDataValidator.reset().parameter(LoanProductConstants.BUY_DOWN_FEE_CALCULATION_TYPE_PARAM_NAME)

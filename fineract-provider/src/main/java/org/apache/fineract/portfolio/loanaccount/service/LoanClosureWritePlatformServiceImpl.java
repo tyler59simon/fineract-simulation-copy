@@ -117,7 +117,6 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
     private final LoanBalanceService loanBalanceService;
     private final LoanDownPaymentFeeEventNotifier loanDownPaymentFeeEventNotifier;
     private final LoanWriteServiceHelper loanWriteServiceHelper;
-    private final LoanCounterService loanCounterService;
 
     @Transactional
     @Override
@@ -152,8 +151,8 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
         entityDatatableChecksWritePlatformService.runTheCheckForProduct(loanId, EntityTables.LOAN.getName(),
                 StatusEnum.WRITE_OFF.getValue(), EntityTables.LOAN.getForeignKeyColumnNameOnDatatable(), loan.productId());
 
-        loanCounterService.removeLoanCycle(loan);
-        loanCounterService.updateLoanCounters(loan, loan.getDisbursementDate());
+        loanWriteServiceHelper.removeLoanCycle(loan);
+        loanWriteServiceHelper.updateLoanCounters(loan, loan.getDisbursementDate());
 
         LocalDate recalculateFrom = null;
         if (loan.isInterestBearingAndInterestRecalculationEnabled()) {
@@ -228,7 +227,7 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
         changes.put("locale", command.locale());
         changes.put("dateFormat", command.dateFormat());
 
-        loanCounterService.updateLoanCounters(loan, loan.getDisbursementDate());
+        loanWriteServiceHelper.updateLoanCounters(loan, loan.getDisbursementDate());
 
         LocalDate recalculateFrom = null;
         if (loan.isInterestBearingAndInterestRecalculationEnabled()) {
@@ -313,7 +312,7 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
             throw new GeneralPlatformDomainRuleException("error.msg.loan.is.charged.off",
                     "Loan: " + loanId + " Close as rescheduled is not allowed. Loan Account is Charged-off", loanId);
         }
-        loanCounterService.removeLoanCycle(loan);
+        loanWriteServiceHelper.removeLoanCycle(loan);
         businessEventNotifierService.notifyPreBusinessEvent(new LoanCloseAsRescheduleBusinessEvent(loan));
 
         final Map<String, Object> changes = new LinkedHashMap<>();
@@ -484,9 +483,7 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
             throw new GeneralPlatformDomainRuleException("error.msg.loan.is.already.charged.off",
                     "Loan: " + loanId + " is already charged-off", loanId);
         }
-        // Deferred-charge amortization after the charge-off date is reversed on Pre; it must not block the charge-off.
-        // Capitalized-income / buy-down-fee amortization still blocks — those paths do not reverse the same way.
-        if (DateUtils.isBefore(transactionDate, loan.getLastUserTransactionDateExcludingDeferredChargeAmortization())) {
+        if (DateUtils.isBefore(transactionDate, loan.getLastUserTransactionDate())) {
             throw new GeneralPlatformDomainRuleException("error.msg.loan.charge.off.is.before.than.the.last.user.transaction",
                     "Loan: " + loanId + " charge-off cannot be executed. User transaction was found after the charge-off transaction date!",
                     loanId);
@@ -503,7 +500,7 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
                     loanId);
         }
 
-        businessEventNotifierService.notifyPreBusinessEvent(new LoanChargeOffPreBusinessEvent(loan, transactionDate));
+        businessEventNotifierService.notifyPreBusinessEvent(new LoanChargeOffPreBusinessEvent(loan));
 
         if (command.hasParameter(LoanApiConstants.chargeOffReasonIdParamName)) {
             Long chargeOffReasonId = command.longValueOfParameterNamed(LoanApiConstants.chargeOffReasonIdParamName);
@@ -704,8 +701,6 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
                 } else {
                     loanScheduleService.regenerateRepaymentSchedule(loan, scheduleGeneratorDTO);
                 }
-                // the regenerated schedule has no payments on it, so replay the existing transactions
-                reprocessLoanTransactionsService.reprocessTransactions(loan);
             }
         }
     }

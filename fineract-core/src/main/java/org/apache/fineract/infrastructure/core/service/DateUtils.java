@@ -277,6 +277,10 @@ public final class DateUtils {
 
     /**
      * Comparing dates. Null will be considered as last elements
+     *
+     * @param first
+     * @param second
+     * @return
      */
     public static int compareWithNullsLast(LocalDate first, LocalDate second) {
         return compare(first, second, false);
@@ -399,7 +403,7 @@ public final class DateUtils {
     }
 
     public static LocalDate toLocalDate(String local, String date, String dateFormat) {
-        Locale locale = Locale.forLanguageTag(local.replace('_', '-'));
+        Locale locale = Locale.forLanguageTag(local);
         String patternISO = dateFormat.replace("y", "u");
         DateTimeFormatter formatter = new DateTimeFormatterBuilder().parseCaseInsensitive().parseLenient().appendPattern(patternISO)
                 .optionalStart().appendPattern(" HH:mm:ss").optionalEnd().parseDefaulting(ChronoField.HOUR_OF_DAY, 0)
