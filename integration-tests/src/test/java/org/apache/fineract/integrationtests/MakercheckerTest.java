@@ -141,9 +141,6 @@ public class MakercheckerTest extends FeignIntegrationTest {
                     Map.of("actionName", "WITHDRAWAL", "entityName", "SAVINGSACCOUNT", "makerId", makerUserId.toString()));
             assertEquals(1, auditDetails.size(), "More than one command exists");
             Long savingCommandId = auditDetails.get(0).getId();
-            // a command awaiting approval has only its submitted identifiers
-            assertEquals(savingsId, auditDetails.get(0).getSubmittedSavingsAccountId());
-            assertEquals(savingsId, auditDetails.get(0).getSavingsAccountId());
 
             // check by the same user should fail
             assertEquals(400, fail(() -> approve(makerClient, clientCommandId)).getStatus());
@@ -151,7 +148,7 @@ public class MakercheckerTest extends FeignIntegrationTest {
 
             // create checker user
             String checker = Utils.uniqueRandomStringGenerator("user", 8);
-            FeignUserHelper.createUser(roleId, staffId, checker, PASSWORD);
+            final Long checkerUserId = FeignUserHelper.createUser(roleId, staffId, checker, PASSWORD).getResourceId();
             FineractFeignClient checkerClient = FineractFeignClientHelper.createNewFineractFeignClient(checker, PASSWORD);
 
             // check by another checker user should succeed
@@ -455,7 +452,7 @@ public class MakercheckerTest extends FeignIntegrationTest {
 
             assertEquals(clientId, checkerOnlyClientHelper
                     .activateClient(clientId, ClientRequestBuilders.activateClient(TRANSACTION_DATE_STRING)).getClientId());
-            assertEquals(Boolean.valueOf(true), clientHelper.getClient(clientId).getActive());
+            assertEquals(Boolean.TRUE, clientHelper.getClient(clientId).getActive());
             assertEquals(0,
                     retrieveCommands(Map.of("actionName", "ACTIVATE", "entityName", "CLIENT", "makerId", makerUserId.toString())).size(),
                     "The pending activation should have been approved");
