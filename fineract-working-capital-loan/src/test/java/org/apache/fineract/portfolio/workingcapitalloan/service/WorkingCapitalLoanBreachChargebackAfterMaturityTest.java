@@ -86,8 +86,6 @@ class WorkingCapitalLoanBreachChargebackAfterMaturityTest {
     @Mock
     private WorkingCapitalLoanChargebackAfterMaturityResolver chargebackAfterMaturityResolver;
     @Mock
-    private WorkingCapitalLoanChargedBackChargeTracker chargedBackChargeTracker;
-    @Mock
     private WorkingCapitalLoanBreachScheduleRepository repository;
     @Mock
     private WorkingCapitalLoanBreachScheduleMapper mapper;
@@ -124,7 +122,7 @@ class WorkingCapitalLoanBreachChargebackAfterMaturityTest {
                 nearBreachActionRepository, transactionRepository, balanceRepository, businessEventNotifierService,
                 new WorkingCapitalLoanActiveBreachResetResolver(breachActionRepository),
                 new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService),
-                chargebackAfterMaturityResolver, chargedBackChargeTracker);
+                chargebackAfterMaturityResolver);
         when(breach.getBreachAmount()).thenReturn(BASE);
         when(breach.getBreachAmountCalculationType()).thenReturn(WorkingCapitalBreachAmountCalculationType.FLAT);
         when(breach.getBreachFrequency()).thenReturn(30);
@@ -135,7 +133,7 @@ class WorkingCapitalLoanBreachChargebackAfterMaturityTest {
         loan.setLoanProductRelatedDetails(details);
         when(balance.getWcLoan()).thenReturn(loan);
         when(balanceRepository.findByWcLoan_Id(LOAN_ID)).thenReturn(Optional.of(balance));
-        when(chargebackAfterMaturityResolver.amountOwedByDate(loan)).thenReturn(principalOwed);
+        when(chargebackAfterMaturityResolver.principalOwedByDate(loan)).thenReturn(principalOwed);
         principalOwed.put(START, new BigDecimal("5000"));
         principalOwed.put(PAYOFF, BigDecimal.ZERO);
         outstanding("400");
