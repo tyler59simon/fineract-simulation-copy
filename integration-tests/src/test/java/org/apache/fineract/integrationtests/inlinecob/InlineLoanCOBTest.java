@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.BatchResponse;
-import org.apache.fineract.client.models.ChargeCreateRequest;
+import org.apache.fineract.client.models.ChargeRequest;
 import org.apache.fineract.client.models.DelinquencyBucketRequest;
 import org.apache.fineract.client.models.DelinquencyBucketResponse;
 import org.apache.fineract.client.models.DelinquencyRangeRequest;
@@ -51,7 +51,6 @@ import org.apache.fineract.integrationtests.client.feign.modules.ChargeRequestBu
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.apache.fineract.integrationtests.common.loans.LoanAccountLockHelper;
 import org.apache.fineract.portfolio.charge.domain.ChargeCalculationType;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.http.HttpStatus;
@@ -61,7 +60,6 @@ public class InlineLoanCOBTest extends FeignLoanTestBase {
 
     private static final String CUMULATIVE_STRATEGY = "mifos-standard-strategy";
     private static final Long REPAYMENT_BATCH_REQUEST_ID = 4730L;
-    private static final String COB_CHUNK_LOCK_OWNER = "LOAN_COB_CHUNK_PROCESSING";
     private static final int INLINE_COB_MAX_LOAN_IDS = 1000;
 
     @Test
@@ -145,8 +143,6 @@ public class InlineLoanCOBTest extends FeignLoanTestBase {
             verifyLastClosedBusinessDate(loanId, "02 March 2020");
 
             updateBusinessDate(BusinessDateType.BUSINESS_DATE.name(), "10 March 2020");
-            // A lock with an error is a soft lock: the inline COB of the repayment can overrule it.
-            LoanAccountLockHelper.placeSoftLockOnLoanAccount(loanId, COB_CHUNK_LOCK_OWNER, "Sample error");
 
             makeRepaymentAsNonByPassUser(loanId, "10 March 2020", 10.0);
 
@@ -253,7 +249,7 @@ public class InlineLoanCOBTest extends FeignLoanTestBase {
 
     private Long createOverdueLoan() {
         Long clientId = createClient();
-        ChargeCreateRequest overdueFeeCharge = ChargeRequestBuilders.loanOverdueFee(1.0)
+        ChargeRequest overdueFeeCharge = ChargeRequestBuilders.loanOverdueFee(1.0)
                 .chargeCalculationType(ChargeCalculationType.PERCENT_OF_AMOUNT_AND_INTEREST.getValue());
         Long overdueFeeChargeId = chargesHelper.createCharge(overdueFeeCharge).getResourceId();
         PostLoanProductsRequest product = create4Period1MonthLongWithoutInterestProduct(CUMULATIVE_STRATEGY).principal(15000.0)

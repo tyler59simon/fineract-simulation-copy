@@ -18,9 +18,6 @@
  */
 package org.apache.fineract.portfolio.loanaccount.data;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,9 +25,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
-import org.apache.fineract.infrastructure.core.data.StringEnumOptionData;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
-import org.apache.fineract.infrastructure.core.jersey.serializer.legacy.JsonLocalDateArrayFormat;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.portfolio.charge.data.ChargeData;
 import org.apache.fineract.portfolio.charge.domain.ChargePaymentMode;
@@ -42,7 +37,6 @@ import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 @Getter
 @Builder
 @AllArgsConstructor
-@JsonLocalDateArrayFormat
 public class LoanChargeData {
 
     private final Long id;
@@ -72,7 +66,6 @@ public class LoanChargeData {
 
     private final BigDecimal amountOrPercentage;
 
-    @JsonIgnoreProperties("overdueInstallmentCharge")
     private final List<ChargeData> chargeOptions;
 
     private final boolean penalty;
@@ -97,19 +90,9 @@ public class LoanChargeData {
 
     private BigDecimal amountUnrecognized;
 
-    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private final ExternalId externalId;
 
-    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private final ExternalId externalLoanId;
-
-    private StringEnumOptionData amortizationPeriodType;
-
-    private Integer amortizationDays;
-
-    private StringEnumOptionData amortizationCalculationType;
-
-    private StringEnumOptionData amortizationIncomeType;
 
     public static LoanChargeData template(final List<ChargeData> chargeOptions) {
         return new LoanChargeData(null, null, null, null, null, null, null, null, chargeOptions, false, null, false, false, null,
@@ -356,10 +339,6 @@ public class LoanChargeData {
         this.amountAccrued = chargeData.amountAccrued;
         this.amountUnrecognized = chargeData.amountUnrecognized;
         this.externalId = chargeData.externalId;
-        this.amortizationPeriodType = chargeData.amortizationPeriodType;
-        this.amortizationDays = chargeData.amortizationDays;
-        this.amortizationCalculationType = chargeData.amortizationCalculationType;
-        this.amortizationIncomeType = chargeData.amortizationIncomeType;
     }
 
     public LoanChargeData(final Long id, final LocalDate dueAsOfDate, final BigDecimal amount, final EnumOptionData chargeCalculationType,
@@ -437,7 +416,6 @@ public class LoanChargeData {
         return isAccountTransfer && !this.paid && !this.waived;
     }
 
-    @JsonIgnore
     public boolean isInstallmentFee() {
         boolean isInstalmentFee = false;
         if (this.chargeTimeType != null) {
@@ -448,13 +426,5 @@ public class LoanChargeData {
 
     public void updateAmountAccrued(BigDecimal amountAccrued) {
         this.amountAccrued = amountAccrued;
-    }
-
-    public void updateAmortizationConfiguration(final StringEnumOptionData amortizationPeriodType, final Integer amortizationDays,
-            final StringEnumOptionData amortizationCalculationType, final StringEnumOptionData amortizationIncomeType) {
-        this.amortizationPeriodType = amortizationPeriodType;
-        this.amortizationDays = amortizationDays;
-        this.amortizationCalculationType = amortizationCalculationType;
-        this.amortizationIncomeType = amortizationIncomeType;
     }
 }

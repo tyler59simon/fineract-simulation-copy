@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ExternalBusinessEventConfigurationServiceImpl implements ExternalBusinessEventConfigurationService {
 
-    protected final ExternalEventConfigurationRepository eventConfigurationRepository;
+    private final ExternalEventConfigurationRepository eventConfigurationRepository;
 
     @Override
     @Transactional(readOnly = true)

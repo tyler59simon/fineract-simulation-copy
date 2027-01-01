@@ -18,6 +18,7 @@
  */
 package org.apache.fineract.infrastructure.dataqueries.api;
 
+import com.google.gson.JsonObject;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -41,7 +42,6 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.UriInfo;
 import java.util.List;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
@@ -54,12 +54,12 @@ import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer
 import org.apache.fineract.infrastructure.core.service.PagedLocalRequest;
 import org.apache.fineract.infrastructure.dataqueries.data.DatatableData;
 import org.apache.fineract.infrastructure.dataqueries.data.GenericResultsetData;
-import org.apache.fineract.infrastructure.dataqueries.service.DatatableQueryPageMapper;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableReadService;
 import org.apache.fineract.infrastructure.dataqueries.service.DatatableWriteService;
-import org.apache.fineract.infrastructure.dataqueries.service.GenericResultsetMapper;
+import org.apache.fineract.infrastructure.dataqueries.service.GenericDataService;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.search.data.AdvancedQueryData;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Component;
 
 @Path("/v1/datatables")
@@ -77,6 +77,7 @@ import org.springframework.stereotype.Component;
 public class DatatablesApiResource {
 
     private final PlatformSecurityContext context;
+    private final GenericDataService genericDataService;
     private final DatatableReadService datatableReadService;
     private final DatatableWriteService datatableWriteService;
     private final ToApiJsonSerializer<GenericResultsetData> toApiJsonSerializer;
@@ -98,10 +99,12 @@ public class DatatablesApiResource {
 
             datatables""")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = DatatablesApiResourceSwagger.GetDataTablesResponse.class))))
-    public List<DatatableData> getDatatables(@QueryParam("apptable") @Parameter(description = "apptable") final String apptable,
+    public String getDatatables(@QueryParam("apptable") @Parameter(description = "apptable") final String apptable,
             @Context final UriInfo uriInfo) {
 
-        return this.datatableReadService.retrieveDatatableNames(apptable);
+        final List<DatatableData> result = this.datatableReadService.retrieveDatatableNames(apptable);
+
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @POST
@@ -148,11 +151,12 @@ public class DatatablesApiResource {
             Length of the text field. Mandatory if type String is used, otherwise an error is returned.""")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.PostDataTablesRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.PostDataTablesResponse.class)))
-    public CommandProcessingResult createDatatable(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
+    public String createDatatable(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
 
         final CommandWrapper commandRequest = new CommandWrapperBuilder().createDBDatatable(apiRequestBodyAsJson).build();
 
-        return this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        final CommandProcessingResult result = this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @PUT
@@ -162,14 +166,13 @@ public class DatatablesApiResource {
     @Operation(summary = "Update Data Table", description = "Modifies fields of a data table. If the apptableName parameter is passed, data table is deregistered and registered with the new application table.")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.PutDataTablesRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.PutDataTablesResponse.class)))
-    public CommandProcessingResult updateDatatable(
-            @PathParam("datatableName") @Parameter(description = "datatableName") final String datatableName,
+    public String updateDatatable(@PathParam("datatableName") @Parameter(description = "datatableName") final String datatableName,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
 
         final CommandWrapper commandRequest = new CommandWrapperBuilder().updateDBDatatable(datatableName, apiRequestBodyAsJson).build();
 
         final CommandProcessingResult result = this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
-        return result;
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @DELETE
@@ -178,13 +181,13 @@ public class DatatablesApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Delete Data Table", description = "Deletes a data table and deregisters it from the Apache Fineract Core application table.")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.DeleteDataTablesResponse.class)))
-    public CommandProcessingResult deleteDatatable(
-            @PathParam("datatableName") @Parameter(description = "datatableName") final String datatableName,
+    public String deleteDatatable(@PathParam("datatableName") @Parameter(description = "datatableName") final String datatableName,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
 
         final CommandWrapper commandRequest = new CommandWrapperBuilder().deleteDBDatatable(datatableName, apiRequestBodyAsJson).build();
 
-        return this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        final CommandProcessingResult result = this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @POST
@@ -197,14 +200,16 @@ public class DatatablesApiResource {
             pass along with the request. The API currently support one category (200)""")
     @RequestBody(content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.PostDataTablesRegisterDatatableAppTable.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.PutDataTablesResponse.class)))
-    public CommandProcessingResult registerDatatable(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
+    public String registerDatatable(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
             @PathParam("apptable") @Parameter(description = "apptable") final String apptable,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
 
         final CommandWrapper commandRequest = new CommandWrapperBuilder().registerDBDatatable(datatable, apptable)
                 .withJson(apiRequestBodyAsJson).build();
 
-        return this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
+        final CommandProcessingResult result = this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
+
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @POST
@@ -213,12 +218,12 @@ public class DatatablesApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Deregister Data Table", description = "Deregisters a data table. It will no longer be available through the API.")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.PutDataTablesResponse.class)))
-    public CommandProcessingResult deregisterDatatable(
-            @PathParam("datatable") @Parameter(description = "datatable") final String datatable) {
+    public String deregisterDatatable(@PathParam("datatable") @Parameter(description = "datatable") final String datatable) {
         this.datatableWriteService.deregisterDatatable(datatable);
-        return new CommandProcessingResultBuilder() //
+        final CommandProcessingResult result = new CommandProcessingResultBuilder() //
                 .withResourceIdAsString(datatable) //
                 .build();
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @GET
@@ -226,10 +231,11 @@ public class DatatablesApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Retrieve Data Table Details", description = "Lists a registered data table details and the Apache Fineract Core application table they are registered to.")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = DatatablesApiResourceSwagger.GetDataTablesResponse.class)))
-    public DatatableData getDatatable(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
+    public String getDatatable(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
             @Context final UriInfo uriInfo) {
 
-        return this.datatableReadService.retrieveDatatable(datatable);
+        final DatatableData result = this.datatableReadService.retrieveDatatable(datatable);
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @GET
@@ -237,14 +243,16 @@ public class DatatablesApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Query Data Table values", description = "Query values from a registered data table.")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = List.class)))
-    public List<Map<String, Object>> queryValues(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
+    public String queryValues(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
             @QueryParam("columnFilter") @Parameter(description = "columnFilter") final String columnFilter,
             @QueryParam("valueFilter") @Parameter(description = "valueFilter") final String valueFilter,
             @QueryParam("resultColumns") @Parameter(description = "resultColumns") final String resultColumns,
             @Context final UriInfo uriInfo) {
         this.context.authenticatedUser().validateHasDatatableReadPermission(datatable);
 
-        return this.datatableReadService.queryDataTable(datatable, columnFilter, valueFilter, resultColumns);
+        final List<JsonObject> result = this.datatableReadService.queryDataTable(datatable, columnFilter, valueFilter, resultColumns);
+
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @POST
@@ -253,9 +261,10 @@ public class DatatablesApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Query Data Table values", description = "Query values from a registered data table.")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = List.class)))
-    public Map<String, Object> advancedQuery(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
+    public String advancedQuery(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
             PagedLocalRequest<AdvancedQueryData> queryRequest, @Context final UriInfo uriInfo) {
-        return DatatableQueryPageMapper.toResponse(this.datatableReadService.queryDataTableAdvanced(datatable, queryRequest));
+        final Page<JsonObject> result = this.datatableReadService.queryDataTableAdvanced(datatable, queryRequest);
+        return this.toApiJsonSerializer.serialize(result);
     }
 
     @GET
@@ -281,7 +290,7 @@ public class DatatablesApiResource {
             datatables/extra_client_details/1?genericResultSet=true""")
     @AlternativeOperationId("getDatatable_1")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = String.class)))
-    public Object getDatatable(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
+    public String getDatatable(@PathParam("datatable") @Parameter(description = "datatable") final String datatable,
             @PathParam("apptableId") @Parameter(description = "apptableId") final Long apptableId,
             @QueryParam("order") @Parameter(description = "order") final String order, @Context final UriInfo uriInfo) {
 
@@ -290,11 +299,16 @@ public class DatatablesApiResource {
         final GenericResultsetData results = this.datatableReadService.retrieveDataTableGenericResultSet(datatable, apptableId, order,
                 null);
 
+        String json;
         final boolean genericResultSet = ApiParameterHelper.genericResultSet(uriInfo.getQueryParameters());
         if (genericResultSet) {
-            return GenericResultsetMapper.toGenericResultSet(results);
+
+            json = toApiJsonSerializer.serialize(results);
+        } else {
+            json = this.genericDataService.generateJsonFromGenericResultsetData(results);
         }
-        return GenericResultsetMapper.toRows(results);
+
+        return json;
     }
 
     @GET
@@ -304,7 +318,7 @@ public class DatatablesApiResource {
             Gets the entry (if it exists) for data tables that are one-to-many with the application table, by the \
             datatable entry id. Returns the stored row as a JSON object keyed by column name.""")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = String.class)))
-    public Object getDatatableManyEntry(@PathParam("datatable") final String datatable, @PathParam("apptableId") final Long apptableId,
+    public String getDatatableManyEntry(@PathParam("datatable") final String datatable, @PathParam("apptableId") final Long apptableId,
             @PathParam("datatableId") final Long datatableId, @QueryParam("order") final String order,
             @DefaultValue("false") @QueryParam("genericResultSet") @Parameter(in = ParameterIn.QUERY, name = "genericResultSet", description = "Optional flag to format the response") final boolean genericResultSet,
             @Context final UriInfo uriInfo) {
@@ -314,10 +328,14 @@ public class DatatablesApiResource {
         final GenericResultsetData results = this.datatableReadService.retrieveDataTableGenericResultSet(datatable, apptableId, order,
                 datatableId);
 
+        String json;
         if (genericResultSet) {
-            return GenericResultsetMapper.toGenericResultSet(results);
+            json = toApiJsonSerializer.serialize(results);
+        } else {
+            json = this.genericDataService.generateJsonFromGenericResultsetData(results);
         }
-        return GenericResultsetMapper.toRows(results);
+
+        return json;
     }
 
     @POST

@@ -104,16 +104,16 @@ public class RateReadServiceImpl implements RateReadService {
 
     private static final class RateMapper implements RowMapper<RateData> {
 
-        private String rateSchema() {
+        public String rateSchema() {
             return " r.id as id, r.name as name, r.percentage as percentage, "
                     + "r.product_apply as productApply, r.active as active from m_rate r ";
         }
 
-        private String loanRateSchema() {
+        public String loanRateSchema() {
             return rateSchema() + " join m_loan_rate lr on lr.rate_id = r.id";
         }
 
-        private String productLoanRateSchema() {
+        public String productLoanRateSchema() {
             return rateSchema() + " join m_product_loan_rate lr on lr.rate_id = r.id";
         }
 
