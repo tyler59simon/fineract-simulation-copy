@@ -397,6 +397,7 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
+     * @param percentageOf
      * @returns a minimum cap or maximum cap set on charges if the criteria fits else it returns the percentageOf if the
      *          amount is within min and max cap
      */
@@ -499,8 +500,13 @@ public class LoanCharge extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
+     * @param incrementBy
+     *
+     * @param installmentNumber
+     *
      * @param feeAmount
      *            TODO
+     *
      *
      * @return Actual amount paid on this charge
      */

@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.portfolio.loanaccount.starter;
 
-import com.querydsl.sql.SQLQueryFactory;
 import org.apache.fineract.cob.service.LoanAccountLockService;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.AccountNumberFormatRepositoryWrapper;
 import org.apache.fineract.infrastructure.accountnumberformat.service.AccountNumberGeneratorService;
@@ -35,8 +34,6 @@ import org.apache.fineract.infrastructure.dataqueries.service.EntityDatatableChe
 import org.apache.fineract.infrastructure.event.business.service.BusinessEventNotifierService;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.utils.ColumnValidator;
-import org.apache.fineract.investor.domain.ExternalAssetOwnerTransferLoanMappingRepository;
-import org.apache.fineract.investor.domain.ExternalAssetOwnerTransferRepository;
 import org.apache.fineract.organisation.holiday.domain.HolidayRepository;
 import org.apache.fineract.organisation.holiday.domain.HolidayRepositoryWrapper;
 import org.apache.fineract.organisation.monetary.domain.ApplicationCurrencyRepositoryWrapper;
@@ -93,8 +90,6 @@ import org.apache.fineract.portfolio.loanaccount.mapper.LoanMapper;
 import org.apache.fineract.portfolio.loanaccount.mapper.LoanTransactionMapper;
 import org.apache.fineract.portfolio.loanaccount.repository.LoanBuyDownFeeBalanceRepository;
 import org.apache.fineract.portfolio.loanaccount.repository.LoanCapitalizedIncomeBalanceRepository;
-import org.apache.fineract.portfolio.loanaccount.repository.LoanDeferredChargeBalanceRepository;
-import org.apache.fineract.portfolio.loanaccount.repository.LoanDeferredChargeWindowHistoryRepository;
 import org.apache.fineract.portfolio.loanaccount.rescheduleloan.domain.LoanTermVariationsRepository;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanApplicationTransitionValidator;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanApplicationValidator;
@@ -160,16 +155,7 @@ import org.apache.fineract.portfolio.loanaccount.service.LoanClosureWritePlatfor
 import org.apache.fineract.portfolio.loanaccount.service.LoanClosureWritePlatformServiceImpl;
 import org.apache.fineract.portfolio.loanaccount.service.LoanCounterService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanCounterServiceImpl;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeAmortizationEventService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeAmortizationProcessingService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeAmortizationProcessingServiceImpl;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeEffectiveRateEventService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeEffectiveRateService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeReadPlatformService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeReadPlatformServiceImpl;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeWritePlatformService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementDataReadService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementDataReadServiceImpl;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementDetailsAssembler;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementWritePlatformService;
@@ -177,8 +163,6 @@ import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementWritePl
 import org.apache.fineract.portfolio.loanaccount.service.LoanDownPaymentFeeEventNotifier;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDownPaymentHandlerService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDownPaymentHandlerServiceImpl;
-import org.apache.fineract.portfolio.loanaccount.service.LoanFeeRefundService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanForeclosureDetailService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanIdentifierResolverService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanIdentifierResolverServiceImpl;
 import org.apache.fineract.portfolio.loanaccount.service.LoanJournalEntryPoster;
@@ -233,7 +217,6 @@ import org.apache.fineract.portfolio.tax.service.ChargeTaxApplicationService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -292,9 +275,8 @@ public class LoanAccountConfiguration {
     @Bean
     @ConditionalOnMissingBean(LoanArrearsAgingService.class)
     public LoanArrearsAgingService loanArrearsAgingService(JdbcTemplate jdbcTemplate,
-            BusinessEventNotifierService businessEventNotifierService, DatabaseSpecificSQLGenerator sqlGenerator,
-            SQLQueryFactory queryFactory) {
-        return new LoanArrearsAgingServiceImpl(jdbcTemplate, businessEventNotifierService, sqlGenerator, queryFactory);
+            BusinessEventNotifierService businessEventNotifierService, DatabaseSpecificSQLGenerator sqlGenerator) {
+        return new LoanArrearsAgingServiceImpl(jdbcTemplate, businessEventNotifierService, sqlGenerator);
     }
 
     @Bean
@@ -397,14 +379,11 @@ public class LoanAccountConfiguration {
             ExternalIdFactory externalIdFactory, LoanAccrualsProcessingService loanAccrualsProcessingService,
             LoanChargeValidator loanChargeValidator, LoanScheduleService loanScheduleService,
             ReprocessLoanTransactionsService reprocessLoanTransactionsService, LoanJournalEntryPoster loanJournalEntryPoster,
-            LoanChargeWriteHelper loanChargeWriteHelper, LoanDeferredChargeBalanceRepository loanDeferredChargeBalanceRepository,
-            LoanDeferredChargeWritePlatformService loanDeferredChargeWritePlatformService,
-            LoanDeferredChargeAmortizationProcessingService loanDeferredChargeAmortizationProcessingService) {
+            LoanChargeWriteHelper loanChargeWriteHelper) {
         return new LoanChargeWaiverWritePlatformService(loanChargeApiJsonValidator, loanAssembler, businessEventNotifierService,
                 loanTransactionRepository, loanRepositoryWrapper, loanAccountDomainService, loanUtilService, loanChargeReadPlatformService,
                 loanLifecycleStateMachine, externalIdFactory, loanAccrualsProcessingService, loanChargeValidator, loanScheduleService,
-                reprocessLoanTransactionsService, loanJournalEntryPoster, loanChargeWriteHelper, loanDeferredChargeBalanceRepository,
-                loanDeferredChargeWritePlatformService, loanDeferredChargeAmortizationProcessingService);
+                reprocessLoanTransactionsService, loanJournalEntryPoster, loanChargeWriteHelper);
     }
 
     @Bean
@@ -421,13 +400,13 @@ public class LoanAccountConfiguration {
             LoanDownPaymentTransactionValidator loanDownPaymentTransactionValidator, LoanChargeValidator loanChargeValidator,
             LoanScheduleService loanScheduleService, ReprocessLoanTransactionsService reprocessLoanTransactionsService,
             LoanAccountService loanAccountService, LoanJournalEntryPoster loanJournalEntryPoster,
-            LoanChargeWriteHelper loanChargeWriteHelper, LoanDeferredChargeWritePlatformService loanDeferredChargeWritePlatformService) {
+            LoanChargeWriteHelper loanChargeWriteHelper) {
         return new LoanChargePaymentWritePlatformService(loanChargeApiJsonValidator, loanAssembler, businessEventNotifierService,
                 accountTransfersWritePlatformService, loanAccountDomainService, loanTransactionWritePlatformService, loanUtilService,
                 loanLifecycleStateMachine, accountAssociationsReadPlatformService, fromApiJsonHelper, externalIdFactory,
                 accountTransferDetailRepository, paymentDetailWritePlatformService, noteRepository, loanDownPaymentTransactionValidator,
                 loanChargeValidator, loanScheduleService, reprocessLoanTransactionsService, loanAccountService, loanJournalEntryPoster,
-                loanChargeWriteHelper, loanDeferredChargeWritePlatformService);
+                loanChargeWriteHelper);
     }
 
     @Bean
@@ -467,13 +446,6 @@ public class LoanAccountConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean(LoanDisbursementDataReadService.class)
-    public LoanDisbursementDataReadService loanDisbursementDataReadService(JdbcTemplate jdbcTemplate,
-            DatabaseSpecificSQLGenerator sqlGenerator) {
-        return new LoanDisbursementDataReadServiceImpl(jdbcTemplate, sqlGenerator);
-    }
-
-    @Bean
     @ConditionalOnMissingBean(LoanTransactionDataReadService.class)
     public LoanTransactionDataReadService loanTransactionDataReadService(JdbcTemplate jdbcTemplate, PlatformSecurityContext context,
             DatabaseSpecificSQLGenerator sqlGenerator, LoanTransactionRepository loanTransactionRepository,
@@ -497,15 +469,13 @@ public class LoanAccountConfiguration {
             LoanCapitalizedIncomeBalanceRepository loanCapitalizedIncomeBalanceRepository,
             LoanRepaymentScheduleService loanRepaymentScheduleService, LoanAccountDataReadService loanAccountDataReadService,
             LoanTemplateReadPlatformService loanTemplateReadPlatformService, LoanIdentifierResolverService loanIdentifierResolverService,
-            LoanDisbursementDataReadService loanDisbursementDataReadService,
             LoanTransactionDataReadService loanTransactionDataReadService) {
         return new LoanReadPlatformServiceImpl(jdbcTemplate, context, loanRepositoryWrapper, loanProductReadPlatformService,
                 clientReadPlatformService, groupReadPlatformService, calendarReadPlatformService, staffReadPlatformService,
                 paginationHelper, floatingRatesReadPlatformService, configurationDomainService, columnValidator, sqlGenerator,
                 delinquencyReadPlatformService, loanTransactionRepository, loanChargePaidByReadService, loanTransactionRelationReadService,
                 loanTransactionMapper, loanCapitalizedIncomeBalanceRepository, loanRepaymentScheduleService, loanAccountDataReadService,
-                loanTemplateReadPlatformService, loanIdentifierResolverService, loanDisbursementDataReadService,
-                loanTransactionDataReadService);
+                loanTemplateReadPlatformService, loanIdentifierResolverService, loanTransactionDataReadService);
     }
 
     @Bean
@@ -525,8 +495,7 @@ public class LoanAccountConfiguration {
             LoanUtilService loanUtilService, AccountDetailsReadPlatformService accountDetailsReadPlatformService,
             DatabaseSpecificSQLGenerator sqlGenerator, DelinquencyReadPlatformService delinquencyReadPlatformService,
             LoanForeclosureValidator loanForeclosureValidator, LoanTransactionProcessingService loadTransactionProcessingService,
-            LoanForeclosureDetailService loanForeclosureDetailService,
-            LoanCapitalizedIncomeBalanceRepository loanCapitalizedIncomeBalanceRepository,
+            LoanBalanceService loanBalanceService, LoanCapitalizedIncomeBalanceRepository loanCapitalizedIncomeBalanceRepository,
             LoanBuyDownFeeBalanceRepository loanBuyDownFeeBalanceRepository,
             @Lazy InterestRefundServiceDelegate interestRefundServiceDelegate, LoanMaximumAmountCalculator loanMaximumAmountCalculator,
             LoanAccountDataReadService loanAccountDataReadService) {
@@ -534,8 +503,8 @@ public class LoanAccountConfiguration {
                 loanProductReadPlatformService, loanDropdownReadPlatformService, fundReadPlatformService, chargeReadService,
                 codeValueReadPlatformService, paymentTypeReadPlatformService, loanUtilService, accountDetailsReadPlatformService,
                 sqlGenerator, delinquencyReadPlatformService, loanForeclosureValidator, loadTransactionProcessingService,
-                loanForeclosureDetailService, loanCapitalizedIncomeBalanceRepository, loanBuyDownFeeBalanceRepository,
-                interestRefundServiceDelegate, loanMaximumAmountCalculator, loanAccountDataReadService);
+                loanBalanceService, loanCapitalizedIncomeBalanceRepository, loanBuyDownFeeBalanceRepository, interestRefundServiceDelegate,
+                loanMaximumAmountCalculator, loanAccountDataReadService);
     }
 
     @Bean
@@ -572,10 +541,10 @@ public class LoanAccountConfiguration {
             PaymentDetailWritePlatformService paymentDetailWritePlatformService, LoanJournalEntryPoster loanJournalEntryPoster,
             ExternalIdFactory externalIdFactory, LoanBuyDownFeeBalanceRepository loanBuyDownFeeBalanceRepository,
             BusinessEventNotifierService businessEventNotifierService, CodeValueRepository codeValueRepository,
-            TransactionBoundApplicationEventPublisher eventPublisher, ILoanUtilService loanUtilService) {
+            TransactionBoundApplicationEventPublisher eventPublisher) {
         return new BuyDownFeeWritePlatformServiceImpl(loanTransactionValidator, loanAssembler, loanTransactionRepository,
                 paymentDetailWritePlatformService, loanJournalEntryPoster, externalIdFactory, loanBuyDownFeeBalanceRepository,
-                businessEventNotifierService, codeValueRepository, eventPublisher, loanUtilService);
+                businessEventNotifierService, codeValueRepository, eventPublisher);
     }
 
     @Bean
@@ -601,14 +570,14 @@ public class LoanAccountConfiguration {
             GuarantorDomainService guarantorDomainService, LoanTransactionAssembler loanTransactionAssembler,
             LoanTransactionRelationRepository loanTransactionRelationRepository, LoanTransactionService loanTransactionService,
             LoanDownPaymentTransactionValidator loanDownPaymentTransactionValidator,
-            LoanDownPaymentHandlerService loanDownPaymentHandlerService, LoanFeeRefundService loanFeeRefundService) {
+            LoanDownPaymentHandlerService loanDownPaymentHandlerService) {
         return new LoanTransactionWritePlatformServiceImpl(loanTransactionValidator, loanAccountDomainService, loanTransactionRepository,
                 loanAssembler, paymentDetailWritePlatformService, accountTransfersReadPlatformService, businessEventNotifierService,
                 loanUtilService, loanLifecycleStateMachine, externalIdFactory, loanAccrualsProcessingService, loanScheduleService,
                 reprocessLoanTransactionsService, loanAccountService, journalEntryPoster, loanTransactionProcessingService,
                 loanBalanceService, loanReadPlatformService, glimRepository, loanAdjustmentService, guarantorDomainService,
                 loanTransactionAssembler, loanTransactionRelationRepository, loanTransactionService, loanDownPaymentTransactionValidator,
-                loanDownPaymentHandlerService, loanFeeRefundService);
+                loanDownPaymentHandlerService);
     }
 
     @Bean
@@ -706,8 +675,7 @@ public class LoanAccountConfiguration {
             LoanChargeService loanChargeService, LoanDownPaymentFeeEventNotifier loanDownPaymentFeeEventNotifier,
             LoanAccountService loanAccountService, LoanWriteServiceHelper loanWriteServiceHelper, LoanCounterService loanCounterService,
             LoanDeferredChargeWritePlatformService loanDeferredChargeWritePlatformService,
-            StandingInstructionRepository standingInstructionRepository,
-            LoanDeferredChargeAmortizationProcessingService loanDeferredChargeAmortizationProcessingService) {
+            StandingInstructionRepository standingInstructionRepository) {
         return new LoanDisbursementWritePlatformServiceImpl(loanTransactionValidator, loanAccountDomainService, loanTransactionRepository,
                 loanAssembler, calendarInstanceRepository, paymentDetailWritePlatformService, configurationDomainService,
                 accountTransfersWritePlatformService, accountAssociationsReadPlatformService, loanReadPlatformService, fromApiJsonHelper,
@@ -717,8 +685,7 @@ public class LoanAccountConfiguration {
                 loanDownPaymentHandlerService, loanAccrualsProcessingService, loanDownPaymentTransactionValidator, loanDisbursementService,
                 loanScheduleService, loanChargeValidator, reprocessLoanTransactionsService, journalEntryPoster, loanBalanceService,
                 loanOriginatorLinkingService, loanChargeService, loanDownPaymentFeeEventNotifier, loanAccountService,
-                loanWriteServiceHelper, loanCounterService, loanDeferredChargeWritePlatformService, standingInstructionRepository,
-                loanDeferredChargeAmortizationProcessingService);
+                loanWriteServiceHelper, loanCounterService, loanDeferredChargeWritePlatformService, standingInstructionRepository);
     }
 
     @Bean
@@ -869,69 +836,6 @@ public class LoanAccountConfiguration {
             final ExternalIdFactory externalIdFactory, final LoanAmortizationAllocationService loanAmortizationAllocationService) {
         return new LoanBuyDownFeeAmortizationProcessingServiceImpl(loanTransactionRepository, loanBuyDownFeeBalanceRepository,
                 businessEventNotifierService, journalEntryPoster, externalIdFactory, loanAmortizationAllocationService);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(LoanDeferredChargeAmortizationProcessingService.class)
-    public LoanDeferredChargeAmortizationProcessingService loanDeferredChargeAmortizationProcessingService(
-            final LoanTransactionRepository loanTransactionRepository,
-            final LoanDeferredChargeBalanceRepository loanDeferredChargeBalanceRepository,
-            final BusinessEventNotifierService businessEventNotifierService, final LoanJournalEntryPoster journalEntryPoster,
-            final ExternalIdFactory externalIdFactory, final LoanAmortizationAllocationService loanAmortizationAllocationService,
-            final LoanDeferredChargeWritePlatformService loanDeferredChargeWritePlatformService,
-            final ExternalAssetOwnerTransferRepository externalAssetOwnerTransferRepository,
-            final LoanAmortizationAllocationMappingRepository loanAmortizationAllocationMappingRepository,
-            final LoanDeferredChargeWindowHistoryRepository loanDeferredChargeWindowHistoryRepository,
-            final LoanDeferredChargeEffectiveRateService loanDeferredChargeEffectiveRateService) {
-        return new LoanDeferredChargeAmortizationProcessingServiceImpl(loanTransactionRepository, loanDeferredChargeBalanceRepository,
-                businessEventNotifierService, journalEntryPoster, externalIdFactory, loanAmortizationAllocationService,
-                loanDeferredChargeWritePlatformService, externalAssetOwnerTransferRepository, loanAmortizationAllocationMappingRepository,
-                loanDeferredChargeWindowHistoryRepository, loanDeferredChargeEffectiveRateService);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(LoanDeferredChargeEffectiveRateService.class)
-    public LoanDeferredChargeEffectiveRateService loanDeferredChargeEffectiveRateService(
-            final org.apache.fineract.portfolio.loanaccount.repository.LoanEffectiveRateCalculationRepository calculationRepository,
-            final LoanDeferredChargeBalanceRepository loanDeferredChargeBalanceRepository,
-            final LoanAmortizationAllocationMappingRepository loanAmortizationAllocationMappingRepository,
-            final LoanAmortizationAllocationService loanAmortizationAllocationService,
-            final org.apache.fineract.portfolio.loanaccount.service.LoanPlannedCashFlowReader plannedCashFlowReader) {
-        return new LoanDeferredChargeEffectiveRateService(calculationRepository, loanDeferredChargeBalanceRepository,
-                loanAmortizationAllocationMappingRepository, loanAmortizationAllocationService, plannedCashFlowReader);
-    }
-
-    // Listeners run in registration order: the fee refund has to be split before the effective rate is solved again.
-    @Bean
-    @DependsOn("loanDeferredChargeAmortizationEventService")
-    @ConditionalOnMissingBean(LoanDeferredChargeEffectiveRateEventService.class)
-    public LoanDeferredChargeEffectiveRateEventService loanDeferredChargeEffectiveRateEventService(
-            final BusinessEventNotifierService businessEventNotifierService,
-            final LoanDeferredChargeEffectiveRateService loanDeferredChargeEffectiveRateService) {
-        return new LoanDeferredChargeEffectiveRateEventService(businessEventNotifierService, loanDeferredChargeEffectiveRateService);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(LoanDeferredChargeReadPlatformService.class)
-    public LoanDeferredChargeReadPlatformService loanDeferredChargeReadPlatformService(final LoanRepositoryWrapper loanRepository,
-            final LoanDeferredChargeBalanceRepository loanDeferredChargeBalanceRepository, final LoanChargeRepository loanChargeRepository,
-            final LoanAmortizationAllocationMappingRepository loanAmortizationAllocationMappingRepository,
-            final LoanDeferredChargeEffectiveRateService loanDeferredChargeEffectiveRateService) {
-        return new LoanDeferredChargeReadPlatformServiceImpl(loanRepository, loanDeferredChargeBalanceRepository, loanChargeRepository,
-                loanAmortizationAllocationMappingRepository, loanDeferredChargeEffectiveRateService);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(LoanDeferredChargeAmortizationEventService.class)
-    public LoanDeferredChargeAmortizationEventService loanDeferredChargeAmortizationEventService(
-            final BusinessEventNotifierService businessEventNotifierService,
-            final LoanDeferredChargeAmortizationProcessingService loanDeferredChargeAmortizationProcessingService,
-            final LoanDeferredChargeBalanceRepository loanDeferredChargeBalanceRepository,
-            final ExternalAssetOwnerTransferLoanMappingRepository externalAssetOwnerTransferLoanMappingRepository,
-            final LoanDeferredChargeWritePlatformService loanDeferredChargeWritePlatformService) {
-        return new LoanDeferredChargeAmortizationEventService(businessEventNotifierService, loanDeferredChargeAmortizationProcessingService,
-                loanDeferredChargeBalanceRepository, externalAssetOwnerTransferLoanMappingRepository,
-                loanDeferredChargeWritePlatformService);
     }
 
     @Bean
