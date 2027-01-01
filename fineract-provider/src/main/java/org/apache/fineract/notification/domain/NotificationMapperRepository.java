@@ -18,10 +18,8 @@
  */
 package org.apache.fineract.notification.domain;
 
-import java.util.List;
 import org.apache.fineract.notification.data.NotificationData;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -31,17 +29,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface NotificationMapperRepository extends JpaRepository<NotificationMapper, Long> {
 
-    default boolean hasUnreadNotifications(Long appUserId) {
-        return !findUnreadNotificationMapperIds(appUserId, PageRequest.of(0, 1)).isEmpty();
-    }
-
     @Query("""
-            select nm.id
+            select case when count(nm) > 0 then true else false end
             from NotificationMapper nm
             where nm.userId.id = :appUserId
             and nm.isRead = false
             """)
-    List<Long> findUnreadNotificationMapperIds(@Param("appUserId") Long appUserId, Pageable pageable);
+    boolean hasUnreadNotifications(@Param("appUserId") Long appUserId);
 
     @Modifying
     @Transactional

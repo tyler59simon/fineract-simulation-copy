@@ -36,7 +36,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -92,7 +91,7 @@ public class ProgressiveLoanInterestScheduleModel {
                 interestPauseForEmiCalculation));
     }
 
-    private ProgressiveLoanInterestScheduleModel(final List<RepaymentPeriod> repaymentPeriods, final SortedSet<InterestRate> interestRates,
+    private ProgressiveLoanInterestScheduleModel(final List<RepaymentPeriod> repaymentPeriods, final TreeSet<InterestRate> interestRates,
             final ILoanConfigurationDetails loanProductRelatedDetail, final Integer installmentAmountInMultiplesOf, final MathContext mc,
             final boolean isCopiedForCalculation) {
         this.mc = mc;
@@ -320,38 +319,13 @@ public class ProgressiveLoanInterestScheduleModel {
         return affectedPeriods.stream().findFirst();
     }
 
-    public Optional<RepaymentPeriod> findRepaymentPeriodForBalanceChange(final LocalDate balanceChangeDate) {
+    Optional<RepaymentPeriod> findRepaymentPeriodForBalanceChange(final LocalDate balanceChangeDate) {
         if (balanceChangeDate == null) {
             return Optional.empty();
         }
         return repaymentPeriods.stream()//
                 .filter(period -> isInPeriod(balanceChangeDate, period.getFromDate(), period.getDueDate(), period.isFirstRepaymentPeriod()))//
                 .findFirst();
-    }
-
-    /**
-     * The interest that the periods up to and including the given period calculated, but that is already paid on a
-     * later period. The later period contains this interest, see
-     * {@link RepaymentPeriod#getInterestMovedToOtherPeriod()}.
-     */
-    public Money getInterestMovedToLaterPeriods(final RepaymentPeriod repaymentPeriod) {
-        final int index = repaymentPeriods.indexOf(repaymentPeriod);
-        final Money moved = repaymentPeriods.subList(0, index + 1).stream().map(RepaymentPeriod::getInterestMovedToOtherPeriod)
-                .filter(Money::isGreaterThanZero).reduce(zero(), Money::add);
-        final Money received = repaymentPeriods.subList(index + 1, repaymentPeriods.size()).stream()
-                .map(RepaymentPeriod::getInterestMovedToOtherPeriod).filter(Money::isLessThanZero).map(Money::negated)
-                .reduce(zero(), Money::add);
-        return MathUtil.min(moved, received, false);
-    }
-
-    /**
-     * Removes the periods after the given period. The interest that is already paid on a removed period returns to the
-     * given period, because the paid amounts of the removed periods also move there.
-     */
-    public void removeRepaymentPeriodsAfter(final RepaymentPeriod repaymentPeriod) {
-        final Money returnedInterest = getInterestMovedToLaterPeriods(repaymentPeriod);
-        repaymentPeriod.setInterestMovedToOtherPeriod(repaymentPeriod.getInterestMovedToOtherPeriod().minus(returnedInterest, mc));
-        repaymentPeriods.subList(repaymentPeriods.indexOf(repaymentPeriod) + 1, repaymentPeriods.size()).clear();
     }
 
     private Consumer<RepaymentPeriod> updateInterestPeriodOnRepaymentPeriod(final LocalDate balanceChangeDate, final Money disbursedAmount,
@@ -447,6 +421,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total due interest amount in the whole repayment schedule. Also includes credited interest amount.
+     *
+     * @return
      */
     public Money getTotalDueInterest() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getDueInterest).reduce(zero(), Money::plus), mc);
@@ -455,6 +431,8 @@ public class ProgressiveLoanInterestScheduleModel {
     /**
      * Gives back the total due principal amount in the whole repayment schedule based on disbursements. Do not contain
      * credited principal amount.
+     *
+     * @return
      */
     public Money getTotalDuePrincipal() {
         return MathUtil.negativeToZero(repaymentPeriods.stream().map(RepaymentPeriod::getCreditedAmounts).reduce(zero(), Money::plus), mc);
@@ -462,6 +440,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total paid interest amount in the whole repayment schedule.
+     *
+     * @return
      */
     public Money getTotalPaidInterest() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getPaidInterest).reduce(zero, Money::plus), mc);
@@ -469,6 +449,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total paid principal amount in the whole repayment schedule.
+     *
+     * @return
      */
     public Money getTotalPaidPrincipal() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getPaidPrincipal).reduce(zero, Money::plus), mc);
@@ -476,6 +458,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total credited principal amount in the whole repayment schedule.
+     *
+     * @return
      */
     public Money getTotalCreditedPrincipal() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getCreditedPrincipal).reduce(zero, Money::plus),
@@ -494,6 +478,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Check if there is a disbursement in the model.
+     *
+     * @return
      */
     public boolean isEmpty() {
         return repaymentPeriods.stream() //
