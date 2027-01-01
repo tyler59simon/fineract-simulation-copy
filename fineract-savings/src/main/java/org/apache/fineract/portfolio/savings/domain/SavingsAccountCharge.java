@@ -52,8 +52,6 @@ import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.charge.exception.SavingsAccountChargeWithoutMandatoryFieldException;
 
 /**
- * A charge applied to a savings account.
- *
  * @author dv6
  *
  */
@@ -643,8 +641,6 @@ public class SavingsAccountCharge extends AbstractAuditableWithUTCDateTimeCustom
     }
 
     /**
-     * Pays off this charge by the given amount, up to the outstanding amount.
-     *
      * @param incrementBy
      *            Amount used to pay off this charge
      * @return Actual amount paid on this charge
@@ -807,13 +803,11 @@ public class SavingsAccountCharge extends AbstractAuditableWithUTCDateTimeCustom
     }
 
     public BigDecimal updateWithdralFeeAmount(final BigDecimal transactionAmount) {
-        amountOutstanding = calculateWithdralFeeAmount(transactionAmount);
-        return amountOutstanding;
+        return amountOutstanding = calculateWithdralFeeAmount(transactionAmount);
     }
 
     public BigDecimal updateNoWithdrawalFee() {
-        amountOutstanding = BigDecimal.ZERO;
-        return amountOutstanding;
+        return amountOutstanding = BigDecimal.ZERO;
     }
 
     public void updateToNextDueDateFrom(final LocalDate startingDate) {
