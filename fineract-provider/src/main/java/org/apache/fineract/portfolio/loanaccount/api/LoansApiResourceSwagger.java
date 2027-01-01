@@ -688,12 +688,6 @@ final class LoansApiResourceSwagger {
             @Schema(example = "0.000000")
             public BigDecimal totalInterestRefund;
             public BigDecimal totalFeeRefund;
-            @Schema(example = "0.000000")
-            public BigDecimal totalDeferredChargeIncome;
-            @Schema(example = "0.000000")
-            public BigDecimal totalDeferredChargeIncomeRecognized;
-            @Schema(example = "0.000000")
-            public BigDecimal totalDeferredChargeIncomeUnrecognized;
             public Set<GetLoansLoanIdOverdueCharges> overdueCharges;
             @Schema(example = "1")
             public Long chargeOffReasonId;
@@ -931,8 +925,6 @@ final class LoansApiResourceSwagger {
             @Schema(example = "[2022, 07, 01]")
             public LocalDate submittedOnDate;
             public boolean manuallyReversed;
-            @Schema(description = "Fee Refund decision of a Merchant Issued Refund or Payout Refund. Null when the loan product config is used.", example = "false")
-            public Boolean feeRefundCalculation;
             @Schema(example = "[2022, 07, 01]")
             public LocalDate possibleNextRepaymentDate;
             @Schema(description = "List of GetLoansLoanIdLoanChargePaidByData")

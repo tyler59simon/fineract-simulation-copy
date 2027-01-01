@@ -264,6 +264,9 @@ public class GuarantorDomainServiceImpl implements GuarantorDomainService {
 
     }
 
+    /**
+     * @param accountTransferDTO
+     */
     private void transferAmount(final AccountTransferDTO accountTransferDTO) {
         try {
             this.accountTransfersWritePlatformService.transferFunds(accountTransferDTO);

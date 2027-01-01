@@ -231,19 +231,9 @@ public class CashBasedAccountingProcessorForSavings implements AccountingProcess
 
             // overdraft
             else if (savingsTransactionDTO.getTransactionType().isOverdraftInterest()) {
-                // the client owes the overdrawn part, anything above zero comes out of the balance
-                final BigDecimal overdrawn = savingsTransactionDTO.isOverdraftTransaction() ? overdraftAmount : BigDecimal.ZERO;
-                if (overdrawn.compareTo(BigDecimal.ZERO) > 0) {
-                    this.helper.createCashBasedJournalEntriesAndReversalsForSavings(office, currencyCode,
-                            CashAccountsForSavings.OVERDRAFT_PORTFOLIO_CONTROL.getValue(),
-                            CashAccountsForSavings.INCOME_FROM_INTEREST.getValue(), savingsProductId, paymentTypeId, savingsId,
-                            transactionId, transactionDate, overdrawn, false);
-                }
-                if (amount.compareTo(overdrawn) > 0) {
-                    this.helper.createCashBasedJournalEntriesAndReversalsForSavings(office, currencyCode,
-                            CashAccountsForSavings.SAVINGS_CONTROL.getValue(), CashAccountsForSavings.INCOME_FROM_INTEREST.getValue(),
-                            savingsProductId, paymentTypeId, savingsId, transactionId, transactionDate, amount.subtract(overdrawn), false);
-                }
+                this.helper.createCashBasedJournalEntriesAndReversalsForSavings(office, currencyCode,
+                        CashAccountsForSavings.SAVINGS_REFERENCE.getValue(), CashAccountsForSavings.INCOME_FROM_INTEREST.getValue(),
+                        savingsProductId, paymentTypeId, savingsId, transactionId, transactionDate, amount, false);
             } else if (savingsTransactionDTO.getTransactionType().isWrittenoff()) {
                 this.helper.createCashBasedJournalEntriesAndReversalsForSavings(office, currencyCode,
                         CashAccountsForSavings.LOSSES_WRITTEN_OFF.getValue(), CashAccountsForSavings.OVERDRAFT_PORTFOLIO_CONTROL.getValue(),
