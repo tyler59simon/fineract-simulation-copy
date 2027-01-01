@@ -25,15 +25,4 @@ import org.apache.fineract.infrastructure.documentmanagement.data.DocumentUpdate
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class DocumentUpdateCommand extends Command<DocumentUpdateRequest> {
-
-    @Override
-    public String entityName() {
-        return "DOCUMENT";
-    }
-
-    @Override
-    public String actionName() {
-        return "UPDATE";
-    }
-}
+public class DocumentUpdateCommand extends Command<DocumentUpdateRequest> {}

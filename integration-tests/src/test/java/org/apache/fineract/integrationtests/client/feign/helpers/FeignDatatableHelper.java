@@ -83,10 +83,6 @@ public class FeignDatatableHelper {
         return ok(() -> fineractClient.dataTables().updateDatatable(datatableName, request));
     }
 
-    public CallFailedRuntimeException updateDatatableExpectingError(String datatableName, PutDataTablesRequest request) {
-        return fail(() -> fineractClient.dataTables().updateDatatable(datatableName, request));
-    }
-
     public GetDataTablesResponse getDatatable(String datatableName) {
         return ok(() -> fineractClient.dataTables().getDatatable(datatableName));
     }
@@ -140,7 +136,7 @@ public class FeignDatatableHelper {
      */
     public JsonNode getDatatableEntries(String datatableName, Long apptableId) {
         String json = ok(
-                () -> fineractClient.dataTables().getDatatableEntries(datatableName, apptableId, Map.of(GENERIC_RESULT_SET, true)));
+                () -> fineractClient.dataTables().getDatatableEntries(datatableName, apptableId, Map.of(GENERIC_RESULT_SET, Boolean.TRUE)));
         try {
             return ObjectMapperFactory.getShared().readTree(json);
         } catch (JsonProcessingException e) {

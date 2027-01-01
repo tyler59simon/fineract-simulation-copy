@@ -31,7 +31,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -153,7 +152,7 @@ final class LegacyMeetingAttendanceListener {
         }
 
         throw ErrorHandler.getMappable(dve, "error.msg.meeting.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private Collection<MeetingAttendance> getClientsAttendance(final Meeting meeting, final JsonCommand command) {
@@ -252,7 +251,7 @@ final class LegacyMeetingAttendanceListener {
         final CalendarInstance calendarInstance = this.calendarInstanceRepository
                 .findByCalendarIdAndEntityIdAndEntityTypeId(calendarForUpdate.getId(), entityId, entityType.getValue());
         if (calendarInstance == null) {
-            final String postFix = "for." + entityType.name().toLowerCase(Locale.ROOT) + "not.found";
+            final String postFix = "for." + entityType.name().toLowerCase() + "not.found";
             final String defaultUserMessage = "No Calendar Instance details found for group with identifier " + entityId
                     + " and calendar with identifier " + calendarId;
             throw new CalendarInstanceNotFoundException(postFix, defaultUserMessage, entityId, calendarId);

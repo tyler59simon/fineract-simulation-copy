@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.infrastructure.dataqueries.service;
 
-import com.querydsl.sql.SQLQueryFactory;
 import jakarta.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -50,6 +49,7 @@ import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
+import org.apache.fineract.infrastructure.core.service.database.JdbcJavaType;
 import org.apache.fineract.infrastructure.dataqueries.data.GenericResultsetData;
 import org.apache.fineract.infrastructure.dataqueries.data.ReportData;
 import org.apache.fineract.infrastructure.dataqueries.data.ReportParameterData;
@@ -63,7 +63,6 @@ import org.apache.fineract.infrastructure.security.exception.InputValidationExce
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.service.SqlInjectionPreventerService;
 import org.apache.fineract.infrastructure.security.utils.LogParameterEscapeUtil;
-import org.apache.fineract.query.QStretchyReport;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.openpdf.text.Document;
 import org.openpdf.text.PageSize;
@@ -73,7 +72,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.rowset.SqlRowSet;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Slf4j
@@ -100,7 +98,6 @@ public class ReadReportingServiceImpl implements ReadReportingService {
     private final DatabaseSpecificSQLGenerator sqlGenerator;
     private final FineractProperties fineractProperties;
     private final ReportParameterTypeResolver reportParameterTypeResolver;
-    private final SQLQueryFactory queryFactory;
 
     @Override
     public StreamingOutput retrieveReportCSV(final String name, final String type, final Map<String, String> queryParams) {
@@ -211,7 +208,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         }
 
         matcher.appendTail(preparedSql);
-        return new PreparedQuery(preparedSql.toString(), paramValues);
+        return new PreparedQuery(this.genericDataService.wrapSQL(preparedSql.toString()), paramValues);
     }
 
     /**
@@ -243,10 +240,8 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         sql = this.genericDataService.replace(sql, "${currentDate}", sqlGenerator.currentBusinessDate());
 
         // Step 2 — replace SQL function aliases with tenant-aware equivalents (case-insensitive, literal match)
-        // NOW() is resolved from the business date, like curdate() and CURRENT_DATE below it: a report that uses
-        // more than one of them asks for today more than once and has to be answered from one day. See FINERACT-3426.
         sql = Pattern.compile(Pattern.quote("NOW()"), Pattern.CASE_INSENSITIVE).matcher(sql)
-                .replaceAll(Matcher.quoteReplacement(sqlGenerator.currentBusinessDateTime()));
+                .replaceAll(Matcher.quoteReplacement(sqlGenerator.currentTenantDateTime()));
         sql = Pattern.compile(Pattern.quote("curdate()"), Pattern.CASE_INSENSITIVE).matcher(sql)
                 .replaceAll(Matcher.quoteReplacement(sqlGenerator.currentBusinessDate()));
         sql = Pattern.compile(Pattern.quote("CURRENT_DATE"), Pattern.CASE_INSENSITIVE).matcher(sql)
@@ -343,19 +338,21 @@ public class ReadReportingServiceImpl implements ReadReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public String getReportType(final String reportName, final boolean isParameterType) {
         if (isParameterType) {
             return "Table";
         }
 
-        final QStretchyReport report = new QStretchyReport("report");
-        final String reportType = this.queryFactory.select(report.reportType.coalesce("")).from(report)
-                .where(report.reportName.eq(reportName)).fetchFirst();
-        if (reportType == null) {
-            throw new ReportNotFoundException(reportName);
+        final String sql = "SELECT coalesce(report_type,'') AS report_type FROM stretchy_report WHERE report_name = ?";
+
+        final String sqlWrapped = this.genericDataService.wrapSQL(sql);
+
+        final SqlRowSet rs = this.jdbcTemplate.queryForRowSet(sqlWrapped, reportName);
+
+        if (rs.next()) {
+            return rs.getString("report_type");
         }
-        return reportType;
+        throw new ReportNotFoundException(reportName);
     }
 
     @Override
@@ -377,6 +374,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
 
             final List<ResultsetColumnHeaderData> columnHeaders = result.getColumnHeaders();
             final List<ResultsetRowData> data = result.getData();
+            List<Object> row;
 
             log.debug("NO. of Columns: {}", columnHeaders.size());
             final Integer chSize = columnHeaders.size();
@@ -391,70 +389,41 @@ public class ReadReportingServiceImpl implements ReadReportingService {
             if (!validatedPath.startsWith(fileLocation)) {
                 throw new IllegalArgumentException("Path traversal attempt detected");
             }
-            log.debug("NO. of Rows: {}", data.size());
+            PdfWriter.getInstance(document, Files.newOutputStream(validatedPath));
+            document.open();
 
-            try (OutputStream pdfOutputStream = Files.newOutputStream(validatedPath)) {
-                PdfWriter.getInstance(document, pdfOutputStream);
-                document.open();
+            final PdfPTable table = new PdfPTable(chSize);
+            table.setWidthPercentage(100);
 
-                final PdfPTable table = new PdfPTable(chSize);
-                table.setWidthPercentage(100);
+            for (int i = 0; i < chSize; i++) {
 
-                for (List<String> cells : buildReportCellRows(columnHeaders, data)) {
-                    for (String cell : cells) {
-                        table.addCell(cell);
-                    }
-                    // Completing every row, rather than once at the end, keeps a row of the wrong width from
-                    // borrowing cells from the row after it and dragging the rest of the table out of alignment.
-                    table.completeRow();
-                }
+                table.addCell(columnHeaders.get(i).getColumnName());
 
-                document.add(table);
-                document.close();
             }
+            table.completeRow();
+
+            Integer rSize;
+            JdbcJavaType currColType;
+            String currVal;
+            log.debug("NO. of Rows: {}", data.size());
+            for (ResultsetRowData element : data) {
+                row = element.getRow();
+                rSize = row.size();
+                for (int j = 0; j < rSize; j++) {
+                    currVal = (String) row.get(j);
+                    if (currVal != null) {
+                        table.addCell(currVal);
+                    }
+                }
+            }
+            table.completeRow();
+            document.add(table);
+            document.close();
             return generatePdf.toString();
         } catch (final Exception e) {
             log.error("error.msg.reporting.error:", e);
             throw ErrorHandler.getMappable(e);
         }
-    }
-
-    /**
-     * Flattens a result set into the rows of cell text a PDF table is built from: the column headings first, then one
-     * list per data row.
-     *
-     * <p>
-     * Two things here are deliberate. Values arrive straight from {@code ResultSet#getObject}, so a cell holds whatever
-     * JDBC type the column has - {@code Integer}, {@code BigDecimal}, {@code Boolean}, {@code LocalDate} and so on -
-     * and only a text column is ever actually a {@code String}. Each value is therefore rendered rather than cast,
-     * which would fail for nearly every report.
-     *
-     * <p>
-     * A NULL becomes an empty cell rather than no cell at all. Contributing nothing would pull every later value in the
-     * row one column to the left, which is worse than an exception: the document still looks well formed while
-     * reporting figures under the wrong headings.
-     *
-     * <p>
-     * Every returned row therefore has exactly as many entries as the row it came from.
-     */
-    List<List<String>> buildReportCellRows(final List<ResultsetColumnHeaderData> columnHeaders, final List<ResultsetRowData> data) {
-        final List<List<String>> cellRows = new ArrayList<>();
-
-        final List<String> headerRow = new ArrayList<>();
-        for (final ResultsetColumnHeaderData columnHeader : columnHeaders) {
-            headerRow.add(columnHeader.getColumnName());
-        }
-        cellRows.add(headerRow);
-
-        for (final ResultsetRowData element : data) {
-            final List<String> cells = new ArrayList<>();
-            for (final Object value : element.getRow()) {
-                cells.add(value == null ? "" : String.valueOf(value));
-            }
-            cellRows.add(cells);
-        }
-
-        return cellRows;
     }
 
     @Override
@@ -498,7 +467,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
         Boolean useReport = null;
         String reportSql = null;
 
-        Long prevReportId = -1234L;
+        Long prevReportId = (long) -1234;
         Boolean firstReport = true;
         for (final ReportParameterJoinData rpJoin : rpJoins) {
 
@@ -559,7 +528,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
 
     private static final class ReportParameterJoinMapper implements RowMapper<ReportParameterJoinData> {
 
-        private String schema(final Long reportId) {
+        public String schema(final Long reportId) {
 
             String sql = "select r.id as reportId, r.report_name as reportName, r.report_type as reportType, "
                     + " r.report_subtype as reportSubType, r.report_category as reportCategory, r.description, r.core_report as coreReport, r.use_report as useReport, "
@@ -620,7 +589,7 @@ public class ReadReportingServiceImpl implements ReadReportingService {
 
     private static final class ReportParameterMapper implements RowMapper<ReportParameterData> {
 
-        private String schema() {
+        public String schema() {
             return "select p.id as id, p.parameter_name as parameterName from stretchy_parameter p where coalesce(p.special,'') != 'Y' order by p.id";
         }
 

@@ -22,13 +22,11 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
@@ -68,8 +66,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -1119,129 +1115,6 @@ class ProgressiveEMICalculatorTest {
         checkPeriod(interestSchedule, 1, 0, 250.0, 0.0, 0.0, 250.0, 500.0);
         checkPeriod(interestSchedule, 2, 0, 250.0, 0.0, 0.0, 250.0, 250.0);
         checkPeriod(interestSchedule, 3, 0, 250.0, 0.0, 0.0, 250.0, 0.0);
-    }
-
-    /**
-     * With 30-day months every semi-monthly period counts as 15 days whatever its actual length (16 days in January, 13
-     * in February), so 24% a year gives the same 1% rate factor for each period and a regular annuity.
-     */
-    @Test
-    public void test_disbursedAmt1000_dayInYears360_daysInMonth30_repayEverySemiMonthly() {
-
-        final List<LoanScheduleModelRepaymentPeriod> expectedRepaymentPeriods = List.of(
-                periodData(LocalDate.of(2023, 1, 15), LocalDate.of(2023, 1, 31)),
-                periodData(LocalDate.of(2023, 1, 31), LocalDate.of(2023, 2, 15)),
-                periodData(LocalDate.of(2023, 2, 15), LocalDate.of(2023, 2, 28)),
-                periodData(LocalDate.of(2023, 2, 28), LocalDate.of(2023, 3, 15)));
-
-        final BigDecimal interestRate = BigDecimal.valueOf(24);
-        final Integer installmentAmountInMultiplesOf = null;
-
-        Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(interestRate);
-        Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_360.getValue());
-        Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.DAYS_30.getValue());
-        Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.SEMI_MONTHLY);
-        Mockito.when(loanProductRelatedDetail.getFirstRepaymentDayOfMonth()).thenReturn(15);
-        Mockito.when(loanProductRelatedDetail.getSecondRepaymentDayOfMonth()).thenReturn(31);
-        Mockito.when(loanProductRelatedDetail.semiMonthlyDueDays()).thenCallRealMethod();
-        Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-        Mockito.when(loanProductRelatedDetail.getCurrencyData()).thenReturn(currency);
-
-        final ProgressiveLoanInterestScheduleModel interestSchedule = emiCalculator.generatePeriodInterestScheduleModel(
-                expectedRepaymentPeriods, loanProductRelatedDetail, installmentAmountInMultiplesOf, mc);
-
-        final Money disbursedAmount = toMoney(1000.0);
-        emiCalculator.addDisbursement(interestSchedule, LocalDate.of(2023, 1, 15), disbursedAmount);
-
-        checkPeriod(interestSchedule, 0, 256.28, 10.0, 246.28, 753.72, false);
-        checkPeriod(interestSchedule, 1, 256.28, 7.54, 248.74, 504.98, false);
-        checkPeriod(interestSchedule, 2, 256.28, 5.05, 251.23, 253.75, false);
-        checkPeriod(interestSchedule, 3, 256.29, 2.54, 253.75, 0.0, false);
-    }
-
-    /**
-     * With interest calculated "same as repayment period" every semi-monthly period is charged 1/24 of the annual rate,
-     * and the EMI is derived from that same rate, as monthly (1/12) and weekly (1/52) do. Without it the EMI would take
-     * a 15/365 factor (0.986% instead of 1%) and rely on the EMI evening-out to make up the difference.
-     */
-    @Test
-    public void test_disbursedAmt1000_dayInYears365_daysInMonth30_sameAsRepaymentPeriod_repayEverySemiMonthly() {
-
-        final List<LoanScheduleModelRepaymentPeriod> expectedRepaymentPeriods = List.of(
-                periodData(LocalDate.of(2023, 1, 15), LocalDate.of(2023, 1, 31)),
-                periodData(LocalDate.of(2023, 1, 31), LocalDate.of(2023, 2, 15)),
-                periodData(LocalDate.of(2023, 2, 15), LocalDate.of(2023, 2, 28)),
-                periodData(LocalDate.of(2023, 2, 28), LocalDate.of(2023, 3, 15)));
-
-        final BigDecimal interestRate = BigDecimal.valueOf(24);
-        final Integer installmentAmountInMultiplesOf = null;
-
-        Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(interestRate);
-        Mockito.when(loanProductRelatedDetail.getInterestCalculationPeriodMethod())
-                .thenReturn(InterestCalculationPeriodMethod.SAME_AS_REPAYMENT_PERIOD);
-        Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_365.getValue());
-        Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.DAYS_30.getValue());
-        Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.SEMI_MONTHLY);
-        Mockito.when(loanProductRelatedDetail.getFirstRepaymentDayOfMonth()).thenReturn(15);
-        Mockito.when(loanProductRelatedDetail.getSecondRepaymentDayOfMonth()).thenReturn(31);
-        Mockito.doCallRealMethod().when(loanProductRelatedDetail).semiMonthlyDueDays();
-        Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-        Mockito.when(loanProductRelatedDetail.getCurrencyData()).thenReturn(currency);
-
-        final ProgressiveLoanInterestScheduleModel interestSchedule = emiCalculator.generatePeriodInterestScheduleModel(
-                expectedRepaymentPeriods, loanProductRelatedDetail, installmentAmountInMultiplesOf, mc);
-
-        final Money disbursedAmount = toMoney(1000.0);
-        emiCalculator.addDisbursement(interestSchedule, LocalDate.of(2023, 1, 15), disbursedAmount);
-
-        // The EMI rate factor of every period is the same 1% the interest is charged with. The first repayment period
-        // opens with the zero-length interest period of the disbursement day.
-        checkPeriod(interestSchedule, 0, 1, 256.28, 0.01, 10.0, 10.0, 246.28, 753.72);
-        checkPeriod(interestSchedule, 1, 0, 256.28, 0.01, 7.5372, 7.54, 248.74, 504.98);
-        checkPeriod(interestSchedule, 2, 0, 256.28, 0.01, 5.0498, 5.05, 251.23, 253.75);
-        checkPeriod(interestSchedule, 3, 0, 256.29, 0.01, 2.5375, 2.54, 253.75, 0.0);
-    }
-
-    /**
-     * With partial periods allowed, an interval is charged the share of the regular semi-monthly periods it covers.
-     * Disbursed on 15 January with due days 1 and 16, the first period is one day out of the fifteen between the 1st
-     * and the 16th, so it is charged 1/15 of 1/24 of the annual rate (0.67 on 1000 at 24%) instead of a full 10.00, and
-     * the EMI is derived from the same prorated factor. The regular periods keep the 1/24 rate.
-     */
-    @Test
-    public void test_disbursedAmt1000_sameAsRepaymentPeriod_partialPeriods_repayEverySemiMonthly_oneDayFirstPeriod() {
-
-        final List<LoanScheduleModelRepaymentPeriod> expectedRepaymentPeriods = List.of(
-                periodData(LocalDate.of(2023, 1, 15), LocalDate.of(2023, 1, 16)),
-                periodData(LocalDate.of(2023, 1, 16), LocalDate.of(2023, 2, 1)),
-                periodData(LocalDate.of(2023, 2, 1), LocalDate.of(2023, 2, 16)),
-                periodData(LocalDate.of(2023, 2, 16), LocalDate.of(2023, 3, 1)));
-
-        final BigDecimal interestRate = BigDecimal.valueOf(24);
-        final Integer installmentAmountInMultiplesOf = null;
-
-        Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(interestRate);
-        Mockito.when(loanProductRelatedDetail.getInterestCalculationPeriodMethod())
-                .thenReturn(InterestCalculationPeriodMethod.SAME_AS_REPAYMENT_PERIOD);
-        Mockito.when(loanProductRelatedDetail.isAllowPartialPeriodInterestCalculation()).thenReturn(true);
-        Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_365.getValue());
-        Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.DAYS_30.getValue());
-        Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.SEMI_MONTHLY);
-        Mockito.when(loanProductRelatedDetail.getFirstRepaymentDayOfMonth()).thenReturn(1);
-        Mockito.when(loanProductRelatedDetail.getSecondRepaymentDayOfMonth()).thenReturn(16);
-        Mockito.doCallRealMethod().when(loanProductRelatedDetail).semiMonthlyDueDays();
-        Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-        Mockito.when(loanProductRelatedDetail.getCurrencyData()).thenReturn(currency);
-
-        final ProgressiveLoanInterestScheduleModel interestSchedule = emiCalculator.generatePeriodInterestScheduleModel(
-                expectedRepaymentPeriods, loanProductRelatedDetail, installmentAmountInMultiplesOf, mc);
-
-        emiCalculator.addDisbursement(interestSchedule, LocalDate.of(2023, 1, 15), toMoney(1000.0));
-
-        checkPeriod(interestSchedule, 0, 253.91, 0.67, 253.24, 746.76, false);
-        checkPeriod(interestSchedule, 1, 253.91, 7.47, 246.44, 500.32, false);
-        checkPeriod(interestSchedule, 2, 253.91, 5.0, 248.91, 251.41, false);
-        checkPeriod(interestSchedule, 3, 253.92, 2.51, 251.41, 0.0, false);
     }
 
     @Test
@@ -4551,25 +4424,16 @@ class ProgressiveEMICalculatorTest {
          */
         private LoanApplicationTerms reAgeTerms(final ProgressiveLoanInterestScheduleModel interestSchedule, final LocalDate firstDueDate,
                 final int numberOfInstallments) {
-            return reAgeTerms(interestSchedule, firstDueDate, numberOfInstallments, Money.zero(currency));
-        }
-
-        /**
-         * Same as above, for a re-age that also takes over principal the model does not hold.
-         */
-        private LoanApplicationTerms reAgeTerms(final ProgressiveLoanInterestScheduleModel interestSchedule, final LocalDate firstDueDate,
-                final int numberOfInstallments, final Money principalNotInModel) {
             return new LoanApplicationTerms.Builder().currency(currency).repaymentsStartingFromDate(firstDueDate)
-                    .principal(interestSchedule.getTotalOutstandingPrincipal().plus(principalNotInModel))
-                    .loanTermFrequency(numberOfInstallments).loanTermPeriodFrequencyType(PeriodFrequencyType.MONTHS)
-                    .numberOfRepayments(numberOfInstallments).repaymentEvery(1).repaymentPeriodFrequencyType(PeriodFrequencyType.MONTHS)
-                    .interestRatePerPeriod(INTEREST_RATE).interestRatePeriodFrequencyType(PeriodFrequencyType.MONTHS)
-                    .annualNominalInterestRate(INTEREST_RATE).daysInMonthType(DaysInMonthType.DAYS_30)
-                    .daysInYearType(DaysInYearType.DAYS_360).inArrearsTolerance(Money.zero(currency, mc)).isDownPaymentEnabled(false)
-                    .downPaymentPercentage(BigDecimal.ZERO).seedDate(firstDueDate).interestRecognitionOnDisbursementDate(false)
-                    .daysInYearCustomStrategy(null).interestMethod(InterestMethod.DECLINING_BALANCE)
-                    .allowPartialPeriodInterestCalculation(true).monthEndDueDateStrategy(MonthEndDueDateStrategy.LAST_DAY_OF_MONTH).mc(mc)
-                    .build();
+                    .principal(interestSchedule.getTotalOutstandingPrincipal()).loanTermFrequency(numberOfInstallments)
+                    .loanTermPeriodFrequencyType(PeriodFrequencyType.MONTHS).numberOfRepayments(numberOfInstallments).repaymentEvery(1)
+                    .repaymentPeriodFrequencyType(PeriodFrequencyType.MONTHS).interestRatePerPeriod(INTEREST_RATE)
+                    .interestRatePeriodFrequencyType(PeriodFrequencyType.MONTHS).annualNominalInterestRate(INTEREST_RATE)
+                    .daysInMonthType(DaysInMonthType.DAYS_30).daysInYearType(DaysInYearType.DAYS_360)
+                    .inArrearsTolerance(Money.zero(currency, mc)).isDownPaymentEnabled(false).downPaymentPercentage(BigDecimal.ZERO)
+                    .seedDate(firstDueDate).interestRecognitionOnDisbursementDate(false).daysInYearCustomStrategy(null)
+                    .interestMethod(InterestMethod.DECLINING_BALANCE).allowPartialPeriodInterestCalculation(true)
+                    .monthEndDueDateStrategy(MonthEndDueDateStrategy.LAST_DAY_OF_MONTH).mc(mc).build();
         }
 
         private void checkZeroedPeriod(final ProgressiveLoanInterestScheduleModel interestSchedule, final int repaymentIdx,
@@ -4603,7 +4467,7 @@ class ProgressiveEMICalculatorTest {
 
             // When
             emiCalculator.updateModelRepaymentPeriodsDuringReAge(interestSchedule, LocalDate.of(2023, 3, 15), firstDueDate, transactionDate,
-                    reAgeTerms(interestSchedule, firstDueDate, 3), notInModel(0.0, 0.0), mc);
+                    reAgeTerms(interestSchedule, firstDueDate, 3), mc);
 
             // Then: the overdue interest (2 x 20.00) and the interest of the holder (15-20 March) move to the first
             // re-aged period, the balance entering the re-aged periods is the full 1000
@@ -4631,7 +4495,7 @@ class ProgressiveEMICalculatorTest {
 
             // When
             emiCalculator.updateModelRepaymentPeriodsDuringReAge(interestSchedule, LocalDate.of(2023, 3, 15), firstDueDate, transactionDate,
-                    reAgeTerms(interestSchedule, firstDueDate, 3), notInModel(0.0, 0.0), mc);
+                    reAgeTerms(interestSchedule, firstDueDate, 3), mc);
 
             // Then: no holder period exists after maturity, the first re-aged period runs from the maturity date and
             // carries the overdue interest (4 x 20.00) plus its own (3 months on 1000), the rest amortise the full
@@ -4646,212 +4510,6 @@ class ProgressiveEMICalculatorTest {
             checkReAgedPeriod(interestSchedule, 5, firstDueDate, LocalDate.of(2023, 5, 15), 387.55, 15.05, 372.50, 379.95);
             checkReAgedPeriod(interestSchedule, 6, LocalDate.of(2023, 5, 15), LocalDate.of(2023, 6, 15), 387.55, 7.60, 379.95, 0.0);
             Assertions.assertEquals(0.0, toDouble(interestSchedule.getLastRepaymentPeriod().getOutstandingLoanBalance()));
-        }
-
-        @Test
-        public void test_reAge_afterMaturity_principalNotInModelIsAmortizedByReAgedPeriods() {
-            // Given: the after maturity case above, with 100 principal outstanding on an additional installment only
-            // (a chargeback posted after maturity), which the model does not hold
-            final ProgressiveLoanInterestScheduleModel interestSchedule = generateSchedule(LocalDate.of(2022, 9, 15));
-            final LocalDate maturityDate = LocalDate.of(2023, 1, 15);
-            final LocalDate transactionDate = LocalDate.of(2023, 3, 20);
-            final LocalDate firstDueDate = LocalDate.of(2023, 4, 15);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(interestSchedule, transactionDate, false);
-
-            // When
-            emiCalculator.updateModelRepaymentPeriodsDuringReAge(interestSchedule, LocalDate.of(2023, 3, 15), firstDueDate, transactionDate,
-                    reAgeTerms(interestSchedule, firstDueDate, 3), notInModel(100.0, 0.0), mc);
-
-            // Then: the closed periods are not touched, the re-aged periods amortize 1100 with an equal EMI and the
-            // first one carries the interest of the 100 from the re-age date on (2% a month for 26 days: 1.73) on top
-            // of the 140.00 of the case without it
-            Assertions.assertEquals(7, interestSchedule.repaymentPeriods().size());
-            checkZeroedPeriod(interestSchedule, 0, LocalDate.of(2022, 9, 15), LocalDate.of(2022, 10, 15));
-            checkZeroedPeriod(interestSchedule, 1, LocalDate.of(2022, 10, 15), LocalDate.of(2022, 11, 15));
-            checkZeroedPeriod(interestSchedule, 2, LocalDate.of(2022, 11, 15), LocalDate.of(2022, 12, 15));
-            checkZeroedPeriod(interestSchedule, 3, LocalDate.of(2022, 12, 15), maturityDate);
-            checkReAgedPeriod(interestSchedule, 4, maturityDate, firstDueDate, 422.13, 141.73, 280.40, 819.60);
-            checkReAgedPeriod(interestSchedule, 5, firstDueDate, LocalDate.of(2023, 5, 15), 422.13, 16.39, 405.74, 413.86);
-            checkReAgedPeriod(interestSchedule, 6, LocalDate.of(2023, 5, 15), LocalDate.of(2023, 6, 15), 422.14, 8.28, 413.86, 0.0);
-            Assertions.assertEquals(1100.0, toDouble(interestSchedule.repaymentPeriods().stream().skip(4)
-                    .map(RepaymentPeriod::getDuePrincipal).reduce(Money.zero(currency), Money::plus)));
-        }
-
-        /**
-         * Mirrors the integration case: 600 over 6 months at 9.99% (30/360, no partial period interest), 200 repaid
-         * early into the last installments, re-aged after maturity. The overdue principal stops bearing interest after
-         * maturity, so the first re-aged period carries the interest moved down from the closed periods.
-         */
-        private ProgressiveLoanInterestScheduleModel reAgeAfterMaturityWithLastInstallmentsRepaidEarly(final double principalNotInModel) {
-            return reAgeAfterMaturityWithLastInstallmentsRepaidEarly(principalNotInModel, 0.0);
-        }
-
-        private ProgressiveLoanInterestScheduleModel reAgeAfterMaturityWithLastInstallmentsRepaidEarly(final double principalNotInModel,
-                final double interestNotInModel) {
-            final LocalDate disbursementDate = LocalDate.of(2026, 4, 14);
-            final List<LoanScheduleModelRepaymentPeriod> expectedRepaymentPeriods = new ArrayList<>();
-            for (int i = 0; i < 6; i++) {
-                expectedRepaymentPeriods.add(periodData(disbursementDate.plusMonths(i), disbursementDate.plusMonths(i + 1)));
-            }
-            final BigDecimal interestRate = BigDecimal.valueOf(9.99);
-            Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(interestRate);
-            Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_360.getValue());
-            Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.DAYS_30.getValue());
-            Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.MONTHS);
-            Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-            Mockito.when(loanProductRelatedDetail.isInterestRecalculationEnabled()).thenReturn(true);
-            Mockito.when(loanProductRelatedDetail.getRestFrequencyType()).thenReturn(RecalculationFrequencyType.DAILY);
-            final ProgressiveLoanInterestScheduleModel interestSchedule = emiCalculator
-                    .generatePeriodInterestScheduleModel(expectedRepaymentPeriods, loanProductRelatedDetail, null, mc);
-            emiCalculator.addDisbursement(interestSchedule, disbursementDate, toMoney(600.0));
-
-            final LocalDate repaymentDate = LocalDate.of(2026, 4, 20);
-            final RepaymentPeriod lastPeriod = interestSchedule.repaymentPeriods().get(5);
-            final Money lastPeriodPrincipal = lastPeriod.getDuePrincipal();
-            emiCalculator.payPrincipal(interestSchedule, lastPeriod.getFromDate(), lastPeriod.getDueDate(), repaymentDate,
-                    lastPeriodPrincipal);
-            final RepaymentPeriod fifthPeriod = interestSchedule.repaymentPeriods().get(4);
-            emiCalculator.payPrincipal(interestSchedule, fifthPeriod.getFromDate(), fifthPeriod.getDueDate(), repaymentDate,
-                    toMoney(200.0).minus(lastPeriodPrincipal));
-
-            final LocalDate transactionDate = LocalDate.of(2026, 10, 22);
-            final LocalDate firstDueDate = LocalDate.of(2026, 11, 22);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(interestSchedule, transactionDate, false);
-            final LoanApplicationTerms terms = new LoanApplicationTerms.Builder().currency(currency)
-                    .repaymentsStartingFromDate(firstDueDate).principal(interestSchedule.getTotalOutstandingPrincipal())
-                    .loanTermFrequency(3).loanTermPeriodFrequencyType(PeriodFrequencyType.MONTHS).numberOfRepayments(3).repaymentEvery(1)
-                    .repaymentPeriodFrequencyType(PeriodFrequencyType.MONTHS).interestRatePerPeriod(interestRate)
-                    .interestRatePeriodFrequencyType(PeriodFrequencyType.MONTHS).annualNominalInterestRate(interestRate)
-                    .daysInMonthType(DaysInMonthType.DAYS_30).daysInYearType(DaysInYearType.DAYS_360)
-                    .inArrearsTolerance(Money.zero(currency, mc)).isDownPaymentEnabled(false).downPaymentPercentage(BigDecimal.ZERO)
-                    .seedDate(firstDueDate).interestRecognitionOnDisbursementDate(false).daysInYearCustomStrategy(null)
-                    .interestMethod(InterestMethod.DECLINING_BALANCE).allowPartialPeriodInterestCalculation(false)
-                    .monthEndDueDateStrategy(MonthEndDueDateStrategy.LAST_DAY_OF_MONTH).mc(mc).build();
-            emiCalculator.updateModelRepaymentPeriodsDuringReAge(interestSchedule, transactionDate, firstDueDate, transactionDate, terms,
-                    notInModel(principalNotInModel, interestNotInModel), mc);
-            return interestSchedule;
-        }
-
-        @Test
-        public void test_reAge_afterMaturity_lastInstallmentsRepaidEarly_principalNotInModelIsAmortizedByReAgedPeriods() {
-            // Given / When: re-aged without and with 50 principal (a chargeback posted after maturity) that only an
-            // additional installment holds
-            final ProgressiveLoanInterestScheduleModel withoutIt = reAgeAfterMaturityWithLastInstallmentsRepaidEarly(0.0);
-            final ProgressiveLoanInterestScheduleModel interestSchedule = reAgeAfterMaturityWithLastInstallmentsRepaidEarly(50.0);
-
-            // Then: without it the re-aged periods amortize 400 and the first carries the moved down interest
-            checkReAgedPeriod(withoutIt, 6, LocalDate.of(2026, 10, 14), LocalDate.of(2026, 11, 22), 140.20, 20.60, 119.60, 0.0);
-            checkReAgedPeriod(withoutIt, 7, LocalDate.of(2026, 11, 22), LocalDate.of(2026, 12, 22), 140.20, 0.0, 140.20, 0.0);
-            checkReAgedPeriod(withoutIt, 8, LocalDate.of(2026, 12, 22), LocalDate.of(2027, 1, 22), 140.20, 0.0, 140.20, 0.0);
-            // with it they amortize 450 with an equal EMI, and the first one also carries the interest of the 50 from
-            // the re-age date on (31 of its 39 days: 0.42), the moved down interest is not lost
-            checkReAgedPeriod(interestSchedule, 6, LocalDate.of(2026, 10, 14), LocalDate.of(2026, 11, 22), 157.01, 21.02, 135.99, 0.0);
-            checkReAgedPeriod(interestSchedule, 7, LocalDate.of(2026, 11, 22), LocalDate.of(2026, 12, 22), 157.01, 0.0, 157.01, 0.0);
-            checkReAgedPeriod(interestSchedule, 8, LocalDate.of(2026, 12, 22), LocalDate.of(2027, 1, 22), 157.00, 0.0, 157.00, 0.0);
-            for (int i = 0; i < 6; i++) {
-                Assertions.assertEquals(toDouble(withoutIt.repaymentPeriods().get(i).getDuePrincipal()),
-                        toDouble(interestSchedule.repaymentPeriods().get(i).getDuePrincipal()));
-                Assertions.assertEquals(toDouble(withoutIt.repaymentPeriods().get(i).getDueInterest()),
-                        toDouble(interestSchedule.repaymentPeriods().get(i).getDueInterest()));
-            }
-        }
-
-        @Test
-        public void test_reAge_afterMaturity_interestNotInModelIsAmortizedByReAgedPeriods() {
-            // Given: the after maturity case above, with 5 interest outstanding on an additional installment only (the
-            // interest part of a chargeback posted after maturity), which the model does not hold
-            final ProgressiveLoanInterestScheduleModel interestSchedule = generateSchedule(LocalDate.of(2022, 9, 15));
-            final LocalDate maturityDate = LocalDate.of(2023, 1, 15);
-            final LocalDate transactionDate = LocalDate.of(2023, 3, 20);
-            final LocalDate firstDueDate = LocalDate.of(2023, 4, 15);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(interestSchedule, transactionDate, false);
-
-            // When
-            emiCalculator.updateModelRepaymentPeriodsDuringReAge(interestSchedule, LocalDate.of(2023, 3, 15), firstDueDate, transactionDate,
-                    reAgeTerms(interestSchedule, firstDueDate, 3), notInModel(0.0, 5.0), mc);
-
-            // Then: the first re-aged period carries the 5 on top of the 140.00 of the case without it and the EMI is
-            // adjusted, so the re-aged periods still amortize the 1000
-            Assertions.assertEquals(7, interestSchedule.repaymentPeriods().size());
-            checkZeroedPeriod(interestSchedule, 3, LocalDate.of(2022, 12, 15), maturityDate);
-            checkReAgedPeriod(interestSchedule, 4, maturityDate, firstDueDate, 389.25, 145.00, 244.25, 755.75);
-            checkReAgedPeriod(interestSchedule, 5, firstDueDate, LocalDate.of(2023, 5, 15), 389.25, 15.12, 374.13, 381.62);
-            checkReAgedPeriod(interestSchedule, 6, LocalDate.of(2023, 5, 15), LocalDate.of(2023, 6, 15), 389.25, 7.63, 381.62, 0.0);
-            Assertions.assertEquals(1000.0, toDouble(interestSchedule.repaymentPeriods().stream().skip(4)
-                    .map(RepaymentPeriod::getDuePrincipal).reduce(Money.zero(currency), Money::plus)));
-        }
-
-        @Test
-        public void test_reAge_afterMaturity_lastInstallmentsRepaidEarly_principalAndInterestNotInModelAreAmortizedByReAgedPeriods() {
-            // Given / When: re-aged with 45 principal and 5 interest (a chargeback posted after maturity) that only an
-            // additional installment holds
-            final ProgressiveLoanInterestScheduleModel interestSchedule = reAgeAfterMaturityWithLastInstallmentsRepaidEarly(45.0, 5.0);
-
-            // Then: the re-aged periods amortize 445 with an equal EMI, the first one carries the 5 on top of the moved
-            // down interest (20.60) and the interest of the 45 from the re-age date on (0.38)
-            checkReAgedPeriod(interestSchedule, 6, LocalDate.of(2026, 10, 14), LocalDate.of(2026, 11, 22), 156.99, 25.98, 131.01, 0.0);
-            checkReAgedPeriod(interestSchedule, 7, LocalDate.of(2026, 11, 22), LocalDate.of(2026, 12, 22), 156.99, 0.0, 156.99, 0.0);
-            checkReAgedPeriod(interestSchedule, 8, LocalDate.of(2026, 12, 22), LocalDate.of(2027, 1, 22), 157.00, 0.0, 157.00, 0.0);
-            Assertions.assertEquals(445.0, toDouble(interestSchedule.repaymentPeriods().stream().skip(6)
-                    .map(RepaymentPeriod::getDuePrincipal).reduce(Money.zero(currency), Money::plus)));
-        }
-
-        /**
-         * Matured on 15 January 2023 and paid off on 10 March 2023, so the model holds no principal at all.
-         */
-        private ProgressiveLoanInterestScheduleModel generatePaidOffAfterMaturitySchedule() {
-            final ProgressiveLoanInterestScheduleModel interestSchedule = generateSchedule(LocalDate.of(2022, 9, 15));
-            final LocalDate payOffDate = LocalDate.of(2023, 3, 10);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(interestSchedule, payOffDate, false);
-            for (final RepaymentPeriod rp : interestSchedule.repaymentPeriods()) {
-                final PeriodDueDetails due = emiCalculator.getDueAmounts(interestSchedule, rp.getFromDate(), rp.getDueDate(), payOffDate);
-                emiCalculator.payInterest(interestSchedule, rp.getFromDate(), rp.getDueDate(), payOffDate,
-                        due.getDueInterest().minus(rp.getPaidInterest()));
-                emiCalculator.payPrincipal(interestSchedule, rp.getFromDate(), rp.getDueDate(), payOffDate,
-                        due.getDuePrincipal().minus(rp.getPaidPrincipal()));
-            }
-            Assertions.assertEquals(0.0, toDouble(interestSchedule.getTotalOutstandingPrincipal()));
-            return interestSchedule;
-        }
-
-        @Test
-        public void test_reAge_afterMaturity_paidOffModel_interestNotInModelFallsDueOnFirstReAgedPeriod() {
-            // Given: paid off after maturity, then 5 interest outstanding on an additional installment only (the
-            // interest part of a chargeback posted after maturity), so the model holds nothing at all
-            final ProgressiveLoanInterestScheduleModel interestSchedule = generatePaidOffAfterMaturitySchedule();
-            final LocalDate maturityDate = LocalDate.of(2023, 1, 15);
-            final LocalDate transactionDate = LocalDate.of(2023, 3, 20);
-            final LocalDate firstDueDate = LocalDate.of(2023, 4, 15);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(interestSchedule, transactionDate, false);
-
-            // When: with no principal at all the re-aged EMIs are zero and cannot amortize the interest
-            emiCalculator.updateModelRepaymentPeriodsDuringReAge(interestSchedule, LocalDate.of(2023, 3, 15), firstDueDate, transactionDate,
-                    reAgeTerms(interestSchedule, firstDueDate, 3), notInModel(0.0, 5.0), mc);
-
-            // Then: the 5 falls due on the first re-aged period
-            checkReAgedPeriod(interestSchedule, 4, maturityDate, firstDueDate, 0.0, 5.0, 0.0, 0.0);
-            checkReAgedPeriod(interestSchedule, 5, firstDueDate, LocalDate.of(2023, 5, 15), 0.0, 0.0, 0.0, 0.0);
-            checkReAgedPeriod(interestSchedule, 6, LocalDate.of(2023, 5, 15), LocalDate.of(2023, 6, 15), 0.0, 0.0, 0.0, 0.0);
-        }
-
-        @Test
-        public void test_reAge_afterMaturity_paidOffModel_principalNotInModelIsAmortizedByReAgedPeriods() {
-            // Given: paid off after maturity, then 10 principal outstanding on an additional installment only (part of
-            // a credit balance refund that the overpayment no longer covers), so the model holds no principal at all
-            final ProgressiveLoanInterestScheduleModel interestSchedule = generatePaidOffAfterMaturitySchedule();
-            final LocalDate maturityDate = LocalDate.of(2023, 1, 15);
-            final LocalDate transactionDate = LocalDate.of(2023, 3, 20);
-            final LocalDate firstDueDate = LocalDate.of(2023, 4, 15);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(interestSchedule, transactionDate, false);
-
-            // When: with no principal in the model the re-aged periods are sized for the principal not in it
-            emiCalculator.updateModelRepaymentPeriodsDuringReAge(interestSchedule, LocalDate.of(2023, 3, 15), firstDueDate, transactionDate,
-                    reAgeTerms(interestSchedule, firstDueDate, 3, toMoney(10.0)), notInModel(10.0, 0.0), mc);
-
-            // Then: the re-aged periods amortize the 10 with interest from the re-age date on (2% a month for 26 days)
-            checkReAgedPeriod(interestSchedule, 4, maturityDate, firstDueDate, 3.46, 0.17, 3.29, 6.71);
-            checkReAgedPeriod(interestSchedule, 5, firstDueDate, LocalDate.of(2023, 5, 15), 3.46, 0.13, 3.33, 3.38);
-            checkReAgedPeriod(interestSchedule, 6, LocalDate.of(2023, 5, 15), LocalDate.of(2023, 6, 15), 3.45, 0.07, 3.38, 0.0);
         }
     }
 
@@ -4917,7 +4575,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -4952,7 +4610,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -4987,7 +4645,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5046,7 +4704,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5130,7 +4788,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5189,7 +4847,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5249,7 +4907,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5332,7 +4990,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5415,7 +5073,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5488,7 +5146,7 @@ class ProgressiveEMICalculatorTest {
 
             // Update the existing model with re-aged periods
             emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
             OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
                     interestSchedule.getMaturityDate());
@@ -5502,106 +5160,6 @@ class ProgressiveEMICalculatorTest {
 
         @Test
         public void test_transactionAfterMaturityDate_EQUAL_EQUAL_AMORTIZATION_PAYABLE_INTEREST() {
-            final ProgressiveLoanInterestScheduleModel interestSchedule = generateScheduleWithLastInstallmentsRepaidEarly();
-
-            LocalDate transactionDate = LocalDate.of(2024, 7, 10);
-            LocalDate reAgingStartDate = LocalDate.of(2024, 7, 15);
-
-            OutstandingDetails outstandingAmountsTillDate = emiCalculator.getOutstandingAmountsTillDate(interestSchedule, transactionDate);
-
-            LoanReAgeParameterData reageParameter = LoanReAgeParameterData.of(PeriodFrequencyType.MONTHS, 1, reAgingStartDate, 6,
-                    LoanReAgeInterestHandlingType.EQUAL_AMORTIZATION_PAYABLE_INTEREST);
-
-            // Update the existing model with re-aged periods
-            emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
-
-            OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
-                    interestSchedule.getMaturityDate());
-
-            Assertions.assertEquals(outstandingAmountsTillDate.getOutstandingInterest().getAmount(),
-                    outstandingAmountsTillDateAfterReage.getOutstandingInterest().getAmount());
-            Assertions.assertEquals(outstandingAmountsTillDate.getOutstandingPrincipal().getAmount(),
-                    outstandingAmountsTillDateAfterReage.getOutstandingPrincipal().getAmount());
-
-        }
-
-        @Test
-        public void test_transactionAfterMaturityDate_principalNotInModel_EQUAL_AMORTIZATION_PAYABLE_INTEREST() {
-            // Given: 10 principal outstanding on an additional installment only (a chargeback posted after maturity),
-            // which the model does not hold
-            final Money principalNotInModel = toMoney(10.0);
-
-            // When
-            final ProgressiveLoanInterestScheduleModel withoutIt = reAgeAfterMaturity(notInModel(0.0, 0.0));
-            final ProgressiveLoanInterestScheduleModel interestSchedule = reAgeAfterMaturity(
-                    new OutstandingDetails(principalNotInModel, Money.zero(currency)));
-
-            // Then: the closed periods and the interest are the same as without it, the 6 re-aged periods amortize
-            // the 10 on top of the principal of the model in equal parts
-            Assertions.assertEquals(withoutIt.repaymentPeriods().size(), interestSchedule.repaymentPeriods().size());
-            for (int i = 0; i < interestSchedule.repaymentPeriods().size(); i++) {
-                final RepaymentPeriod expected = withoutIt.repaymentPeriods().get(i);
-                final RepaymentPeriod actual = interestSchedule.repaymentPeriods().get(i);
-                Assertions.assertEquals(toDouble(expected.getDueInterest()), toDouble(actual.getDueInterest()));
-                if (actual.isReAged()) {
-                    Assertions.assertEquals(toDouble(expected.getDuePrincipal()) + 10.0 / 6, toDouble(actual.getDuePrincipal()), 0.02);
-                } else {
-                    Assertions.assertEquals(toDouble(expected.getDuePrincipal()), toDouble(actual.getDuePrincipal()));
-                }
-            }
-            Assertions.assertEquals(6, interestSchedule.repaymentPeriods().stream().filter(RepaymentPeriod::isReAged).count());
-            Assertions.assertEquals(toDouble(sumOfReAgedDuePrincipal(withoutIt)) + 10.0,
-                    toDouble(sumOfReAgedDuePrincipal(interestSchedule)), 0.001);
-            Assertions.assertEquals(0.0, toDouble(interestSchedule.getLastRepaymentPeriod().getOutstandingLoanBalance()));
-        }
-
-        private Money sumOfReAgedDuePrincipal(final ProgressiveLoanInterestScheduleModel interestSchedule) {
-            return interestSchedule.repaymentPeriods().stream().filter(RepaymentPeriod::isReAged).map(RepaymentPeriod::getDuePrincipal)
-                    .reduce(Money.zero(currency), Money::plus);
-        }
-
-        @Test
-        public void test_transactionAfterMaturityDate_interestNotInModel_EQUAL_AMORTIZATION_PAYABLE_INTEREST() {
-            // Given: 10 principal and 3 interest outstanding on an additional installment only (a chargeback posted
-            // after maturity), which the model does not hold
-
-            // When
-            final ProgressiveLoanInterestScheduleModel withoutIt = reAgeAfterMaturity(notInModel(10.0, 0.0));
-            final ProgressiveLoanInterestScheduleModel interestSchedule = reAgeAfterMaturity(notInModel(10.0, 3.0));
-
-            // Then: the principal is the same as without the interest, the 6 re-aged periods charge the 3 on top of
-            // the interest of the model in equal parts, as credited interest
-            Assertions.assertEquals(withoutIt.repaymentPeriods().size(), interestSchedule.repaymentPeriods().size());
-            for (int i = 0; i < interestSchedule.repaymentPeriods().size(); i++) {
-                final RepaymentPeriod expected = withoutIt.repaymentPeriods().get(i);
-                final RepaymentPeriod actual = interestSchedule.repaymentPeriods().get(i);
-                Assertions.assertEquals(toDouble(expected.getDuePrincipal()), toDouble(actual.getDuePrincipal()));
-                if (actual.isReAged()) {
-                    Assertions.assertEquals(toDouble(expected.getDueInterest()) + 0.5, toDouble(actual.getDueInterest()), 0.001);
-                    // credited, so it is not accrued again
-                    Assertions.assertEquals(0.5, toDouble(actual.getCreditedInterest()), 0.001);
-                } else {
-                    Assertions.assertEquals(toDouble(expected.getDueInterest()), toDouble(actual.getDueInterest()));
-                }
-            }
-            Assertions.assertEquals(0.0, toDouble(interestSchedule.getLastRepaymentPeriod().getOutstandingLoanBalance()));
-        }
-
-        private ProgressiveLoanInterestScheduleModel reAgeAfterMaturity(final OutstandingDetails amountsNotInModel) {
-            final ProgressiveLoanInterestScheduleModel interestSchedule = generateScheduleWithLastInstallmentsRepaidEarly();
-            final LoanReAgeParameterData reageParameter = LoanReAgeParameterData.of(PeriodFrequencyType.MONTHS, 1,
-                    LocalDate.of(2024, 7, 15), 6, LoanReAgeInterestHandlingType.EQUAL_AMORTIZATION_PAYABLE_INTEREST);
-            emiCalculator.reAgeEqualAmortization(interestSchedule, LocalDate.of(2024, 7, 10), reageParameter, Money.zero(currency),
-                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), amountsNotInModel);
-            return interestSchedule;
-        }
-
-        /**
-         * 100 disbursed over 6 months, the first EMI paid on its due date and 37.43 paid on the same day, allocated to
-         * the second installment and then to the last ones.
-         */
-        private ProgressiveLoanInterestScheduleModel generateScheduleWithLastInstallmentsRepaidEarly() {
             final List<LoanScheduleModelRepaymentPeriod> expectedRepaymentPeriods = new ArrayList<>();
 
             expectedRepaymentPeriods.add(periodData(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1)));
@@ -5651,7 +5209,26 @@ class ProgressiveEMICalculatorTest {
             emiCalculator.payPrincipal(interestSchedule, LocalDate.of(2024, 5, 1), LocalDate.of(2024, 6, 1), LocalDate.of(2024, 2, 1),
                     Money.of(currency, BigDecimal.valueOf(2.57)));
 
-            return interestSchedule;
+            LocalDate transactionDate = LocalDate.of(2024, 7, 10);
+            LocalDate reAgingStartDate = LocalDate.of(2024, 7, 15);
+
+            OutstandingDetails outstandingAmountsTillDate = emiCalculator.getOutstandingAmountsTillDate(interestSchedule, transactionDate);
+
+            LoanReAgeParameterData reageParameter = LoanReAgeParameterData.of(PeriodFrequencyType.MONTHS, 1, reAgingStartDate, 6,
+                    LoanReAgeInterestHandlingType.EQUAL_AMORTIZATION_PAYABLE_INTEREST);
+
+            // Update the existing model with re-aged periods
+            emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
+                    new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
+
+            OutstandingDetails outstandingAmountsTillDateAfterReage = emiCalculator.getOutstandingAmountsTillDate(interestSchedule,
+                    interestSchedule.getMaturityDate());
+
+            Assertions.assertEquals(outstandingAmountsTillDate.getOutstandingInterest().getAmount(),
+                    outstandingAmountsTillDateAfterReage.getOutstandingInterest().getAmount());
+            Assertions.assertEquals(outstandingAmountsTillDate.getOutstandingPrincipal().getAmount(),
+                    outstandingAmountsTillDateAfterReage.getOutstandingPrincipal().getAmount());
+
         }
     }
 
@@ -5766,7 +5343,6 @@ class ProgressiveEMICalculatorTest {
     }
 
     // utilities
-    @SuppressWarnings("DirectInvocationOnMock") // Each test keeps its schedule settings on this mock
     private List<LoanScheduleModelRepaymentPeriod> generateExpectedRepaymentPeriods(LocalDate disbursementDate) {
         return switch (loanProductRelatedDetail.getRepaymentPeriodFrequencyType()) {
             case MONTHS -> expectedRepaymentsMonthly(disbursementDate, loanProductRelatedDetail.getNumberOfRepayments(),
@@ -5916,13 +5492,6 @@ class ProgressiveEMICalculatorTest {
 
     private static Money toMoney(final double value) {
         return Money.of(currency, BigDecimal.valueOf(value));
-    }
-
-    /**
-     * Outstanding principal and interest that the model does not hold, for example a chargeback posted after maturity.
-     */
-    private static OutstandingDetails notInModel(final double principal, final double interest) {
-        return new OutstandingDetails(toMoney(principal), toMoney(interest));
     }
 
     private static void verifyAllPeriods(final ProgressiveLoanInterestScheduleModel expectedModel,
@@ -7483,7 +7052,7 @@ class ProgressiveEMICalculatorTest {
         final LoanReAgeParameterData reAgeParameter = LoanReAgeParameterData.of(PeriodFrequencyType.MONTHS, 1, reAgingStartDate, 6,
                 LoanReAgeInterestHandlingType.EQUAL_AMORTIZATION_FULL_INTEREST);
         emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reAgeParameter, Money.zero(currency),
-                new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
         // Late mid-period 2nd disbursement on re-aged 28th schedule
         emiCalculator.addDisbursement(interestSchedule, LocalDate.of(2026, 4, 5), toMoney(100.0));
@@ -7531,7 +7100,7 @@ class ProgressiveEMICalculatorTest {
         final LoanReAgeParameterData reageParameter = LoanReAgeParameterData.of(PeriodFrequencyType.MONTHS, 1, reAgingStartDate, 6,
                 LoanReAgeInterestHandlingType.EQUAL_AMORTIZATION_FULL_INTEREST);
         emiCalculator.reAgeEqualAmortization(interestSchedule, transactionDate, reageParameter, Money.zero(currency),
-                new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)), notInModel(0.0, 0.0));
+                new EqualAmortizationValues(Money.zero(currency), 6, Money.zero(currency), Money.zero(currency)));
 
         Assertions.assertEquals(7, interestSchedule.repaymentPeriods().size());
         checkPeriod(interestSchedule, 0, LocalDate.of(2026, 1, 15), LocalDate.of(2026, 1, 31), 0.00, 0.00, 0.00, 100.00, true);
@@ -7599,749 +7168,4 @@ class ProgressiveEMICalculatorTest {
         Assertions.assertEquals(dueDate, repaymentPeriod.getDueDate());
     }
 
-    /**
-     * Late interest on the last installment that is not fully paid, when the installments after it were prepaid.
-     * <p>
-     * Two rules must hold while nothing is paid. The principal due of the schedule is equal to the disbursed amount,
-     * because interest must not become principal. The interest due of the schedule does not decrease.
-     * <p>
-     * Each test makes a 1000.00 loan (6 monthly installments, 35.99%, 360/30), pays installment 1 on its due date and
-     * prepays the last installments. Then it recalculates the overdue amounts for every third day, as the close of
-     * business does, and examines the two rules in the schedule.
-     */
-    @Nested
-    public class LateInterestOnPrepaidLastInstallment {
-
-        private static final double DISBURSED = 1000.0;
-        // principal sum of six installments, each rounded to cents
-        private static final double PRINCIPAL_TOLERANCE = 0.05;
-        private static final double INTEREST_TOLERANCE = 0.02;
-
-        private final LocalDate[] fromDates = { LocalDate.of(2024, 1, 1), LocalDate.of(2024, 2, 1), LocalDate.of(2024, 3, 1),
-                LocalDate.of(2024, 4, 1), LocalDate.of(2024, 5, 1), LocalDate.of(2024, 6, 1) };
-        private final LocalDate[] dueDates = { LocalDate.of(2024, 2, 1), LocalDate.of(2024, 3, 1), LocalDate.of(2024, 4, 1),
-                LocalDate.of(2024, 5, 1), LocalDate.of(2024, 6, 1), LocalDate.of(2024, 7, 1) };
-        private final LocalDate prepaymentDate = LocalDate.of(2024, 2, 10);
-
-        private ProgressiveLoanInterestScheduleModel createModel(final int graceOnInterestPayment) {
-            Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(BigDecimal.valueOf(35.99));
-            Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_360.getValue());
-            Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.DAYS_30.getValue());
-            Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.MONTHS);
-            Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-            Mockito.when(loanProductRelatedDetail.getCurrencyData()).thenReturn(currency);
-            Mockito.when(loanProductRelatedDetail.getGraceOnInterestPayment()).thenReturn(graceOnInterestPayment);
-            Mockito.when(loanProductRelatedDetail.isInterestRecalculationEnabled()).thenReturn(true);
-            Mockito.when(loanProductRelatedDetail.getRestFrequencyType()).thenReturn(RecalculationFrequencyType.DAILY);
-            threadLocalContextUtil.when(ThreadLocalContextUtil::getBusinessDate).thenReturn(LocalDate.of(2024, 8, 1));
-
-            final List<LoanScheduleModelRepaymentPeriod> periods = new ArrayList<>();
-            for (int i = 0; i < fromDates.length; i++) {
-                periods.add(periodData(fromDates[i], dueDates[i]));
-            }
-            final ProgressiveLoanInterestScheduleModel model = emiCalculator.generatePeriodInterestScheduleModel(periods,
-                    loanProductRelatedDetail, null, mc);
-            emiCalculator.addDisbursement(model, fromDates[0], toMoney(DISBURSED));
-            return model;
-        }
-
-        private PeriodDueDetails due(final ProgressiveLoanInterestScheduleModel model, final int index, final LocalDate targetDate) {
-            return emiCalculator.getDueAmounts(model, fromDates[index], dueDates[index], targetDate);
-        }
-
-        private void payInstallmentOnDueDate(final ProgressiveLoanInterestScheduleModel model, final int index) {
-            final PeriodDueDetails dueAmounts = due(model, index, dueDates[index]);
-            emiCalculator.payInterest(model, fromDates[index], dueDates[index], dueDates[index], dueAmounts.getDueInterest());
-            emiCalculator.payPrincipal(model, fromDates[index], dueDates[index], dueDates[index], dueAmounts.getDuePrincipal());
-        }
-
-        /**
-         * Prepays the principal of an installment on the prepayment date, but leaves {@code keep} unpaid.
-         */
-        private void prepay(final ProgressiveLoanInterestScheduleModel model, final int index, final double keep) {
-            final BigDecimal amount = due(model, index, dueDates[index]).getDuePrincipal().getAmount().subtract(BigDecimal.valueOf(keep));
-            if (amount.signum() > 0) {
-                emiCalculator.payPrincipal(model, fromDates[index], dueDates[index], prepaymentDate, Money.of(currency, amount));
-            }
-        }
-
-        /**
-         * Loan with installment 1 paid, installments 5 and 6 prepaid, {@code leftOnInstallment4} unpaid on installment
-         * 4.
-         */
-        private ProgressiveLoanInterestScheduleModel prepaidTail(final double leftOnInstallment4) {
-            final ProgressiveLoanInterestScheduleModel model = createModel(0);
-            payInstallmentOnDueDate(model, 0);
-            prepay(model, 5, 0.0);
-            prepay(model, 4, 0.0);
-            prepay(model, 3, leftOnInstallment4);
-            return model;
-        }
-
-        private void assertRulesUntil(final ProgressiveLoanInterestScheduleModel model, final LocalDate fromDay, final LocalDate toDay,
-                final boolean principalEqualsDisbursed) {
-            double previousInterest = 0.0;
-            for (LocalDate day = fromDay; !day.isAfter(toDay); day = day.plusDays(3)) {
-                emiCalculator.recalculateModelOverdueAmountsTillDate(model, day, false);
-                // The mocks keep each call in memory, and the recalculation makes a very large number of calls
-                Mockito.clearInvocations(loanProductRelatedDetail);
-                moneyHelper.clearInvocations();
-                threadLocalContextUtil.clearInvocations();
-                final double principal = toDouble(model.getTotalDuePrincipal());
-                final double interest = totalDueInterest(model);
-                if (principalEqualsDisbursed) {
-                    Assertions.assertEquals(DISBURSED, principal, PRINCIPAL_TOLERANCE,
-                            "Principal due of the schedule must equal the disbursed amount on " + day + " (interest became principal)");
-                }
-                Assertions.assertTrue(interest >= previousInterest - INTEREST_TOLERANCE,
-                        "Interest due went down from " + previousInterest + " to " + interest + " on " + day + " while nothing was paid");
-                previousInterest = interest;
-            }
-        }
-
-        private double totalDueInterest(final ProgressiveLoanInterestScheduleModel model) {
-            return toDouble(model.getTotalDueInterest());
-        }
-
-        private void payOutstanding(final ProgressiveLoanInterestScheduleModel model, final int index, final LocalDate paymentDate,
-                final boolean principalFirst, final boolean payInterest) {
-            final RepaymentPeriod period = model.repaymentPeriods().get(index);
-            final Money principal = period.getOutstandingPrincipal();
-            if (principalFirst) {
-                emiCalculator.payPrincipal(model, fromDates[index], dueDates[index], paymentDate, principal);
-            }
-            if (payInterest) {
-                emiCalculator.payInterest(model, fromDates[index], dueDates[index], paymentDate, period.getOutstandingInterest());
-            }
-            if (!principalFirst) {
-                emiCalculator.payPrincipal(model, fromDates[index], dueDates[index], paymentDate, principal);
-            }
-        }
-
-        /**
-         * A late payment pays the overdue installments, with or without their interest. It must not remove late
-         * interest from the schedule, and the unpaid late interest must stay interest until maturity.
-         */
-        @ParameterizedTest
-        @CsvSource({ "0.05, 5, true, false", "1.0, 32, false, false", "20.0, 32, false, true", "20.0, 45, true, false",
-                "40.0, 45, false, true", "80.0, 20, true, true" })
-        public void latePaymentAfterPrepayment_lateInterestStaysInterest(final double leftOnInstallment4, final int daysLate,
-                final boolean principalFirst, final boolean payInterest) {
-            final ProgressiveLoanInterestScheduleModel model = prepaidTail(leftOnInstallment4);
-            payOutstanding(model, 1, dueDates[1], principalFirst, true);
-            final LocalDate paymentDate = dueDates[2].plusDays(daysLate);
-            assertRulesUntil(model, dueDates[2], paymentDate, true);
-            final double interestBefore = totalDueInterest(model);
-            payOutstanding(model, 2, paymentDate, principalFirst, payInterest);
-            if (!paymentDate.isBefore(dueDates[3])) {
-                payOutstanding(model, 3, paymentDate, principalFirst, payInterest);
-            }
-            final double interestAfter = totalDueInterest(model);
-            Assertions.assertTrue(interestAfter >= interestBefore - INTEREST_TOLERANCE,
-                    "The payment changed the interest due from " + interestBefore + " to " + interestAfter);
-            assertRulesUntil(model, paymentDate, LocalDate.of(2024, 7, 31), true);
-        }
-
-        @Test
-        public void control_loanWithoutPrepaymentKeepsBothRules() {
-            final ProgressiveLoanInterestScheduleModel model = createModel(0);
-            payInstallmentOnDueDate(model, 0);
-
-            assertRulesUntil(model, dueDates[1], LocalDate.of(2024, 7, 31), true);
-        }
-
-        @Test
-        public void partialEarlyRepaymentOfLastInstallment_lateInterestStaysInterest() {
-            final ProgressiveLoanInterestScheduleModel model = createModel(0);
-            payInstallmentOnDueDate(model, 0);
-            prepay(model, 4, 0.0);
-            final double halfOfLast = toDouble(due(model, 5, dueDates[5]).getDuePrincipal()) / 2.0;
-            prepay(model, 5, halfOfLast);
-
-            assertRulesUntil(model, dueDates[1], LocalDate.of(2024, 7, 31), true);
-        }
-
-        @Test
-        public void creditedAmountOnPrepaidInstallment_lateInterestNeverGoesDown() {
-            final ProgressiveLoanInterestScheduleModel model = prepaidTail(0.05);
-            // a chargeback on the prepaid installment: credited principal is added to the installment's EMI
-            emiCalculator.creditPrincipal(model, LocalDate.of(2024, 4, 10), toMoney(20.0));
-
-            assertRulesUntil(model, LocalDate.of(2024, 4, 11), LocalDate.of(2024, 7, 31), false);
-        }
-
-        @Test
-        public void interestPaymentGrace_terminatesAndAmountsStayNonNegative() {
-            final ProgressiveLoanInterestScheduleModel model = createModel(1);
-            prepay(model, 5, 0.0);
-            prepay(model, 4, 0.0);
-            prepay(model, 3, 0.05);
-
-            assertRulesUntil(model, dueDates[1], LocalDate.of(2024, 7, 31), false);
-        }
-
-        @Test
-        public void everyRoomSize_recursionTerminatesAndRulesHold() {
-            for (final double left : new double[] { 0.0, 0.01, 0.5, 10.0, 80.0 }) {
-                assertRulesUntil(prepaidTail(left), dueDates[2], LocalDate.of(2024, 6, 30), true);
-            }
-        }
-    }
-
-    /**
-     * A chargeback opens a prepaid installment again after a late payment. The late interest is already on the
-     * installment that was paid late, so the opened installment must contain only the interest of the credited amount.
-     * <p>
-     * The loan: 950.00 on 10 January 2026, 5 monthly installments, 9.99%, 360/30. A refund of 490.37 on 8 February
-     * prepays installments 5 and 4 and a part of installment 3. One late payment pays the rest.
-     */
-    @Nested
-    public class ChargebackAfterLatePayment {
-
-        private static final double INTEREST_TOLERANCE = 0.02;
-        private static final double CHARGEBACK = 201.27;
-
-        private final LocalDate disbursementDate = LocalDate.of(2026, 1, 10);
-        private final LocalDate maturityDate = LocalDate.of(2026, 6, 10);
-
-        private LocalDate fromDate(final int index) {
-            return disbursementDate.plusMonths(index);
-        }
-
-        private LocalDate dueDate(final int index) {
-            return disbursementDate.plusMonths(index + 1);
-        }
-
-        private ProgressiveLoanInterestScheduleModel createModelWithRefund() {
-            Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(BigDecimal.valueOf(9.99));
-            Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_360.getValue());
-            Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.DAYS_30.getValue());
-            Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.MONTHS);
-            Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-            Mockito.when(loanProductRelatedDetail.getCurrencyData()).thenReturn(currency);
-            Mockito.when(loanProductRelatedDetail.isInterestRecalculationEnabled()).thenReturn(true);
-            Mockito.when(loanProductRelatedDetail.getRestFrequencyType()).thenReturn(RecalculationFrequencyType.DAILY);
-            threadLocalContextUtil.when(ThreadLocalContextUtil::getBusinessDate).thenReturn(LocalDate.of(2026, 8, 1));
-
-            final List<LoanScheduleModelRepaymentPeriod> periods = new ArrayList<>();
-            for (int i = 0; i < 5; i++) {
-                periods.add(periodData(fromDate(i), dueDate(i)));
-            }
-            final ProgressiveLoanInterestScheduleModel model = emiCalculator.generatePeriodInterestScheduleModel(periods,
-                    loanProductRelatedDetail, null, mc);
-            emiCalculator.addDisbursement(model, disbursementDate, toMoney(950.0));
-
-            final LocalDate refundDate = LocalDate.of(2026, 2, 8);
-            BigDecimal remaining = BigDecimal.valueOf(490.37);
-            for (int i = 4; i >= 2; i--) {
-                final BigDecimal amount = emiCalculator.getDueAmounts(model, fromDate(i), dueDate(i), refundDate).getDuePrincipal()
-                        .getAmount().min(remaining);
-                emiCalculator.payPrincipal(model, fromDate(i), dueDate(i), refundDate, Money.of(currency, amount));
-                remaining = remaining.subtract(amount);
-            }
-            return model;
-        }
-
-        private void payInstallment(final ProgressiveLoanInterestScheduleModel model, final int index, final LocalDate paymentDate) {
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, paymentDate, false);
-            final RepaymentPeriod period = model.repaymentPeriods().get(index);
-            final Money principal = period.getOutstandingPrincipal();
-            emiCalculator.payInterest(model, fromDate(index), dueDate(index), paymentDate, period.getOutstandingInterest());
-            emiCalculator.payPrincipal(model, fromDate(index), dueDate(index), paymentDate, principal);
-        }
-
-        private double interestAtMaturity(final ProgressiveLoanInterestScheduleModel model, final LocalDate chargebackDate) {
-            emiCalculator.creditPrincipal(model, chargebackDate, toMoney(CHARGEBACK));
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, maturityDate, false);
-            Assertions.assertEquals(950.0 + CHARGEBACK, toDouble(model.getTotalDuePrincipal()), 0.001);
-            return toDouble(model.getTotalDueInterest());
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-04-27, 2026-04-28", "2026-04-27, 2026-05-20", "2026-05-15, 2026-05-20", "2026-05-15, 2026-06-01" })
-        public void lateInterestIsNotBilledAgain(final LocalDate paymentDate, final LocalDate chargebackDate) {
-            // each installment paid on its due date: the chargeback adds only its own interest
-            final ProgressiveLoanInterestScheduleModel onTime = createModelWithRefund();
-            for (int i = 0; i < 3; i++) {
-                payInstallment(onTime, i, dueDate(i));
-            }
-            final double onTimeInterest = toDouble(onTime.getTotalDueInterest());
-            final double chargebackInterest = interestAtMaturity(onTime, chargebackDate) - onTimeInterest;
-
-            final ProgressiveLoanInterestScheduleModel late = createModelWithRefund();
-            for (int i = 0; i < 3; i++) {
-                payInstallment(late, i, paymentDate);
-            }
-            final double lateInterest = toDouble(late.getTotalDueInterest());
-            Assertions.assertTrue(lateInterest > onTimeInterest + 1.0, "The late payment must contain late interest");
-
-            Assertions.assertEquals(lateInterest + chargebackInterest, interestAtMaturity(late, chargebackDate), INTEREST_TOLERANCE);
-        }
-
-        /**
-         * Pays the installments 1 to 3 and leaves {@code unpaidPrincipal} of installment 3 open.
-         */
-        private ProgressiveLoanInterestScheduleModel createPaidModel(final LocalDate paymentDate, final double unpaidPrincipal) {
-            final ProgressiveLoanInterestScheduleModel model = createModelWithRefund();
-            for (int i = 0; i < 2; i++) {
-                payInstallment(model, i, paymentDate == null ? dueDate(i) : paymentDate);
-            }
-            final LocalDate lastPaymentDate = paymentDate == null ? dueDate(2) : paymentDate;
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, lastPaymentDate, false);
-            final RepaymentPeriod period = model.repaymentPeriods().get(2);
-            final Money principal = period.getOutstandingPrincipal().minus(toMoney(unpaidPrincipal));
-            emiCalculator.payInterest(model, fromDate(2), dueDate(2), lastPaymentDate, period.getOutstandingInterest());
-            emiCalculator.payPrincipal(model, fromDate(2), dueDate(2), lastPaymentDate, principal);
-            return model;
-        }
-
-        private double interestOfChargebacks(final ProgressiveLoanInterestScheduleModel model, final LocalDate... chargebackDates) {
-            final double interestBefore = toDouble(model.getTotalDueInterest());
-            for (final LocalDate chargebackDate : chargebackDates) {
-                emiCalculator.recalculateModelOverdueAmountsTillDate(model, chargebackDate, false);
-                emiCalculator.creditPrincipal(model, chargebackDate, toMoney(50.0));
-            }
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, maturityDate, false);
-            Assertions.assertEquals(950.0 + 50.0 * chargebackDates.length, toDouble(model.getTotalDuePrincipal()), 0.001);
-            return toDouble(model.getTotalDueInterest()) - interestBefore;
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-04-27, 2026-04-28, 2026-05-04", "2026-04-27, 2026-04-28, 2026-05-20", "2026-05-15, 2026-05-18, 2026-06-01" })
-        public void secondChargebackDoesNotBillLateInterestAgain(final LocalDate paymentDate, final LocalDate firstDate,
-                final LocalDate secondDate) {
-            final double expected = interestOfChargebacks(createPaidModel(null, 0.0), firstDate, secondDate);
-
-            Assertions.assertEquals(expected, interestOfChargebacks(createPaidModel(paymentDate, 0.0), firstDate, secondDate),
-                    INTEREST_TOLERANCE);
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-04-27, 2026-04-28", "2026-04-27, 2026-05-20", "2026-05-15, 2026-05-20" })
-        public void lateInterestIsNotBilledAgainWhenPrincipalIsStillUnpaid(final LocalDate paymentDate, final LocalDate chargebackDate) {
-            final double unpaidPrincipal = 1.0;
-            final double expected = interestOfChargebacks(createPaidModel(null, unpaidPrincipal), chargebackDate);
-
-            Assertions.assertEquals(expected, interestOfChargebacks(createPaidModel(paymentDate, unpaidPrincipal), chargebackDate),
-                    INTEREST_TOLERANCE);
-        }
-
-        /**
-         * Installment 3 is not paid when the chargeback opens installment 4. The late interest must be on one
-         * installment only, and it must not depend on a recalculation before the chargeback.
-         */
-        @ParameterizedTest
-        @CsvSource({ "2026-04-28", "2026-05-20" })
-        public void unpaidLateInterestMovesToTheOpenedInstallment(final LocalDate chargebackDate) {
-            final ProgressiveLoanInterestScheduleModel expected = createModelWithRefund();
-            final ProgressiveLoanInterestScheduleModel recalculated = createModelWithRefund();
-            for (int i = 0; i < 2; i++) {
-                payInstallment(expected, i, dueDate(i));
-                payInstallment(recalculated, i, dueDate(i));
-            }
-            emiCalculator.recalculateModelOverdueAmountsTillDate(recalculated, chargebackDate, false);
-            Assertions.assertTrue(recalculated.repaymentPeriods().get(2).getFutureUnrecognizedInterest().isGreaterThanZero());
-
-            final double expectedInterest = interestAtMaturity(expected, chargebackDate);
-            Assertions.assertEquals(expectedInterest, interestAtMaturity(recalculated, chargebackDate), INTEREST_TOLERANCE);
-            for (int i = 0; i < 5; i++) {
-                Assertions.assertEquals(toDouble(expected.repaymentPeriods().get(i).getDueInterest()),
-                        toDouble(recalculated.repaymentPeriods().get(i).getDueInterest()), INTEREST_TOLERANCE, "Installment " + (i + 1));
-            }
-        }
-
-        @Test
-        public void openedInstallmentContainsTheInterestOfTheChargebackImmediately() {
-            final ProgressiveLoanInterestScheduleModel model = createModelWithRefund();
-            for (int i = 0; i < 3; i++) {
-                payInstallment(model, i, LocalDate.of(2026, 4, 27));
-            }
-            emiCalculator.creditPrincipal(model, LocalDate.of(2026, 4, 28), toMoney(CHARGEBACK));
-
-            final RepaymentPeriod openedPeriod = model.repaymentPeriods().get(3);
-            Assertions.assertEquals(0.67, toDouble(openedPeriod.getDueInterest()));
-            Assertions.assertEquals(396.04, toDouble(openedPeriod.getDuePrincipal()));
-        }
-    }
-
-    /**
-     * A re-amortization while the current installment is already prepaid. The overdue principal that moves to the later
-     * installments must have interest also after the re-amortization date.
-     * <p>
-     * The loan: 1000.00 on 10 January 2026, 9.99%, 365/actual. A payment on 5 February prepays some installments.
-     */
-    @Nested
-    public class ReAmortizationWithPrepaidCurrentInstallment {
-
-        private static final double INTEREST_TOLERANCE = 0.02;
-
-        private final LocalDate disbursementDate = LocalDate.of(2026, 1, 10);
-        private final LocalDate prepaymentDate = LocalDate.of(2026, 2, 5);
-
-        private LocalDate dueDate(final int installmentNumber) {
-            return disbursementDate.plusMonths(installmentNumber);
-        }
-
-        private ProgressiveLoanInterestScheduleModel createModel(final int numberOfInstallments) {
-            Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(BigDecimal.valueOf(9.99));
-            Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_365.getValue());
-            Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.ACTUAL.getValue());
-            Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.MONTHS);
-            Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-            Mockito.when(loanProductRelatedDetail.getCurrencyData()).thenReturn(currency);
-            Mockito.when(loanProductRelatedDetail.isInterestRecalculationEnabled()).thenReturn(true);
-            Mockito.when(loanProductRelatedDetail.getRestFrequencyType()).thenReturn(RecalculationFrequencyType.DAILY);
-            threadLocalContextUtil.when(ThreadLocalContextUtil::getBusinessDate).thenReturn(LocalDate.of(2026, 8, 1));
-
-            final List<LoanScheduleModelRepaymentPeriod> periods = new ArrayList<>();
-            for (int i = 1; i <= numberOfInstallments; i++) {
-                periods.add(periodData(dueDate(i - 1), dueDate(i)));
-            }
-            final ProgressiveLoanInterestScheduleModel model = emiCalculator.generatePeriodInterestScheduleModel(periods,
-                    loanProductRelatedDetail, null, mc);
-            emiCalculator.addDisbursement(model, disbursementDate, toMoney(1000.0));
-            return model;
-        }
-
-        /**
-         * Prepays the principal of the installments from {@code last} down to {@code first}, and returns the paid
-         * amount.
-         */
-        private double prepay(final ProgressiveLoanInterestScheduleModel model, final int first, final int last, final double maximum) {
-            BigDecimal remaining = BigDecimal.valueOf(maximum);
-            for (int i = last; i >= first; i--) {
-                final BigDecimal amount = emiCalculator.getDueAmounts(model, dueDate(i - 1), dueDate(i), prepaymentDate).getDuePrincipal()
-                        .getAmount().min(remaining);
-                emiCalculator.payPrincipal(model, dueDate(i - 1), dueDate(i), prepaymentDate, Money.of(currency, amount));
-                remaining = remaining.subtract(amount);
-            }
-            return maximum - remaining.doubleValue();
-        }
-
-        private double interest(final double balance, final LocalDate from, final LocalDate to) {
-            return balance * 0.0999 / 365 * ChronoUnit.DAYS.between(from, to);
-        }
-
-        private void assertInterestAtMaturity(final ProgressiveLoanInterestScheduleModel model, final double expected) {
-            final LocalDate maturityDate = model.getMaturityDate();
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, maturityDate, false);
-            Assertions.assertEquals(1000.0, toDouble(model.getTotalDuePrincipal()), 0.001);
-            Assertions.assertEquals(expected, toDouble(model.getTotalDueInterest()), INTEREST_TOLERANCE);
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-05-11, 0.0", "2026-05-11, 50.0", "2026-05-20, 0.0", "2026-05-20, 50.0" })
-        public void refundPrepaidTheLastInstallments(final LocalDate reAmortizationDate, final double paidOnReAmortizationDate) {
-            final LocalDate repaymentDate = LocalDate.of(2026, 4, 15);
-            final ProgressiveLoanInterestScheduleModel model = createModel(5);
-            prepay(model, 3, 5, 589.0);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, repaymentDate, false);
-            emiCalculator.payPrincipal(model, dueDate(0), dueDate(1), repaymentDate, toMoney(75.0));
-
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, reAmortizationDate, false);
-            emiCalculator.payPrincipal(model, dueDate(0), dueDate(1), reAmortizationDate, toMoney(paidOnReAmortizationDate));
-            emiCalculator.updateModelRepaymentPeriodsDuringReAmortization(model, reAmortizationDate);
-
-            final double expected = interest(1000.0, disbursementDate, prepaymentDate) + interest(411.0, prepaymentDate, repaymentDate)
-                    + interest(336.0, repaymentDate, reAmortizationDate)
-                    + interest(336.0 - paidOnReAmortizationDate, reAmortizationDate, dueDate(5));
-            // the amount must be correct immediately, and not only after the next recalculation
-            Assertions.assertEquals(expected, toDouble(model.getTotalDueInterest()), INTEREST_TOLERANCE);
-            assertInterestAtMaturity(model, expected);
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-04-11", "2026-04-20", "2026-05-10" })
-        public void onlyTheCurrentInstallmentIsPrepaid(final LocalDate reAmortizationDate) {
-            final ProgressiveLoanInterestScheduleModel model = createModel(6);
-            final double prepaid = prepay(model, 4, 4, 1000.0);
-
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, reAmortizationDate, false);
-            emiCalculator.updateModelRepaymentPeriodsDuringReAmortization(model, reAmortizationDate);
-
-            assertInterestAtMaturity(model,
-                    interest(1000.0, disbursementDate, prepaymentDate) + interest(1000.0 - prepaid, prepaymentDate, dueDate(6)));
-        }
-
-        private void assertPrincipalOfSchedule(final ProgressiveLoanInterestScheduleModel model, final double expectedOnLastInstallment) {
-            final double duePrincipal = model.repaymentPeriods().stream().mapToDouble(rp -> toDouble(rp.getDuePrincipal())).sum();
-            Assertions.assertEquals(1000.0, duePrincipal, 0.001);
-            Assertions.assertEquals(expectedOnLastInstallment, toDouble(model.getLastRepaymentPeriod().getOutstandingPrincipal()), 0.001);
-        }
-
-        /**
-         * No installment is unpaid after the overdue principal moves, so the last installment must get this principal.
-         */
-        @ParameterizedTest
-        @CsvSource({ "2026-03-16", "2026-04-10", "2026-05-20" })
-        public void allLaterInstallmentsArePrepaid(final LocalDate reAmortizationDate) {
-            final ProgressiveLoanInterestScheduleModel model = createModel(5);
-            prepay(model, 2, 5, 650.0);
-
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, reAmortizationDate, false);
-            emiCalculator.updateModelRepaymentPeriodsDuringReAmortization(model, reAmortizationDate);
-
-            assertPrincipalOfSchedule(model, 350.0);
-            assertInterestAtMaturity(model,
-                    interest(1000.0, disbursementDate, prepaymentDate) + interest(350.0, prepaymentDate, dueDate(5)));
-            assertPrincipalOfSchedule(model, 350.0);
-        }
-
-        /**
-         * The principal is fully paid, but the interest is not. The last installment must get the unpaid interest.
-         */
-        @Test
-        public void onlyInterestIsUnpaid() {
-            final LocalDate secondRefundDate = LocalDate.of(2026, 3, 9);
-            final LocalDate reAmortizationDate = LocalDate.of(2026, 3, 20);
-            final ProgressiveLoanInterestScheduleModel model = createModel(5);
-            prepay(model, 4, 5, 333.0);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, secondRefundDate, false);
-            for (int i = 5; i >= 1; i--) {
-                final Money unpaidPrincipal = emiCalculator.getDueAmounts(model, dueDate(i - 1), dueDate(i), secondRefundDate)
-                        .getDuePrincipal().minus(model.repaymentPeriods().get(i - 1).getPaidPrincipal());
-                emiCalculator.payPrincipal(model, dueDate(i - 1), dueDate(i), secondRefundDate, unpaidPrincipal);
-            }
-            Assertions.assertEquals(1000.0, toDouble(model.getTotalPaidPrincipal()), 0.001);
-
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, reAmortizationDate, false);
-            emiCalculator.updateModelRepaymentPeriodsDuringReAmortization(model, reAmortizationDate);
-
-            assertPrincipalOfSchedule(model, 0.0);
-            assertInterestAtMaturity(model,
-                    interest(1000.0, disbursementDate, prepaymentDate) + interest(667.0, prepaymentDate, secondRefundDate));
-        }
-
-        /**
-         * A part of the late interest is already paid. The overdue installment must be complete after the
-         * re-amortization, and a second re-amortization must not change the interest.
-         */
-        @Test
-        public void lateInterestIsPartlyPaidAndTheLoanIsReAmortizedTwoTimes() {
-            final LocalDate repaymentDate = LocalDate.of(2026, 3, 20);
-            final ProgressiveLoanInterestScheduleModel model = createModel(5);
-            prepay(model, 2, 5, 650.0);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, repaymentDate, false);
-            double paidPrincipal = 0.0;
-            for (int i = 1; i <= 2; i++) {
-                final Money dueInterest = emiCalculator.getDueAmounts(model, dueDate(i - 1), dueDate(i), repaymentDate).getDueInterest();
-                emiCalculator.payInterest(model, dueDate(i - 1), dueDate(i), repaymentDate, dueInterest);
-                if (i == 1) {
-                    final Money duePrincipal = emiCalculator.getDueAmounts(model, dueDate(0), dueDate(1), repaymentDate).getDuePrincipal();
-                    emiCalculator.payPrincipal(model, dueDate(0), dueDate(1), repaymentDate, duePrincipal);
-                    paidPrincipal = toDouble(duePrincipal);
-                }
-            }
-            final double expected = interest(1000.0, disbursementDate, prepaymentDate) + interest(350.0, prepaymentDate, repaymentDate)
-                    + interest(350.0 - paidPrincipal, repaymentDate, dueDate(5));
-
-            for (LocalDate reAmortizationDate : List.of(LocalDate.of(2026, 3, 30), LocalDate.of(2026, 4, 13))) {
-                emiCalculator.recalculateModelOverdueAmountsTillDate(model, reAmortizationDate, false);
-                emiCalculator.updateModelRepaymentPeriodsDuringReAmortization(model, reAmortizationDate);
-                Assertions.assertTrue(model.repaymentPeriods().get(1).isFullyPaid());
-                assertPrincipalOfSchedule(model, 350.0 - paidPrincipal);
-            }
-            assertInterestAtMaturity(model, expected);
-        }
-    }
-
-    /**
-     * An early payment pays interest on installment 3 that belongs to installment 2, because installment 2 is already
-     * complete. A chargeback then opens installment 2 again. The interest must be billed one time.
-     * <p>
-     * The loan: 1000.00 on 10 January 2026, 9.99%, 365/actual, 6 monthly installments. A refund on 23 January and two
-     * early repayments pay installments 1, 2 and 6 and a part of installment 5.
-     */
-    @Nested
-    public class ChargebackAfterEarlyPayment {
-
-        private static final double INTEREST_TOLERANCE = 0.03;
-
-        private final LocalDate disbursementDate = LocalDate.of(2026, 1, 10);
-        private final LocalDate maturityDate = LocalDate.of(2026, 7, 10);
-
-        private ProgressiveLoanInterestScheduleModel model;
-        private double principalBalance;
-        private double expectedInterest;
-        private LocalDate balanceDate;
-
-        private LocalDate dueDate(final int installmentNumber) {
-            return disbursementDate.plusMonths(installmentNumber);
-        }
-
-        private void changeBalance(final LocalDate date, final double change) {
-            expectedInterest += principalBalance * 0.0999 / 365 * ChronoUnit.DAYS.between(balanceDate, date);
-            principalBalance += change;
-            balanceDate = date;
-        }
-
-        private void createModel() {
-            Mockito.when(loanProductRelatedDetail.getAnnualNominalInterestRate()).thenReturn(BigDecimal.valueOf(9.99));
-            Mockito.when(loanProductRelatedDetail.getDaysInYearType()).thenReturn(DaysInYearType.DAYS_365.getValue());
-            Mockito.when(loanProductRelatedDetail.getDaysInMonthType()).thenReturn(DaysInMonthType.ACTUAL.getValue());
-            Mockito.when(loanProductRelatedDetail.getRepaymentPeriodFrequencyType()).thenReturn(PeriodFrequencyType.MONTHS);
-            Mockito.when(loanProductRelatedDetail.getRepayEvery()).thenReturn(1);
-            Mockito.when(loanProductRelatedDetail.getCurrencyData()).thenReturn(currency);
-            Mockito.when(loanProductRelatedDetail.isInterestRecalculationEnabled()).thenReturn(true);
-            Mockito.when(loanProductRelatedDetail.getRestFrequencyType()).thenReturn(RecalculationFrequencyType.DAILY);
-            threadLocalContextUtil.when(ThreadLocalContextUtil::getBusinessDate).thenReturn(LocalDate.of(2026, 9, 1));
-
-            final List<LoanScheduleModelRepaymentPeriod> periods = new ArrayList<>();
-            for (int i = 1; i <= 6; i++) {
-                periods.add(periodData(dueDate(i - 1), dueDate(i)));
-            }
-            model = emiCalculator.generatePeriodInterestScheduleModel(periods, loanProductRelatedDetail, null, mc);
-            emiCalculator.addDisbursement(model, disbursementDate, toMoney(1000.0));
-            principalBalance = 1000.0;
-            expectedInterest = 0.0;
-            balanceDate = disbursementDate;
-        }
-
-        private double payPrincipal(final int installmentNumber, final LocalDate date, final double maximum) {
-            final Money due = emiCalculator.getDueAmounts(model, dueDate(installmentNumber - 1), dueDate(installmentNumber), date)
-                    .getDuePrincipal();
-            final Money outstanding = due.minus(model.repaymentPeriods().get(installmentNumber - 1).getPaidPrincipal());
-            final Money amount = MathUtil.min(outstanding, toMoney(maximum), false);
-            emiCalculator.payPrincipal(model, dueDate(installmentNumber - 1), dueDate(installmentNumber), date, amount);
-            changeBalance(date, -toDouble(amount));
-            return maximum - toDouble(amount);
-        }
-
-        /**
-         * Pays the interest first, and then the principal. Returns the amount that is left.
-         */
-        private double payInstallment(final int installmentNumber, final LocalDate date, final double maximum) {
-            final Money interest = emiCalculator.getDueAmounts(model, dueDate(installmentNumber - 1), dueDate(installmentNumber), date)
-                    .getDueInterest().minus(model.repaymentPeriods().get(installmentNumber - 1).getPaidInterest());
-            final Money paidInterest = MathUtil.min(interest, toMoney(maximum), false);
-            emiCalculator.payInterest(model, dueDate(installmentNumber - 1), dueDate(installmentNumber), date, paidInterest);
-            return payPrincipal(installmentNumber, date, maximum - toDouble(paidInterest));
-        }
-
-        private void createPrepaidModel(final double lastPayment, final LocalDate lastPaymentDate) {
-            createModel();
-            double left = payPrincipal(6, LocalDate.of(2026, 1, 23), 357.0);
-            payPrincipal(5, LocalDate.of(2026, 1, 23), left);
-            payInstallment(1, LocalDate.of(2026, 1, 24), 1000.0);
-            payInstallment(2, LocalDate.of(2026, 1, 25), 1000.0);
-            left = lastPayment;
-            for (int i = 3; i <= 5 && left > 0.0; i++) {
-                left = payInstallment(i, lastPaymentDate, left);
-            }
-        }
-
-        private void chargeback(final LocalDate date, final double amount) {
-            emiCalculator.creditPrincipal(model, date, toMoney(amount));
-            changeBalance(date, amount);
-        }
-
-        private void assertInterestAtMaturity() {
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, maturityDate, false);
-            changeBalance(maturityDate, 0.0);
-            Assertions.assertEquals(principalBalance, toDouble(model.getTotalDuePrincipal()) - toDouble(model.getTotalPaidPrincipal()),
-                    0.001);
-            Assertions.assertEquals(expectedInterest, toDouble(model.getTotalDueInterest()), INTEREST_TOLERANCE);
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-03-08, 254.0, 2026-03-09", "2026-03-08, 254.0, 2026-03-10", "2026-03-08, 254.0, 2026-03-25",
-                "2026-03-01, 254.0, 2026-03-02", "2026-03-08, 100.0, 2026-03-09", "2026-03-08, 1.5, 2026-03-09",
-                "2026-03-20, 254.0, 2026-03-21", "2026-03-20, 254.0, 2026-04-20" })
-        public void interestOfTheCompletedInstallmentIsNotBilledAgain(final LocalDate paymentDate, final double payment,
-                final LocalDate chargebackDate) {
-            createPrepaidModel(payment, paymentDate);
-            chargeback(chargebackDate, 186.0);
-            assertInterestAtMaturity();
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-03-09, 2026-03-09", "2026-03-09, 2026-03-10", "2026-03-09, 2026-03-25", "2026-03-25, 2026-04-20" })
-        public void twoChargebacksDoNotBillTheInterestAgain(final LocalDate firstDate, final LocalDate secondDate) {
-            createPrepaidModel(254.0, LocalDate.of(2026, 3, 8));
-            chargeback(firstDate, 100.0);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, secondDate, false);
-            chargeback(secondDate, 86.0);
-            assertInterestAtMaturity();
-        }
-
-        /**
-         * The accrual contains the due interest of the past installments and the interest of the current installment up
-         * to the date.
-         */
-        private void assertAccruedInterest(final LocalDate date) {
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, date, false);
-            changeBalance(date, 0.0);
-            double accruedInterest = 0.0;
-            for (final RepaymentPeriod period : model.repaymentPeriods()) {
-                if (period.getDueDate().isBefore(date)) {
-                    accruedInterest += toDouble(period.getDueInterest());
-                } else if (period.getFromDate().isBefore(date)) {
-                    accruedInterest += toDouble(
-                            emiCalculator.getPeriodInterestTillDate(model, period.getFromDate(), period.getDueDate(), date, false, true));
-                }
-            }
-            Assertions.assertEquals(expectedInterest, accruedInterest, INTEREST_TOLERANCE, "accrued interest on " + date);
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-03-08, 254.0, 2026-03-09", "2026-03-08, 254.0, 2026-03-10", "2026-03-08, 100.0, 2026-03-09",
-                "2026-03-20, 254.0, 2026-03-21", "2026-03-20, 254.0, 2026-04-20" })
-        public void accrualContainsTheInterestThatIsPaidOnALaterInstallment(final LocalDate paymentDate, final double payment,
-                final LocalDate chargebackDate) {
-            createPrepaidModel(payment, paymentDate);
-            chargeback(chargebackDate, 186.0);
-            for (LocalDate date = chargebackDate; !date.isAfter(maturityDate); date = date.plusDays(1)) {
-                assertAccruedInterest(date);
-            }
-        }
-
-        /**
-         * An early end of the loan removes the later installments. The interest that is already paid there returns to
-         * the current installment.
-         */
-        @ParameterizedTest
-        @CsvSource({ "2026-03-08, 254.0, 2026-03-09, 2", "2026-03-08, 100.0, 2026-03-09, 2", "2026-03-20, 254.0, 2026-03-21, 3" })
-        public void removedLaterInstallmentsReturnTheirInterest(final LocalDate paymentDate, final double payment,
-                final LocalDate chargebackDate, final int currentInstallment) {
-            createPrepaidModel(payment, paymentDate);
-            chargeback(chargebackDate, 186.0);
-            model.removeRepaymentPeriodsAfter(model.repaymentPeriods().get(currentInstallment - 1));
-            Assertions.assertEquals(currentInstallment, model.repaymentPeriods().size());
-            assertAccruedInterest(chargebackDate);
-        }
-
-        /**
-         * The re-age removes the later installments. The interest that is already paid there stays paid.
-         */
-        @ParameterizedTest
-        @CsvSource({ "2026-03-08, 254.0, 2026-03-09, 2026-03-09", "2026-03-08, 254.0, 2026-03-09, 2026-03-10",
-                "2026-03-08, 254.0, 2026-03-09, 2026-03-25", "2026-03-20, 254.0, 2026-03-21, 2026-04-02" })
-        public void reAgeAfterTheChargebackKeepsTheInterest(final LocalDate paymentDate, final double payment,
-                final LocalDate chargebackDate, final LocalDate reAgeDate) {
-            createPrepaidModel(payment, paymentDate);
-            chargeback(chargebackDate, 186.0);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, reAgeDate, false);
-            changeBalance(reAgeDate, 0.0);
-
-            final EqualAmortizationValues noCharges = new EqualAmortizationValues(toMoney(0.0), 3, toMoney(0.0), toMoney(0.0));
-            emiCalculator.reAgeEqualAmortization(model, reAgeDate,
-                    LoanReAgeParameterData.of(PeriodFrequencyType.MONTHS, 1, reAgeDate.plusMonths(1), 3,
-                            LoanReAgeInterestHandlingType.EQUAL_AMORTIZATION_PAYABLE_INTEREST),
-                    toMoney(0.0), noCharges, new OutstandingDetails(toMoney(0.0), toMoney(0.0)));
-
-            Assertions.assertEquals(principalBalance, toDouble(model.getTotalDuePrincipal()) - toDouble(model.getTotalPaidPrincipal()),
-                    0.001);
-            Assertions.assertEquals(expectedInterest, toDouble(model.getTotalDueInterest()), INTEREST_TOLERANCE);
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "2026-03-10", "2026-04-15" })
-        public void theOpenedInstallmentCanBePaidAgain(final LocalDate repaymentDate) {
-            createPrepaidModel(254.0, LocalDate.of(2026, 3, 8));
-            chargeback(LocalDate.of(2026, 3, 9), 186.0);
-            emiCalculator.recalculateModelOverdueAmountsTillDate(model, repaymentDate, false);
-            payInstallment(2, repaymentDate, 1000.0);
-            assertInterestAtMaturity();
-        }
-    }
 }

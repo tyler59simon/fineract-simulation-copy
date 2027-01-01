@@ -41,9 +41,9 @@ Feature: COB Reader
       |       |
 
   @cob
-  Scenario Outline: LoanItemReader - run test: reading does not load the loan
+  Scenario Outline: LoanItemReader - run test: exception
     Given The LoanItemReader.read method with loanIds <loanIds>
-    Then The LoanItemReader.read returns the loan id without loading the loan
+    Then throw exception LoanItemReader.read method
 
     Examples:
       |loanIds|
