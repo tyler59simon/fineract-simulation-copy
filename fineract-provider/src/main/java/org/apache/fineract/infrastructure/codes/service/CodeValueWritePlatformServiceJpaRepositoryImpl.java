@@ -152,7 +152,7 @@ public class CodeValueWritePlatformServiceJpaRepositoryImpl implements CodeValue
 
         LOG.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.code.value.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     @Transactional
@@ -215,7 +215,7 @@ public class CodeValueWritePlatformServiceJpaRepositoryImpl implements CodeValue
                 throw new PlatformDataIntegrityException("error.msg.codeValue.in.use", "This code value is in use", codeValueId, dve);
             }
             throw ErrorHandler.getMappable(dve, "error.msg.code.value.unknown.data.integrity.issue",
-                    "Unknown data integrity issue with resource.");
+                    "Unknown data integrity issue with resource: " + realCause.getMessage());
         }
     }
 }
