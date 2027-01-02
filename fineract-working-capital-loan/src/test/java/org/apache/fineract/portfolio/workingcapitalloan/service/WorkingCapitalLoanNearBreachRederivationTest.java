@@ -183,7 +183,7 @@ class WorkingCapitalLoanNearBreachRederivationTest {
 
         underTest.rederiveSince(loan, List.of(regenerated), baseline, true);
 
-        assertEquals(Boolean.valueOf(true), regenerated.getNearBreach());
+        assertEquals(Boolean.TRUE, regenerated.getNearBreach());
         verify(evaluationService, never()).rederiveNearBreach(anyList(), any(), any());
         verify(businessEventNotifierService, never()).notifyPostBusinessEvent(any());
     }
@@ -225,7 +225,7 @@ class WorkingCapitalLoanNearBreachRederivationTest {
 
         underTest.rederiveSince(loan, List.of(open), baseline, false);
 
-        assertEquals(Boolean.valueOf(true), open.getNearBreach());
+        assertEquals(Boolean.TRUE, open.getNearBreach());
         verify(businessEventNotifierService, never()).notifyPostBusinessEvent(any());
     }
 

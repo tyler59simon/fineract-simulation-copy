@@ -58,7 +58,7 @@ import org.apache.fineract.portfolio.loanproduct.domain.RepaymentStartDateType;
 @RequiredArgsConstructor
 public class LoanDropdownReadPlatformServiceImpl implements LoanDropdownReadPlatformService {
 
-    protected final LoanRepaymentScheduleTransactionProcessorFactory loanRepaymentScheduleTransactionProcessorFactory;
+    private final LoanRepaymentScheduleTransactionProcessorFactory loanRepaymentScheduleTransactionProcessorFactory;
 
     @Override
     public List<EnumOptionData> retrieveLoanAmortizationTypeOptions() {
@@ -82,15 +82,14 @@ public class LoanDropdownReadPlatformServiceImpl implements LoanDropdownReadPlat
     @Override
     public List<EnumOptionData> retrieveLoanTermFrequencyTypeOptions() {
         return Arrays.asList(loanTermFrequencyType(PeriodFrequencyType.DAYS), loanTermFrequencyType(PeriodFrequencyType.WEEKS),
-                loanTermFrequencyType(PeriodFrequencyType.SEMI_MONTHLY), loanTermFrequencyType(PeriodFrequencyType.MONTHS),
-                loanTermFrequencyType(PeriodFrequencyType.YEARS));
+                loanTermFrequencyType(PeriodFrequencyType.MONTHS), loanTermFrequencyType(PeriodFrequencyType.YEARS));
     }
 
     @Override
     public List<EnumOptionData> retrieveRepaymentFrequencyTypeOptions() {
 
         return Arrays.asList(repaymentFrequencyType(PeriodFrequencyType.DAYS), repaymentFrequencyType(PeriodFrequencyType.WEEKS),
-                repaymentFrequencyType(PeriodFrequencyType.SEMI_MONTHLY), repaymentFrequencyType(PeriodFrequencyType.MONTHS));
+                repaymentFrequencyType(PeriodFrequencyType.MONTHS));
     }
 
     @Override

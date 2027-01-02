@@ -25,15 +25,4 @@ import org.apache.fineract.infrastructure.documentmanagement.data.DocumentCreate
 
 @Data
 @EqualsAndHashCode(callSuper = true)
-public class DocumentCreateCommand extends Command<DocumentCreateRequest> {
-
-    @Override
-    public String entityName() {
-        return "DOCUMENT";
-    }
-
-    @Override
-    public String actionName() {
-        return "CREATE";
-    }
-}
+public class DocumentCreateCommand extends Command<DocumentCreateRequest> {}

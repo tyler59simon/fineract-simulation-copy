@@ -36,13 +36,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.Setter;
@@ -52,8 +50,6 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.portfolio.common.domain.MonthlyDueDateResolver;
-import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.SemiMonthlyDueDays;
-import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.SemiMonthlyScheduleDates;
 import org.apache.fineract.portfolio.loanproduct.domain.ILoanConfigurationDetails;
 
 @Data
@@ -92,7 +88,7 @@ public class ProgressiveLoanInterestScheduleModel {
                 interestPauseForEmiCalculation));
     }
 
-    private ProgressiveLoanInterestScheduleModel(final List<RepaymentPeriod> repaymentPeriods, final SortedSet<InterestRate> interestRates,
+    private ProgressiveLoanInterestScheduleModel(final List<RepaymentPeriod> repaymentPeriods, final TreeSet<InterestRate> interestRates,
             final ILoanConfigurationDetails loanProductRelatedDetail, final Integer installmentAmountInMultiplesOf, final MathContext mc,
             final boolean isCopiedForCalculation) {
         this.mc = mc;
@@ -122,75 +118,15 @@ public class ProgressiveLoanInterestScheduleModel {
     }
 
     /**
-     * Reverses recorded overdue corrections on the interest period holding them. A correction without such an interest
-     * period is reversed by a balance change on its date. Corrections whose interest period was removed by
-     * {@link #removeInterestPeriods(RepaymentPeriod, int)} have nothing left to reverse. Clears the correction
-     * tracking.
+     * Reverses all recorded overdue corrections on this model by subtracting each correction's amount from the
+     * corresponding InterestPeriod's balanceCorrectionAmount.
      */
     public void reverseOverdueCorrections() {
-        overdueCorrections.stream().filter(correction -> !correction.interestPeriodRemoved())
-                .forEach(correction -> findInterestPeriodForOverdueCorrection(correction).ifPresentOrElse(
-                        interestPeriod -> interestPeriod.addBalanceCorrectionAmount(correction.amount().negated()),
-                        () -> changeOutstandingBalanceAndUpdateInterestPeriods(correction.correctionDate(), zero(),
-                                correction.amount().negated(), zero())));
+        for (final OverdueBalanceCorrection oc : overdueCorrections) {
+            changeOutstandingBalanceAndUpdateInterestPeriods(oc.correctionDate(), zero(), oc.amount().negated(), zero());
+        }
         overdueCorrections.clear();
         this.lastOverdueBalanceChange = null;
-    }
-
-    /**
-     * Removes the interest periods of a repayment period from the given index and marks the overdue corrections
-     * recorded on them as removed. Used when a calculation copy is truncated at a date.
-     */
-    public void removeInterestPeriods(final RepaymentPeriod repaymentPeriod, final int fromIndex) {
-        final List<InterestPeriod> interestPeriods = repaymentPeriod.getInterestPeriods();
-        final List<InterestPeriod> removedInterestPeriods = interestPeriods.subList(fromIndex, interestPeriods.size());
-        if (removedInterestPeriods.isEmpty()) {
-            return;
-        }
-        final Predicate<OverdueBalanceCorrection> isOnRemovedInterestPeriod = fromIndex == 0
-                ? correction -> findRepaymentPeriodForOverdueCorrection(correction)
-                        .filter(period -> isSameInstance(period, repaymentPeriod)).isPresent()
-                : correction -> findInterestPeriodForOverdueCorrection(correction).filter(
-                        interestPeriod -> removedInterestPeriods.stream().anyMatch(removed -> isSameInstance(removed, interestPeriod)))
-                        .isPresent();
-        overdueCorrections.replaceAll((final OverdueBalanceCorrection correction) -> !correction.interestPeriodRemoved()
-                && isOnRemovedInterestPeriod.test(correction) ? correction.withInterestPeriodRemoved() : correction);
-        removedInterestPeriods.clear();
-    }
-
-    public void truncateInterestPeriodDueDate(final InterestPeriod interestPeriod, final LocalDate dueDate) {
-        overdueCorrections.replaceAll((final OverdueBalanceCorrection correction) -> {
-            if (findInterestPeriodForOverdueCorrection(correction).filter(period -> isSameInstance(period, interestPeriod)).isEmpty()) {
-                return correction;
-            }
-            return new OverdueBalanceCorrection(dueDate, correction.amount(), correction.affectedRpDueDate(),
-                    interestPeriod.getRepaymentPeriod().getDueDate(), false);
-        });
-        interestPeriod.setDueDate(dueDate);
-    }
-
-    /**
-     * Repayment and interest periods compare by value, but an overdue correction belongs to one period instance. Plain
-     * JDK identity check: the embeddable schedule generator jar does not ship Guava.
-     */
-    @SuppressWarnings("ReferenceEquality")
-    private static boolean isSameInstance(final Object first, final Object second) {
-        return first == second;
-    }
-
-    private Optional<RepaymentPeriod> findRepaymentPeriodForOverdueCorrection(final OverdueBalanceCorrection correction) {
-        if (correction.interestPeriodRemoved()) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(correction.ownerRpDueDate())
-                .map(dueDate -> repaymentPeriods.stream().filter(period -> period.getDueDate().isEqual(dueDate)).findFirst())
-                .orElseGet(() -> findRepaymentPeriodForBalanceChange(correction.correctionDate()));
-    }
-
-    private Optional<InterestPeriod> findInterestPeriodForOverdueCorrection(final OverdueBalanceCorrection correction) {
-        return findRepaymentPeriodForOverdueCorrection(correction)
-                .flatMap((final RepaymentPeriod period) -> findInterestPeriodEndingOn(period, correction.correctionDate(),
-                        isLastRepaymentPeriod(period) && correction.correctionDate().isEqual(period.getDueDate())));
     }
 
     public ProgressiveLoanInterestScheduleModel deepCopy(final MathContext mc) {
@@ -320,38 +256,13 @@ public class ProgressiveLoanInterestScheduleModel {
         return affectedPeriods.stream().findFirst();
     }
 
-    public Optional<RepaymentPeriod> findRepaymentPeriodForBalanceChange(final LocalDate balanceChangeDate) {
+    Optional<RepaymentPeriod> findRepaymentPeriodForBalanceChange(final LocalDate balanceChangeDate) {
         if (balanceChangeDate == null) {
             return Optional.empty();
         }
         return repaymentPeriods.stream()//
                 .filter(period -> isInPeriod(balanceChangeDate, period.getFromDate(), period.getDueDate(), period.isFirstRepaymentPeriod()))//
                 .findFirst();
-    }
-
-    /**
-     * The interest that the periods up to and including the given period calculated, but that is already paid on a
-     * later period. The later period contains this interest, see
-     * {@link RepaymentPeriod#getInterestMovedToOtherPeriod()}.
-     */
-    public Money getInterestMovedToLaterPeriods(final RepaymentPeriod repaymentPeriod) {
-        final int index = repaymentPeriods.indexOf(repaymentPeriod);
-        final Money moved = repaymentPeriods.subList(0, index + 1).stream().map(RepaymentPeriod::getInterestMovedToOtherPeriod)
-                .filter(Money::isGreaterThanZero).reduce(zero(), Money::add);
-        final Money received = repaymentPeriods.subList(index + 1, repaymentPeriods.size()).stream()
-                .map(RepaymentPeriod::getInterestMovedToOtherPeriod).filter(Money::isLessThanZero).map(Money::negated)
-                .reduce(zero(), Money::add);
-        return MathUtil.min(moved, received, false);
-    }
-
-    /**
-     * Removes the periods after the given period. The interest that is already paid on a removed period returns to the
-     * given period, because the paid amounts of the removed periods also move there.
-     */
-    public void removeRepaymentPeriodsAfter(final RepaymentPeriod repaymentPeriod) {
-        final Money returnedInterest = getInterestMovedToLaterPeriods(repaymentPeriod);
-        repaymentPeriod.setInterestMovedToOtherPeriod(repaymentPeriod.getInterestMovedToOtherPeriod().minus(returnedInterest, mc));
-        repaymentPeriods.subList(repaymentPeriods.indexOf(repaymentPeriod) + 1, repaymentPeriods.size()).clear();
     }
 
     private Consumer<RepaymentPeriod> updateInterestPeriodOnRepaymentPeriod(final LocalDate balanceChangeDate, final Money disbursedAmount,
@@ -382,14 +293,8 @@ public class ProgressiveLoanInterestScheduleModel {
             var lastInterestPeriod = repaymentPeriod.getLastInterestPeriod();
             return lastInterestPeriod.getLength() == 0 ? Optional.of(lastInterestPeriod) : Optional.empty();
         }
-        return findInterestPeriodEndingOn(repaymentPeriod, balanceChangeDate, false);
-    }
-
-    private Optional<InterestPeriod> findInterestPeriodEndingOn(final RepaymentPeriod repaymentPeriod, final LocalDate dueDate,
-            final boolean lastMatch) {
-        final List<InterestPeriod> interestPeriods = lastMatch ? repaymentPeriod.getInterestPeriods().reversed()
-                : repaymentPeriod.getInterestPeriods();
-        return interestPeriods.stream().filter((final InterestPeriod interestPeriod) -> dueDate.isEqual(interestPeriod.getDueDate()))
+        return repaymentPeriod.getInterestPeriods().stream()//
+                .filter(interestPeriod -> balanceChangeDate.isEqual(interestPeriod.getDueDate()))//
                 .findFirst();
     }
 
@@ -447,6 +352,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total due interest amount in the whole repayment schedule. Also includes credited interest amount.
+     *
+     * @return
      */
     public Money getTotalDueInterest() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getDueInterest).reduce(zero(), Money::plus), mc);
@@ -455,6 +362,8 @@ public class ProgressiveLoanInterestScheduleModel {
     /**
      * Gives back the total due principal amount in the whole repayment schedule based on disbursements. Do not contain
      * credited principal amount.
+     *
+     * @return
      */
     public Money getTotalDuePrincipal() {
         return MathUtil.negativeToZero(repaymentPeriods.stream().map(RepaymentPeriod::getCreditedAmounts).reduce(zero(), Money::plus), mc);
@@ -462,6 +371,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total paid interest amount in the whole repayment schedule.
+     *
+     * @return
      */
     public Money getTotalPaidInterest() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getPaidInterest).reduce(zero, Money::plus), mc);
@@ -469,6 +380,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total paid principal amount in the whole repayment schedule.
+     *
+     * @return
      */
     public Money getTotalPaidPrincipal() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getPaidPrincipal).reduce(zero, Money::plus), mc);
@@ -476,6 +389,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Gives back the total credited principal amount in the whole repayment schedule.
+     *
+     * @return
      */
     public Money getTotalCreditedPrincipal() {
         return MathUtil.negativeToZero(repaymentPeriods().stream().map(RepaymentPeriod::getCreditedPrincipal).reduce(zero, Money::plus),
@@ -494,6 +409,8 @@ public class ProgressiveLoanInterestScheduleModel {
 
     /**
      * Check if there is a disbursement in the model.
+     *
+     * @return
      */
     public boolean isEmpty() {
         return repaymentPeriods.stream() //
@@ -567,10 +484,6 @@ public class ProgressiveLoanInterestScheduleModel {
                 months -> MonthlyDueDateResolver.plusMonths(instance, months, loanProductRelatedDetail.getMonthEndDueDateStrategy());
             case WEEKS -> instance::plusWeeks;
             case DAYS -> instance::plusDays;
-            case SEMI_MONTHLY -> {
-                final SemiMonthlyDueDays dueDays = loanProductRelatedDetail.semiMonthlyDueDays();
-                yield periods -> SemiMonthlyScheduleDates.plusPeriods(instance, periods, dueDays);
-            }
             default -> throw new UnsupportedOperationException();
         };
     }
