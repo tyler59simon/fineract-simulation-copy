@@ -47,7 +47,6 @@ import org.apache.fineract.portfolio.client.domain.ClientStatus;
 import org.apache.fineract.portfolio.client.domain.ClientTransferDetails;
 import org.apache.fineract.portfolio.client.domain.ClientTransferDetailsRepositoryWrapper;
 import org.apache.fineract.portfolio.client.exception.ClientHasBeenClosedException;
-import org.apache.fineract.portfolio.client.exception.ClientNotActiveException;
 import org.apache.fineract.portfolio.group.data.GroupCommandResponse;
 import org.apache.fineract.portfolio.group.data.GroupTransferClientItem;
 import org.apache.fineract.portfolio.group.data.GroupTransferClientsRequest;
@@ -241,7 +240,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
         final Long destinationOfficeId = jsonCommand.longValueOfParameterNamed(TransferApiConstants.destinationOfficeIdParamName);
         final Office office = this.officeRepository.findOneWithNotFoundDetection(destinationOfficeId);
         final Client client = this.clientRepositoryWrapper.findOneWithNotFoundDetection(clientId, true);
-        validateClientCanBeTransferred(client);
         handleClientTransferLifecycleEvent(client, office, TransferEventType.PROPOSAL, jsonCommand);
         this.clientRepositoryWrapper.saveAndFlush(client);
         handleClientTransferLifecycleEvent(client, client.getTransferToOffice(), TransferEventType.ACCEPTANCE, jsonCommand);
@@ -273,7 +271,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
                     TransferApiConstants.transferClientToSameOfficeExceptionMessage, office.getName());
 
         }
-        validateClientCanBeTransferred(client);
         handleClientTransferLifecycleEvent(client, office, TransferEventType.PROPOSAL, jsonCommand);
         this.clientRepositoryWrapper.saveAndFlush(client);
         return new CommandProcessingResultBuilder() //
@@ -325,7 +322,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
         // validation
         this.transfersDataValidator.validateForRejectClientTransfer(jsonCommand.json());
         final Client client = this.clientRepositoryWrapper.findOneWithNotFoundDetection(clientId);
-        validateClientAwaitingTransferAcceptance(client);
         handleClientTransferLifecycleEvent(client, client.getOffice(), TransferEventType.REJECTION, jsonCommand);
         this.clientRepositoryWrapper.saveAndFlush(client);
 
@@ -471,13 +467,6 @@ public class TransferWritePlatformServiceJpaRepositoryImpl implements TransferWr
      * private void validateGroupAwaitingTransferAcceptance(final Group group) { if (!group.isTransferInProgress()) {
      * throw new ClientNotAwaitingTransferApprovalException(group.getId()); } }
      **/
-    /** A rejected transfer leaves the client on hold, and can be proposed again. */
-    private void validateClientCanBeTransferred(final Client client) {
-        if (!client.isActive() && !client.isTransferOnHold()) {
-            throw new ClientNotActiveException(client.getId());
-        }
-    }
-
     private void validateClientAwaitingTransferAcceptanceOnHold(final Client client) {
         if (!client.isTransferInProgressOrOnHold()) {
             throw new ClientNotAwaitingTransferApprovalOrOnHoldException(client.getId());

@@ -209,7 +209,8 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
         }
 
         log.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.teller.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.teller.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     @Override
@@ -385,6 +386,9 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
 
     @Override
     public CommandProcessingResult settleCashFromCashier(final Long cashierId, JsonCommand command) {
+        findCashierOfTellerInUserScope(command.entityId(), cashierId);
+        this.cashierTransactionDataValidator.validateSettleCashAndCashOutTransactions(cashierId, command);
+
         return doTransactionForCashier(command.entityId(), cashierId, CashierTxnType.SETTLE, command);
     }
 
@@ -396,9 +400,6 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
             final Cashier cashier = findCashierOfTellerInUserScope(tellerId, cashierId);
 
             this.fromApiJsonDeserializer.validateForCashTxnForCashier(command.json());
-            if (txnType.equals(CashierTxnType.SETTLE)) {
-                this.cashierTransactionDataValidator.validateSettleCashAndCashOutTransactions(cashierId, command);
-            }
 
             final BigDecimal txnAmount = command.bigDecimalValueOfParameterNamed("txnAmount");
             final LocalDate txnDate = command.localDateValueOfParameterNamed("txnDate");

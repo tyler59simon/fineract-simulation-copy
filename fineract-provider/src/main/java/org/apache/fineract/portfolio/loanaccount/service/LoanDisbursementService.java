@@ -158,9 +158,6 @@ public class LoanDisbursementService {
                     disbursementDetails.updateActualDisbursementDate(actualDisbursementDate);
                     disburseAmount = disburseAmount.plus(disbursementDetails.getPrincipal());
                 }
-                final BigDecimal totalDisbursed = loan.getDisbursementDetails().stream().map(LoanDisbursementDetails::getPrincipal)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                loanDisbursementValidator.compareDisbursedToApprovedOrProposedPrincipal(loan, totalDisbursed);
             }
         } else {
             if (loan.getLoanProduct().isMultiDisburseLoan()) {

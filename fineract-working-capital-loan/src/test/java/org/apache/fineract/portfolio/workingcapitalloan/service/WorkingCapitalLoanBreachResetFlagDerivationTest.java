@@ -75,8 +75,6 @@ class WorkingCapitalLoanBreachResetFlagDerivationTest {
     @Mock
     private WorkingCapitalLoanChargebackAfterMaturityResolver chargebackAfterMaturityResolver;
     @Mock
-    private WorkingCapitalLoanChargedBackChargeTracker chargedBackChargeTracker;
-    @Mock
     private WorkingCapitalLoanBreachScheduleRepository repository;
     @Mock
     private WorkingCapitalLoanBreachScheduleMapper mapper;
@@ -112,7 +110,7 @@ class WorkingCapitalLoanBreachResetFlagDerivationTest {
         scheduleService = new WorkingCapitalLoanBreachScheduleServiceImpl(repository, mapper, loanRepository, breachActionRepository,
                 nearBreachActionRepository, transactionRepository, balanceRepository, businessEventNotifierService, resolver,
                 new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService),
-                chargebackAfterMaturityResolver, chargedBackChargeTracker);
+                chargebackAfterMaturityResolver);
         resetService = new WorkingCapitalLoanBreachResetServiceImpl(scheduleService, resolver);
         loan = new WorkingCapitalLoan();
         loan.setId(LOAN_ID);
