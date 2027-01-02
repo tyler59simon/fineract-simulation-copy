@@ -60,6 +60,9 @@ public interface LoanAccountDomainService {
     /**
      * This method is to set a Delinquency Tag If the loan is overdue, If the loan after the repayment transaction is
      * not overdue and It has a Delinquency Tag, It is removed
+     *
+     * @param loan
+     * @param transactionDate
      */
     void setLoanDelinquencyTag(Loan loan, LocalDate transactionDate);
 
@@ -88,18 +91,7 @@ public interface LoanAccountDomainService {
             LocalDate transactionDate, BigDecimal transactionAmount, PaymentDetail paymentDetail, ExternalId txnExternalId,
             Boolean interestRefundCalculationOverride, Boolean feeRefundCalculationOverride);
 
-    /**
-     * Updates the post-dated checks after a new transaction. A pending check becomes paid if its installment is fully
-     * paid. This applies to all the installments of the loan, because a backdated transaction can also change which
-     * installments the later transactions pay.
-     */
-    void updateAndSavePostDatedChecksForIndividualAccount(Loan loan);
-
-    /**
-     * Updates the post-dated checks after the reversal or the replacement of a transaction. A paid check becomes
-     * pending again if its installment is not fully paid.
-     */
-    void updateAndSavePostDatedChecksAfterAdjustment(Loan loan);
+    void updateAndSavePostDatedChecksForIndividualAccount(Loan loan, LoanTransaction transaction);
 
     LoanTransaction applyInterestRefund(Loan loan, LoanRefundRequestData loanRefundRequest);
 
