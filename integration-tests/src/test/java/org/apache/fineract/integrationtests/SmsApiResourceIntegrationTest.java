@@ -39,7 +39,6 @@ import org.apache.fineract.integrationtests.client.feign.helpers.ClientIdentifie
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSmsCampaignHelper;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockserver.integration.ClientAndServer;
@@ -53,7 +52,6 @@ import org.mockserver.model.MediaType;
  * Integration tests for the retrieveAllSmsByStatus endpoint in SmsApiResource. Ensures correct retrieval of SMS
  * messages by campaign and status.
  */
-@Tag("exclusive")
 @ExtendWith(MockServerExtension.class)
 @MockServerSettings(ports = { 9191 })
 public class SmsApiResourceIntegrationTest extends FeignIntegrationTest {
