@@ -1,7 +1,6 @@
 @ShareDividend
 Feature: ShareDividend
 
-  @TestRailId:C132503
   Scenario: Posting a share dividend settles a zero allocation without a savings transaction
     When Admin sets the business date to "01 January 2025"
     And Admin creates a EUR savings product with dormancy tracking

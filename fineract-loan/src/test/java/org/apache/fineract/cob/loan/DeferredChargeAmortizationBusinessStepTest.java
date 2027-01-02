@@ -27,7 +27,6 @@ import static org.mockito.Mockito.when;
 import java.time.LocalDate;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanTransaction;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeAmortizationProcessingService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDeferredChargeWritePlatformService;
 import org.apache.fineract.portfolio.loanproduct.domain.LoanProductRelatedDetail;
@@ -60,8 +59,7 @@ class DeferredChargeAmortizationBusinessStepTest {
 
         underTest.execute(loan);
 
-        verify(loanDeferredChargeWritePlatformService, never()).createDueSpecifiedDueDateDeferrals(any(), any(),
-                org.mockito.ArgumentMatchers.anyBoolean());
+        verify(loanDeferredChargeWritePlatformService, never()).createDueSpecifiedDueDateDeferrals(any(), any());
         verify(loanDeferredChargeAmortizationProcessingService, never()).processDeferredChargeAmortizationTillDate(any(), any(),
                 org.mockito.ArgumentMatchers.anyBoolean());
     }
@@ -76,57 +74,9 @@ class DeferredChargeAmortizationBusinessStepTest {
 
         underTest.execute(loan);
 
-        verify(loanDeferredChargeWritePlatformService, never()).createDueSpecifiedDueDateDeferrals(any(), any(),
-                org.mockito.ArgumentMatchers.anyBoolean());
+        verify(loanDeferredChargeWritePlatformService, never()).createDueSpecifiedDueDateDeferrals(any(), any());
         verify(loanDeferredChargeAmortizationProcessingService, never()).processDeferredChargeAmortizationTillDate(any(), any(),
                 org.mockito.ArgumentMatchers.anyBoolean());
-    }
-
-    @Test
-    void futureDatedContractTerminationKeepsDailyAmortization() {
-        final Loan loan = org.mockito.Mockito.mock(Loan.class);
-        final LoanProductRelatedDetail detail = org.mockito.Mockito.mock(LoanProductRelatedDetail.class);
-        final LoanTransaction termination = org.mockito.Mockito.mock(LoanTransaction.class);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(detail);
-        when(detail.isEnableChargeAmortization()).thenReturn(true);
-        when(loan.isChargedOff()).thenReturn(false);
-        when(loan.isContractTermination()).thenReturn(true);
-        when(loan.findContractTerminationTransaction()).thenReturn(termination);
-        when(termination.getTransactionDate()).thenReturn(BUSINESS_DATE.plusDays(5));
-
-        try (MockedStatic<DateUtils> dateUtils = mockStatic(DateUtils.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
-            dateUtils.when(DateUtils::getBusinessLocalDate).thenReturn(BUSINESS_DATE);
-
-            underTest.execute(loan);
-        }
-
-        verify(loanDeferredChargeWritePlatformService).createDueSpecifiedDueDateDeferrals(loan, BUSINESS_DATE, false);
-        verify(loanDeferredChargeAmortizationProcessingService, never()).processDeferredChargeAmortizationOnContractTermination(any(),
-                any());
-        verify(loanDeferredChargeAmortizationProcessingService).processDeferredChargeAmortizationTillDate(loan, BUSINESS_DATE, true);
-    }
-
-    @Test
-    void contractTerminationOnOrAfterTheTerminationDateReleasesRemainingIncome() {
-        final Loan loan = org.mockito.Mockito.mock(Loan.class);
-        final LoanProductRelatedDetail detail = org.mockito.Mockito.mock(LoanProductRelatedDetail.class);
-        final LoanTransaction termination = org.mockito.Mockito.mock(LoanTransaction.class);
-        when(loan.getLoanProductRelatedDetail()).thenReturn(detail);
-        when(detail.isEnableChargeAmortization()).thenReturn(true);
-        when(loan.isChargedOff()).thenReturn(false);
-        when(loan.isContractTermination()).thenReturn(true);
-        when(loan.findContractTerminationTransaction()).thenReturn(termination);
-        when(termination.getTransactionDate()).thenReturn(BUSINESS_DATE);
-
-        try (MockedStatic<DateUtils> dateUtils = mockStatic(DateUtils.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
-            dateUtils.when(DateUtils::getBusinessLocalDate).thenReturn(BUSINESS_DATE);
-
-            underTest.execute(loan);
-        }
-
-        verify(loanDeferredChargeWritePlatformService).createDueSpecifiedDueDateDeferrals(loan, BUSINESS_DATE, false);
-        verify(loanDeferredChargeAmortizationProcessingService).processDeferredChargeAmortizationOnContractTermination(loan, termination);
-        verify(loanDeferredChargeAmortizationProcessingService).processDeferredChargeAmortizationTillDate(loan, BUSINESS_DATE, true);
     }
 
     @Test
@@ -136,7 +86,6 @@ class DeferredChargeAmortizationBusinessStepTest {
         when(loan.getLoanProductRelatedDetail()).thenReturn(detail);
         when(detail.isEnableChargeAmortization()).thenReturn(true);
         when(loan.isChargedOff()).thenReturn(false);
-        when(loan.isContractTermination()).thenReturn(false);
 
         try (MockedStatic<DateUtils> dateUtils = mockStatic(DateUtils.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
             dateUtils.when(DateUtils::getBusinessLocalDate).thenReturn(BUSINESS_DATE);
@@ -144,7 +93,7 @@ class DeferredChargeAmortizationBusinessStepTest {
             underTest.execute(loan);
         }
 
-        verify(loanDeferredChargeWritePlatformService).createDueSpecifiedDueDateDeferrals(loan, BUSINESS_DATE, false);
+        verify(loanDeferredChargeWritePlatformService).createDueSpecifiedDueDateDeferrals(loan, BUSINESS_DATE);
         verify(loanDeferredChargeAmortizationProcessingService).processDeferredChargeAmortizationTillDate(loan, BUSINESS_DATE, true);
     }
 }
