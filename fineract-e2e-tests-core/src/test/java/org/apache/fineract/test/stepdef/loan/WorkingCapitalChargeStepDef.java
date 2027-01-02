@@ -36,16 +36,16 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
-import org.apache.fineract.client.models.ChargeCreateRequest;
-import org.apache.fineract.client.models.ChargeCreateResponse;
 import org.apache.fineract.client.models.ChargeData;
-import org.apache.fineract.client.models.ChargeUpdateRequest;
+import org.apache.fineract.client.models.ChargeRequest;
 import org.apache.fineract.client.models.EnumOptionData;
 import org.apache.fineract.client.models.ExecuteWorkingCapitalLoanTransactionCommandRequest;
 import org.apache.fineract.client.models.GetBalance;
+import org.apache.fineract.client.models.GetChargesResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanTransactionIdResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanTransactionsResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoansLoanIdResponse;
+import org.apache.fineract.client.models.PostChargesResponse;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesResponse;
 import org.apache.fineract.client.models.PostWorkingCapitalLoansLoanIdChargesChargeIdRequest;
@@ -61,7 +61,6 @@ import org.apache.fineract.test.data.ChargeProductType;
 import org.apache.fineract.test.data.ChargeTimeType;
 import org.apache.fineract.test.factory.WorkingCapitalChargeRequestFactory;
 import org.apache.fineract.test.helper.ErrorMessageHelper;
-import org.apache.fineract.test.helper.PageReader;
 import org.apache.fineract.test.helper.Utils;
 import org.apache.fineract.test.stepdef.AbstractStepDef;
 import org.apache.fineract.test.support.TestContextKey;
@@ -121,8 +120,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     @When("Admin updates working capital loan charge")
     public void updateWorkingCapitalLoanCharge() {
         final Long id = getChargeId();
-        final ChargeUpdateRequest request = new ChargeUpdateRequest().amount(30.0D).penalty(true)
-                .locale(WorkingCapitalChargeRequestFactory.DEFAULT_LOCALE);
+        final ChargeRequest request = chargeRequestFactory.defaultWorkingCapitalChargeRequest().amount(30.0D).penalty(true);
         ok(() -> fineractClient.charges().updateCharge(id, request));
     }
 
@@ -141,7 +139,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     @Then("Admin retrieves working capital loan charge and verifies it is a penalty")
     public void retrieveAndVerifyPenalty() {
         final Long id = getChargeId();
-        final ChargeData chargeData = retrieveCharge(id);
+        final GetChargesResponse chargeData = retrieveCharge(id);
         assertThat(chargeData.getPenalty()).as("Charge should be a penalty").isTrue();
         assertThat(chargeData.getActive()).as("Charge should be active").isTrue();
         log.info("Verified WCL charge ID {} is a penalty", id);
@@ -150,7 +148,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     @Then("Admin retrieves working capital loan charge and verifies payment mode is Regular")
     public void retrieveAndVerifyPaymentModeRegular() {
         final Long id = getChargeId();
-        final ChargeData chargeData = retrieveCharge(id);
+        final GetChargesResponse chargeData = retrieveCharge(id);
         assertThat(chargeData.getChargePaymentMode()).as("Charge payment mode should not be null").isNotNull();
         assertThat(chargeData.getChargePaymentMode().getId()).as("Payment mode should be Regular (0)").isEqualTo(REGULAR_PAYMENT_MODE_ID);
         log.info("Verified WCL charge ID {} has Regular payment mode", id);
@@ -373,8 +371,6 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
                         charge.getAmountPaid() == null ? null : new Utils.DoubleFormatter(charge.getAmountPaid().doubleValue()).format());
                 case "Amount Waived" -> actualValues.add(charge.getAmountWaived() == null ? null
                         : new Utils.DoubleFormatter(charge.getAmountWaived().doubleValue()).format());
-                case "Amount Charged Back" -> actualValues.add(charge.getAmountChargedBack() == null ? null
-                        : new Utils.DoubleFormatter(charge.getAmountChargedBack().doubleValue()).format());
                 case "Amount Outstanding" -> actualValues.add(charge.getAmountOutstanding() == null ? null
                         : new Utils.DoubleFormatter(charge.getAmountOutstanding().doubleValue()).format());
                 case "Paid" -> actualValues.add(charge.getPaid() == null ? null : String.valueOf(charge.getPaid()));
@@ -471,7 +467,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     public void createWclChargeWithInvalidParamsFails(String chargeTimeTypeName, String chargeCalcTypeName, DataTable table) {
         final ChargeTimeType timeType = ChargeTimeType.valueOf(chargeTimeTypeName);
         final ChargeCalculationType calcType = ChargeCalculationType.valueOf(chargeCalcTypeName);
-        final ChargeCreateRequest request = chargeRequestFactory.defaultWorkingCapitalChargeRequest() //
+        final ChargeRequest request = chargeRequestFactory.defaultWorkingCapitalChargeRequest() //
                 .chargeTimeType(timeType.value) //
                 .chargeCalculationType(calcType.value);
 
@@ -489,7 +485,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     @Then("Creating working capital loan charge with {string} chargePaymentMode results an error with the following data:")
     public void createWclChargeWithInvalidPaymentModeFails(String chargePaymentModeName, DataTable table) {
         final ChargePaymentMode paymentMode = ChargePaymentMode.valueOf(chargePaymentModeName);
-        final ChargeCreateRequest request = chargeRequestFactory.defaultWorkingCapitalChargeRequest() //
+        final ChargeRequest request = chargeRequestFactory.defaultWorkingCapitalChargeRequest() //
                 .chargePaymentMode(paymentMode.value);
 
         final Map<String, String> expectedData = table.asMaps().get(0);
@@ -507,7 +503,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     public void updateWclChargeTimeTypeFails(String chargeTimeTypeName, DataTable table) {
         final Long id = getChargeId();
         final ChargeTimeType timeType = ChargeTimeType.valueOf(chargeTimeTypeName);
-        final ChargeUpdateRequest request = new ChargeUpdateRequest().chargeTimeType(timeType.value)
+        final ChargeRequest request = new ChargeRequest().chargeTimeType(timeType.value)
                 .locale(WorkingCapitalChargeRequestFactory.DEFAULT_LOCALE);
 
         final Map<String, String> expectedData = table.asMaps().get(0);
@@ -723,7 +719,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
 
     private GetWorkingCapitalLoanTransactionIdResponse getLastChargeWaiverTransaction(final Long loanId, final Boolean excludeReversed) {
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
+                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
         Assertions.assertNotNull(body.getContent(), "No WC loan transactions found");
         return body.getContent().stream()
                 .filter(t -> t.getType() != null && "loanTransactionType.waiveCharges".equals(t.getType().getCode()))
@@ -735,7 +731,7 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     private GetWorkingCapitalLoanTransactionIdResponse getLastChargeAdjustmentTransaction(final Long loanId,
             final Boolean excludeReversed) {
         final GetWorkingCapitalLoanTransactionsResponse body = ok(
-                () -> PageReader.readAllWorkingCapitalLoanTransactions(fineractClient, loanId));
+                () -> fineractClient.workingCapitalLoanTransactions().retrieveWorkingCapitalLoanTransactionsById(loanId));
         Assertions.assertNotNull(body.getContent(), "No WC loan transactions found");
         return body.getContent().stream()
                 .filter(t -> t.getType() != null && "loanTransactionType.chargeAdjustment".equals(t.getType().getCode()))
@@ -745,14 +741,14 @@ public class WorkingCapitalChargeStepDef extends AbstractStepDef {
     }
 
     // Charge API Helpers
-    private void createChargeAndStore(final ChargeCreateRequest request) {
-        final ChargeCreateResponse response = ok(() -> fineractClient.charges().createCharge(request));
+    private void createChargeAndStore(final ChargeRequest request) {
+        final PostChargesResponse response = ok(() -> fineractClient.charges().createCharge(request));
         testContext().set(TestContextKey.WORKING_CAPITAL_CHARGE_ID, response.getResourceId());
         log.info("Created WCL charge with ID: {}", response.getResourceId());
     }
 
-    private ChargeData retrieveCharge(final Long chargeId) {
-        final ChargeData chargeData = ok(() -> fineractClient.charges().retrieveOneCharge(chargeId, (Boolean) null));
+    private GetChargesResponse retrieveCharge(final Long chargeId) {
+        final GetChargesResponse chargeData = ok(() -> fineractClient.charges().retrieveOneCharge(chargeId));
         assertThat(chargeData).as("Charge data should not be null").isNotNull();
         return chargeData;
     }

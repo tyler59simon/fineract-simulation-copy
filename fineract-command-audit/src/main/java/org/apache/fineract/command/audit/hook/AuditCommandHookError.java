@@ -18,15 +18,13 @@
  */
 package org.apache.fineract.command.audit.hook;
 
-import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_AUDIT_HOOK_ERROR;
-import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_AUDIT_HOOK_ERROR_BEAN_NAME;
-import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_AUDIT_PROPERTY_HOOK_ERROR_ENABLED;
+import static org.apache.fineract.command.audit.AuditCommandConstants.COMMAND_HOOK_AUDIT_ERROR;
 import static org.apache.fineract.command.core.CommandState.ERROR;
 
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.fineract.command.core.CommandContext;
+import org.apache.fineract.command.core.Command;
 import org.apache.fineract.command.core.CommandHookError;
 import org.apache.fineract.command.core.CommandStore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -35,33 +33,21 @@ import org.springframework.stereotype.Component;
 
 @Slf4j
 @RequiredArgsConstructor
-@Component(COMMAND_AUDIT_HOOK_ERROR_BEAN_NAME)
-@Order(COMMAND_AUDIT_HOOK_ERROR)
-@ConditionalOnProperty(value = COMMAND_AUDIT_PROPERTY_HOOK_ERROR_ENABLED, havingValue = "true", matchIfMissing = true)
-final class AuditCommandHookError implements CommandHookError<Object, Object> {
+@Component
+@Order(COMMAND_HOOK_AUDIT_ERROR)
+@ConditionalOnProperty(value = "fineract.command.hooks.audit-error", havingValue = "true")
+final class AuditCommandHookError implements CommandHookError<Object> {
 
     private final CommandStore store;
 
     @Override
-    public void onError(CommandContext<Object, Object> ctx) {
-        if (ctx.isSkipExecution()) {
-            // the command was never executed, so there is no execution to audit. Storing it here would also collide
-            // with the record that already owns this command's idempotency key.
-            log.debug("Skipping error audit for a command that was not executed");
-
-            return;
-        }
-
+    public void onError(Command<Object> command, Throwable error) {
         final var now = Instant.now();
 
-        ctx.setState(ERROR);
-
-        var command = ctx.getCommand();
-
-        command.setError(ctx.getError().getMessage());
+        command.setError(error.getMessage());
         command.setUpdatedAt(now);
         command.setExecutedAt(now);
 
-        store.store(ctx);
+        store.store(command, null, ERROR);
     }
 }
