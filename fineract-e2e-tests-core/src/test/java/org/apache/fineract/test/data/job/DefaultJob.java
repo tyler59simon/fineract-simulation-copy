@@ -31,10 +31,7 @@ public enum DefaultJob implements Job {
     RECALCULATE_INTEREST_FOR_LOANS("Recalculate Interest For Loans", "LA_RINT"), //
     WORKING_CAPITAL_LOAN_COB("Working Capital Loan COB", "WC_COB"), //
     JOURNAL_ENTRY_AGGREGATION("Journal Entry Aggregation", "JRNL_AGG"), //
-    RETAINED_EARNING("Retained Earning Job", "RE_ERNG"), //
-    POST_DIVIDENDS_FOR_SHARES("Post Dividends For Shares", "SH_PDIV"), //
-    UPDATE_SAVINGS_DORMANT_ACCOUNTS("Update Savings Dormant Accounts", "SA_UDOR"), //
-    UPDATE_NON_PERFORMING_ASSETS("Update Non Performing Assets", "LA_UNPA"); //
+    RETAINED_EARNING("Retained Earning Job", "RE_ERNG"); //
 
     private final String customName;
     private final String shortName;

@@ -34,41 +34,48 @@ public class ClientAttributeIncentiveCalculation extends AttributeIncentiveCalcu
         final InterestIncentivesFields incentivesFields = incentiveDTO.incentives();
         boolean applyIncentive = false;
         switch (incentivesFields.attributeName()) {
-            case GENDER -> {
+            case GENDER:
                 if (client.genderId() != null) {
                     applyIncentive = applyIncentive(incentivesFields.conditionType(), Long.valueOf(incentivesFields.attributeValue()),
                             client.genderId());
                 }
-            }
-            case AGE -> {
+            break;
+            case AGE:
                 if (client.dateOfBirth() != null) {
                     final LocalDate dobLocalDate = client.dateOfBirth();
                     final int age = Math.toIntExact(ChronoUnit.YEARS.between(dobLocalDate, DateUtils.getBusinessLocalDate()));
                     applyIncentive = applyIncentive(incentivesFields.conditionType(), Long.valueOf(incentivesFields.attributeValue()),
                             (long) age);
                 }
-            }
-            case CLIENT_TYPE -> {
+            break;
+            case CLIENT_TYPE:
                 if (client.clientTypeId() != null) {
                     applyIncentive = applyIncentive(incentivesFields.conditionType(), Long.valueOf(incentivesFields.attributeValue()),
                             client.clientTypeId());
                 }
-            }
-            case CLIENT_CLASSIFICATION -> {
+            break;
+            case CLIENT_CLASSIFICATION:
                 if (client.clientClassificationId() != null) {
                     applyIncentive = applyIncentive(incentivesFields.conditionType(), Long.valueOf(incentivesFields.attributeValue()),
                             client.clientClassificationId());
                 }
-            }
-            default -> {
-            }
+            break;
+
+            default:
+            break;
+
         }
         if (applyIncentive) {
             switch (incentivesFields.incentiveType()) {
-                case FIXED -> interest = incentivesFields.amount();
-                case INCENTIVE -> interest = interest.add(incentivesFields.amount());
-                default -> {
-                }
+                case FIXED:
+                    interest = incentivesFields.amount();
+                break;
+                case INCENTIVE:
+                    interest = interest.add(incentivesFields.amount());
+                break;
+                default:
+                break;
+
             }
         }
 

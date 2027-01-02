@@ -60,9 +60,11 @@ IT-01 to IT-20 in `integration-feign.adoc` before writing one.
 4. Make calls through `FeignCalls` (`ok`, `executeVoid`, `fail`, `failVoid`) from
    `fineract-client-feign/src/main/java/org/apache/fineract/client/feign/util/FeignCalls.java`,
    and assert the exact status and error code of a failure (IT-02, IT-10).
-5. Never import `io.restassured`: the `FeignNoRestAssured` check in
-   `config/checkstyle/checkstyle.xml` fails the build, and REST Assured is no longer
-   on any test classpath.
+5. Never import `io.restassured`, and never add a file to
+   `config/checkstyle/restassured-baseline.xml`: the `FeignNoRestAssured` check in
+   `config/checkstyle/checkstyle.xml` fails the build. A test you migrate off REST
+   Assured deletes its baseline entry in the same change (`integration-feign.adoc`,
+   "The Baseline").
 6. If the generated model lacks a field, add it to the matching `*ApiResourceSwagger`
    class and regenerate both clients. Do not work around it in the test (IT-05,
    "Fixing a Generated Model at Source").
@@ -71,17 +73,10 @@ IT-01 to IT-20 in `integration-feign.adoc` before writing one.
    `FeignBusinessDateHelper`
    (`integration-tests/src/test/java/org/apache/fineract/integrationtests/client/feign/helpers/FeignBusinessDateHelper.java`).
    It turns the business date on, sets it, and turns it off again afterwards.
-8. The scheduler is stopped before each test class (`SchedulerStopExtension`). A manual run
-   of a job (`SchedulerJobHelper.executeAndAwaitJob`) works while it is stopped. If a test
-   needs a cron trigger, start the scheduler with
-   `SchedulerJobHelper.startSchedulerWithoutMissedJobs()` and stop it again in a `finally`
-   block with `SchedulerJobHelper.stopSchedulerAndAwaitRunningJobs()`
-   (`integration.adoc`, "Scheduler Jobs").
-9. Keep each test class self-contained, and undo any global configuration you change.
-   CI splits these test classes across shards on each of PostgreSQL, MySQL and MariaDB
+8. Keep each test class self-contained, and undo any global configuration you change.
+   CI splits test classes across shards on each of PostgreSQL, MySQL and MariaDB
    (`.github/workflows/build-postgresql.yml` and its MySQL and MariaDB variants), so no
-   class can rely on another one having run. The MySQL shards run only on develop and on
-   `1.*` release tags, not on pull requests.
+   class can rely on another one having run.
 
 ## Keep the default lists in sync
 

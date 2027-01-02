@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountAssembler;
+import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountDomainService;
 import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccountDividendDetails;
 import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccountDividendRepository;
@@ -41,15 +42,10 @@ public class ShareAccountSchedularServiceImpl implements ShareAccountSchedularSe
 
         ShareAccountDividendDetails shareAccountDividendDetails = this.shareAccountDividendRepository.findById(dividendDetailId)
                 .orElseThrow();
-        Long savingsTransactionId = null;
-        // A zero allocation is settled without a savings transaction, which would also reset a dormant account's status
-        if (shareAccountDividendDetails.getAmount().signum() != 0) {
-            final SavingsAccount savingsAccount = this.savingsAccountAssembler.assembleFrom(savingsId, false);
-            savingsTransactionId = this.savingsAccountDomainService
-                    .handleDividendPayout(savingsAccount, DateUtils.getBusinessLocalDate(), shareAccountDividendDetails.getAmount(), false)
-                    .getId();
-        }
-        shareAccountDividendDetails.update(ShareAccountDividendStatusType.POSTED.getValue(), savingsTransactionId);
+        final SavingsAccount savingsAccount = this.savingsAccountAssembler.assembleFrom(savingsId, false);
+        SavingsAccountTransaction savingsAccountTransaction = this.savingsAccountDomainService.handleDividendPayout(savingsAccount,
+                DateUtils.getBusinessLocalDate(), shareAccountDividendDetails.getAmount(), false);
+        shareAccountDividendDetails.update(ShareAccountDividendStatusType.POSTED.getValue(), savingsAccountTransaction.getId());
         this.shareAccountDividendRepository.saveAndFlush(shareAccountDividendDetails);
     }
 

@@ -188,6 +188,14 @@ public class TaxComponent extends AbstractAuditableCustom {
 
     }
 
+    public BigDecimal getPercentage() {
+        return this.percentage;
+    }
+
+    public LocalDate startDate() {
+        return this.startDate;
+    }
+
     public BigDecimal getApplicablePercentage(final LocalDate date) {
         BigDecimal percentage = null;
         if (occursOnDayFrom(date)) {
@@ -204,16 +212,40 @@ public class TaxComponent extends AbstractAuditableCustom {
     }
 
     private boolean occursOnDayFrom(final LocalDate target) {
-        return DateUtils.isAfter(target, getStartDate());
+        return DateUtils.isAfter(target, startDate());
+    }
+
+    public Set<TaxComponentHistory> getTaxComponentHistories() {
+        return this.taxComponentHistories;
+    }
+
+    public Set<TaxGroupMappings> getTaxGroupMappings() {
+        return this.taxGroupMappings;
     }
 
     public Collection<LocalDate> allStartDates() {
         List<LocalDate> dates = new ArrayList<>();
-        dates.add(getStartDate());
+        dates.add(startDate());
         for (TaxComponentHistory componentHistory : taxComponentHistories) {
             dates.add(componentHistory.startDate());
         }
 
         return dates;
+    }
+
+    public Integer getDebitAccountType() {
+        return this.debitAccountType;
+    }
+
+    public GLAccount getDebitAccount() {
+        return this.debitAccount;
+    }
+
+    public Integer getCreditAccountType() {
+        return this.creditAccountType;
+    }
+
+    public GLAccount getCreditAccount() {
+        return this.creditAccount;
     }
 }
