@@ -34,7 +34,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.avro.BulkMessageItemV1;
 import org.apache.fineract.avro.BulkMessagePayloadV1;
 import org.apache.fineract.avro.MessageV1;
-import org.apache.fineract.test.api.ApiProperties;
 import org.apache.fineract.test.messaging.BulkEventMessage;
 import org.apache.fineract.test.messaging.EventMessage;
 import org.apache.fineract.test.messaging.event.Event;
@@ -46,7 +45,6 @@ import org.springframework.stereotype.Component;
 public class EventStore {
 
     public static final String BULK_BUSINESS_EVENT_TYPE = "BulkBusinessEvent";
-    private final ApiProperties apiProperties;
     private final List<EventMessage<?>> receivedEvents = new CopyOnWriteArrayList<>();
     // Events removed by a verification, kept so a later step can still inspect their payload
     private final List<EventMessage<?>> verifiedEvents = new CopyOnWriteArrayList<>();
@@ -104,11 +102,6 @@ public class EventStore {
 
     public void receive(byte[] message) throws Exception {
         MessageV1 msgObject = MessageV1.fromByteBuffer(ByteBuffer.wrap(message));
-        // All tenants of a server publish to the same topic, and resource ids repeat across tenants
-        if (!apiProperties.getTenantId().equals(msgObject.getTenantId())) {
-            log.trace("Ignoring event of tenant {}", msgObject.getTenantId());
-            return;
-        }
         String type = msgObject.getType();
         String idempotencyKey = msgObject.getIdempotencyKey();
         LocalDate businessDate = LocalDate.parse(msgObject.getBusinessDate(), DateTimeFormatter.ISO_LOCAL_DATE);

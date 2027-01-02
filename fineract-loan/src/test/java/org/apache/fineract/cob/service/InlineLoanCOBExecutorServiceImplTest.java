@@ -45,7 +45,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -285,7 +284,8 @@ class InlineLoanCOBExecutorServiceImplTest {
                 executionDates);
         assertEquals(4, executionIndex.get());
         // the retry took over the lock the failed attempt had stamped, having cleared that attempt's error off it
-        assertTrue(lockErrorsAtLaunch.stream().noneMatch(Objects::nonNull), "stale error carried into an attempt: " + lockErrorsAtLaunch);
+        assertTrue(lockErrorsAtLaunch.stream().noneMatch(error -> error != null),
+                "stale error carried into an attempt: " + lockErrorsAtLaunch);
         assertEquals(expectedBusinessDates, ThreadLocalContextUtil.getBusinessDates());
         assertEquals(ActionContext.DEFAULT, ThreadLocalContextUtil.getActionContext());
         assertNull(storedLock.get());

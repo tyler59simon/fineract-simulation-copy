@@ -36,9 +36,7 @@ public class ClientSavingsReadServiceImpl implements ClientSavingsReadService {
 
     @Override
     public void validateSavingsProductExists(final Long savingsProductId) {
-        if (!this.savingsProductRepository.existsById(savingsProductId)) {
-            throw new SavingsProductNotFoundException(savingsProductId);
-        }
+        this.savingsProductRepository.findById(savingsProductId).orElseThrow(() -> new SavingsProductNotFoundException(savingsProductId));
     }
 
     @Override
