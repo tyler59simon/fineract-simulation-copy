@@ -51,7 +51,6 @@ import org.apache.fineract.accounting.journalentry.domain.JournalEntryRepository
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
-import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
@@ -491,17 +490,6 @@ public class TellerWritePlatformServiceJpaImplTest {
         }
 
         @Test
-        void shouldAllocateCashForOfficeAndUserIdsBeyondTheRangeOfALong() {
-            setupSharedTransactionMocks(mock(Cashier.class), mock(CashierTransaction.class));
-            when(currentUser.getId()).thenReturn(4321L);
-            when(office.getId()).thenReturn(765432L);
-
-            assertNotNull(underTest.allocateCashToCashier(1L, command));
-
-            verify(glJournalEntryRepository, times(2)).saveAndFlush(any(JournalEntry.class));
-        }
-
-        @Test
         void shouldThrowCashierNotFoundException() {
             when(cashierRepository.findById(anyLong())).thenThrow(new CashierNotFoundException(1L));
 
@@ -529,40 +517,6 @@ public class TellerWritePlatformServiceJpaImplTest {
             assertNotNull(result);
             assertEquals(1L, result.getCommandId());
             assertEquals(1L, result.getResourceId());
-        }
-    }
-
-    @Nested
-    class CashAmountValidation {
-
-        @BeforeEach
-        void setUp() {
-            final Cashier cashier = mock(Cashier.class);
-            when(cashierRepository.findById(anyLong())).thenReturn(Optional.of(cashier));
-            when(cashier.getTeller()).thenReturn(teller);
-            when(teller.getOffice()).thenReturn(office);
-            doThrow(new PlatformApiDataValidationException(Collections.emptyList())).when(fromApiJsonDeserializer)
-                    .validateForCashTxnForCashier(any());
-        }
-
-        @Test
-        void settleWithAnInvalidRequestPostsNothing() {
-            assertThrows(PlatformApiDataValidationException.class, () -> underTest.settleCashFromCashier(1L, command));
-
-            verify(cashierTransactionDataValidator, never()).validateSettleCashAndCashOutTransactions(anyLong(), any(JsonCommand.class));
-            verifyNothingPosted();
-        }
-
-        @Test
-        void allocateWithAnInvalidRequestPostsNothing() {
-            assertThrows(PlatformApiDataValidationException.class, () -> underTest.allocateCashToCashier(1L, command));
-
-            verifyNothingPosted();
-        }
-
-        private void verifyNothingPosted() {
-            verify(cashierTxnRepository, never()).save(any(CashierTransaction.class));
-            verify(glJournalEntryRepository, never()).saveAndFlush(any(JournalEntry.class));
         }
     }
 

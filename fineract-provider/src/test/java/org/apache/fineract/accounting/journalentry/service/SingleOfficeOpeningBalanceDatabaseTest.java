@@ -49,6 +49,7 @@ import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.persistence.ExtendedJpaTransactionManager;
 import org.apache.fineract.infrastructure.core.persistence.visibility.VisibilityProbe;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.office.domain.OfficeRepositoryWrapper;
 import org.apache.fineract.test.querydsl.QuerydslDatabaseTest;
@@ -93,6 +94,8 @@ class SingleOfficeOpeningBalanceDatabaseTest extends QuerydslDatabaseTest {
     private JournalEntryDataValidator validator;
     @MockitoBean
     private FromJsonHelper jsonHelper;
+    @MockitoBean
+    private DatabaseSpecificSQLGenerator sqlGenerator;
 
     @TestConfiguration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)

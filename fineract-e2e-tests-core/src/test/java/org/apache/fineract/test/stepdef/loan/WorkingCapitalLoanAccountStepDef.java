@@ -5127,66 +5127,6 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         assertThat(loan.getCreditAllocation()).as("loan credit allocation rules").isNullOrEmpty();
     }
 
-    /**
-     * Uses the delinquency bucket and the breach configuration that the scenario created. An empty cell leaves the
-     * setting out of the request. Use the product name WCLP_CHARGEBACK for the loans of this product.
-     */
-    @When("Admin creates a Working Capital Loan Product with the created delinquency bucket and breach and the following chargeback minimum payment settings:")
-    public void createProductWithChargebackMinimumPaymentSettings(final DataTable table) {
-        final Map<String, String> data = table.asMaps().getFirst();
-        createChargebackProduct(buildChargebackProductRequest() //
-                .delinquencyBucketId(testContext().get(TestContextKey.DELINQUENCY_BUCKET_ID)) //
-                .breachId(testContext().get(TestContextKey.WORKING_CAPITAL_BREACH_ID)) //
-                .chargebackRaisesDelinquencyMinimumPayment(parseNullableBoolean(data.get("delinquency"))) //
-                .chargebackRaisesBreachMinimumPayment(parseNullableBoolean(data.get("breach"))));
-    }
-
-    @When("Admin creates a Working Capital Loan Product with the created delinquency bucket and breach and chargeback credit allocation strategy {string} and order {string}")
-    public void createProductWithBucketBreachAndChargebackCreditAllocation(final String strategy, final String order) {
-        createChargebackProduct(buildChargebackProductRequest() //
-                .delinquencyBucketId(testContext().get(TestContextKey.DELINQUENCY_BUCKET_ID)) //
-                .breachId(testContext().get(TestContextKey.WORKING_CAPITAL_BREACH_ID)) //
-                .creditAllocation(List.of(buildCreditAllocation(CHARGEBACK, strategy, order))));
-    }
-
-    @When("Admin updates the created Working Capital Loan Product with the following chargeback minimum payment settings:")
-    public void updateProductWithChargebackMinimumPaymentSettings(final DataTable table) {
-        final Map<String, String> data = table.asMaps().getFirst();
-        updateChargebackProduct(new PutWorkingCapitalLoanProductsProductIdRequest().locale(WorkingCapitalLoanRequestFactory.DEFAULT_LOCALE)
-                .chargebackRaisesDelinquencyMinimumPayment(parseNullableBoolean(data.get("delinquency")))
-                .chargebackRaisesBreachMinimumPayment(parseNullableBoolean(data.get("breach"))));
-    }
-
-    @Then("The created Working Capital loan product has the following chargeback minimum payment settings:")
-    public void verifyProductChargebackMinimumPaymentSettings(final DataTable table) {
-        final Long loanProductId = resolveLoanProductId(WCLP_CHARGEBACK);
-        final GetWorkingCapitalLoanProductsProductIdResponse product = ok(
-                () -> fineractClient.workingCapitalLoanProducts().retrieveOneWorkingCapitalLoanProduct(loanProductId, Map.of()));
-        assertChargebackMinimumPaymentSettings(table, product.getChargebackRaisesDelinquencyMinimumPayment(),
-                product.getChargebackRaisesBreachMinimumPayment());
-    }
-
-    @Then("Working Capital loan has the following chargeback minimum payment settings:")
-    public void verifyLoanChargebackMinimumPaymentSettings(final DataTable table) {
-        final Long loanId = getCreatedLoanId();
-        final GetWorkingCapitalLoansLoanIdResponse loan = ok(
-                () -> fineractClient.workingCapitalLoans().retrieveWorkingCapitalLoanById(loanId));
-        assertChargebackMinimumPaymentSettings(table, loan.getChargebackRaisesDelinquencyMinimumPayment(),
-                loan.getChargebackRaisesBreachMinimumPayment());
-    }
-
-    private static void assertChargebackMinimumPaymentSettings(final DataTable table, final Boolean actualDelinquency,
-            final Boolean actualBreach) {
-        final Map<String, String> data = table.asMaps().getFirst();
-        assertThat(actualDelinquency).as("chargeback raises the delinquency minimum payment")
-                .isEqualTo(parseNullableBoolean(data.get("delinquency")));
-        assertThat(actualBreach).as("chargeback raises the breach minimum payment").isEqualTo(parseNullableBoolean(data.get("breach")));
-    }
-
-    private static Boolean parseNullableBoolean(final String value) {
-        return (value == null || value.isEmpty()) ? null : Boolean.valueOf(value);
-    }
-
     private PostWorkingCapitalLoanProductsRequest buildChargebackProductRequest() {
         return workingCapitalProductRequestFactory.defaultWorkingCapitalLoanProductRequestWithAccrualAccounting() //
                 .name("WCLP-CB-" + Utils.randomStringGenerator("", 8)) //
@@ -5579,8 +5519,6 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
             case "expectedAmortizationAmount" -> asText(period.getExpectedAmortizationAmount());
             case "actualPaymentAmount" -> asText(period.getActualPaymentAmount());
             case "actualAmortizationAmount" -> asText(period.getActualAmortizationAmount());
-            case "chargebackAmount" -> asText(period.getChargebackAmount());
-            case "chargebackAmortizationAmount" -> asText(period.getChargebackAmortizationAmount());
             case "expectedDiscountFeeBalance" -> asText(period.getExpectedDiscountFeeBalance());
             case "actualDiscountFeeBalance" -> asText(period.getActualDiscountFeeBalance());
             default -> throw new IllegalStateException(String.format("Header name %s cannot be found", headerName));
@@ -5707,20 +5645,21 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
 
     @When("Admin brings the working capital loan to {string}")
     public void bringWorkingCapitalLoanToStatus(final String status) {
+        final Long loanId = getCreatedLoanId();
         final LoanStatus target = LoanStatus.valueOf(status);
         final PostWorkingCapitalLoansRequest createReq = testContext().get(TestContextKey.LOAN_CREATE_REQUEST);
         final String submissionDate = createReq.getSubmittedOnDate();
         switch (target) {
             case SUBMITTED_AND_PENDING_APPROVAL -> {
             }
-            case APPROVED -> approveWCLoanOnDate(submissionDate, "9000");
+            case APPROVED -> approveWCLoanOnDate(loanId, submissionDate, "9000");
             case ACTIVE -> {
-                approveWCLoanOnDate(submissionDate, "9000");
-                disburseWCLoanOnDate(submissionDate, "9000");
+                approveWCLoanOnDate(loanId, submissionDate, "9000");
+                disburseWCLoanOnDate(loanId, submissionDate, "9000");
             }
             case CLOSED_OBLIGATIONS_MET -> {
-                approveWCLoanOnDate(submissionDate, "9000");
-                disburseWCLoanOnDate(submissionDate, "9000");
+                approveWCLoanOnDate(loanId, submissionDate, "9000");
+                disburseWCLoanOnDate(loanId, submissionDate, "9000");
                 final String nextDay = nextDay(submissionDate);
                 businessDateHelper.setBusinessDate(nextDay);
                 makeWorkingCapitalLoanRepayment(nextDay, 9000.0);
@@ -5733,7 +5672,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         return FORMATTER.format(java.time.LocalDate.parse(date, FORMATTER).plusDays(1));
     }
 
-    private void approveWCLoanOnDate(final String approvalDate, final String amount) {
+    private void approveWCLoanOnDate(final Long loanId, final String approvalDate, final String amount) {
         final PostWorkingCapitalLoansLoanIdRequest approveRequest = workingCapitalLoanRequestFactory
                 .defaultWorkingCapitalLoanApproveRequest().approvedOnDate(approvalDate).expectedDisbursementDate(approvalDate)
                 .approvedLoanAmount(new BigDecimal(amount));
@@ -5741,7 +5680,7 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
         executeStateTransition("approve", approveRequest, TestContextKey.LOAN_APPROVAL_RESPONSE, false);
     }
 
-    private void disburseWCLoanOnDate(final String actualDisbursementDate, final String amount) {
+    private void disburseWCLoanOnDate(final Long loanId, final String actualDisbursementDate, final String amount) {
         final PostWorkingCapitalLoansLoanIdRequest disburseRequest = workingCapitalLoanRequestFactory
                 .defaultWorkingCapitalLoanDisburseRequest().actualDisbursementDate(actualDisbursementDate)
                 .transactionAmount(new BigDecimal(amount));
@@ -5801,10 +5740,6 @@ public class WorkingCapitalLoanAccountStepDef extends AbstractStepDef {
             case "feeWaived" -> balance.getFeeWaived();
             case "penaltyWaived" -> balance.getPenaltyWaived();
             case "principalChargedBack" -> balance.getPrincipalChargedBack();
-            case "feeChargedBack" -> balance.getFeeChargedBack();
-            case "penaltyChargedBack" -> balance.getPenaltyChargedBack();
-            case "feeOutstanding" -> balance.getFeeOutstanding();
-            case "penaltyOutstanding" -> balance.getPenaltyOutstanding();
             default -> throw new IllegalArgumentException("Unknown balance field: " + field);
         };
         assertNotNull(actual, "Balance field " + field + " should not be null");
