@@ -89,14 +89,14 @@ class OfficeCommandHandlerTest {
     }
 
     @Test
-    void officeCreateCommandNamesItsEntityAndAction() {
+    void officeCreateCommandImplementsHookableCommand() {
         OfficeCreateCommand command = new OfficeCreateCommand();
         assertEquals("OFFICE", command.entityName());
         assertEquals("CREATE", command.actionName());
     }
 
     @Test
-    void officeUpdateCommandNamesItsEntityAndAction() {
+    void officeUpdateCommandImplementsHookableCommand() {
         OfficeUpdateCommand command = new OfficeUpdateCommand();
         assertEquals("OFFICE", command.entityName());
         assertEquals("UPDATE", command.actionName());

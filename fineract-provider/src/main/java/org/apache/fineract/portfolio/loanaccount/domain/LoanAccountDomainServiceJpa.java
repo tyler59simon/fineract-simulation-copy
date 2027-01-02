@@ -291,9 +291,8 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
 
         setLoanDelinquencyTag(loan, transactionDate);
 
-        // Charge refund journals are posted after the charge is linked and an amortized refund split is stored.
+        journalEntryPoster.postJournalEntriesForLoanTransaction(newRepaymentTransaction, isAccountTransfer, isLoanToLoanTransfer);
         if (!repaymentTransactionType.isChargeRefund()) {
-            journalEntryPoster.postJournalEntriesForLoanTransaction(newRepaymentTransaction, isAccountTransfer, isLoanToLoanTransfer);
             final LoanTransactionBusinessEvent transactionRepaymentEvent = getTransactionRepaymentTypeBusinessEvent(
                     repaymentTransactionType, isRecoveryRepayment, newRepaymentTransaction);
             businessEventNotifierService.notifyPostBusinessEvent(new LoanBalanceChangedBusinessEvent(loan));
@@ -304,9 +303,33 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         // changes to closed
         disableStandingInstructionsLinkedToClosedLoan(loan);
 
-        // A recovery repayment pays no installment. The write-off closed them, so their checks do not become paid.
-        if (!isRecoveryRepayment) {
-            updateAndSavePostDatedChecksForIndividualAccount(loan);
+        if (loan.getLoanType().isIndividualAccount()) {
+            // Mark Post Dated Check as paid.
+            final Set<LoanTransactionToRepaymentScheduleMapping> loanTransactionToRepaymentScheduleMappings = newRepaymentTransaction
+                    .getLoanTransactionToRepaymentScheduleMappings();
+
+            if (loanTransactionToRepaymentScheduleMappings != null) {
+                for (LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping : loanTransactionToRepaymentScheduleMappings) {
+                    LoanRepaymentScheduleInstallment loanRepaymentScheduleInstallment = loanTransactionToRepaymentScheduleMapping
+                            .getLoanRepaymentScheduleInstallment();
+                    if (loanRepaymentScheduleInstallment != null) {
+                        final boolean isPaid = loanRepaymentScheduleInstallment.isNotFullyPaidOff();
+                        PostDatedChecks postDatedChecks = this.postDatedChecksRepository
+                                .getPendingPostDatedCheck(loanRepaymentScheduleInstallment);
+
+                        if (postDatedChecks != null) {
+                            if (!isPaid) {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PAID);
+                            } else {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PENDING);
+                            }
+                            this.postDatedChecksRepository.saveAndFlush(postDatedChecks);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         return newRepaymentTransaction;
@@ -734,10 +757,7 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
         loanDownPaymentTransactionValidator.validateAccountStatus(loan, LoanEvent.LOAN_FORECLOSURE);
         handleForeClosureTransactions(loan, payment, scheduleGeneratorDTO);
 
-        // The foreclosure Accrual is saved only below, so pass it in: otherwise the closure accrues the same income
-        // again
-        loanAccrualsProcessingService.reprocessExistingAccruals(loan, true,
-                newTransactions.stream().filter(LoanTransaction::isAccrual).toList());
+        loanAccrualsProcessingService.reprocessExistingAccruals(loan, true);
         if (loan.isInterestBearingAndInterestRecalculationEnabled()) {
             loanAccrualsProcessingService.processIncomePostingAndAccruals(loan, true);
         }
@@ -904,26 +924,35 @@ public class LoanAccountDomainServiceJpa implements LoanAccountDomainService {
     }
 
     @Override
-    public void updateAndSavePostDatedChecksForIndividualAccount(final Loan loan) {
-        if (!loan.getLoanType().isIndividualAccount()) {
-            return;
+    public void updateAndSavePostDatedChecksForIndividualAccount(final Loan loan, final LoanTransaction transaction) {
+        if (loan.getLoanType().isIndividualAccount()) {
+            // Mark Post Dated Check as paid.
+            final Set<LoanTransactionToRepaymentScheduleMapping> loanTransactionToRepaymentScheduleMappings = transaction
+                    .getLoanTransactionToRepaymentScheduleMappings();
+
+            if (loanTransactionToRepaymentScheduleMappings != null) {
+                for (LoanTransactionToRepaymentScheduleMapping loanTransactionToRepaymentScheduleMapping : loanTransactionToRepaymentScheduleMappings) {
+                    LoanRepaymentScheduleInstallment loanRepaymentScheduleInstallment = loanTransactionToRepaymentScheduleMapping
+                            .getLoanRepaymentScheduleInstallment();
+                    if (loanRepaymentScheduleInstallment != null) {
+                        final boolean isPaid = loanRepaymentScheduleInstallment.isNotFullyPaidOff();
+                        PostDatedChecks postDatedChecks = this.postDatedChecksRepository
+                                .getPendingPostDatedCheck(loanRepaymentScheduleInstallment);
+
+                        if (postDatedChecks != null) {
+                            if (!isPaid) {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PAID);
+                            } else {
+                                postDatedChecks.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PENDING);
+                            }
+                            this.postDatedChecksRepository.saveAndFlush(postDatedChecks);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
         }
-        // A backdated transaction can move an earlier repayment to a different installment. Thus, the installments that
-        // the new transaction pays are not sufficient.
-        final List<PostDatedChecks> paidPostDatedChecks = this.postDatedChecksRepository.getPendingPostDatedChecks(loan).stream()
-                .filter(postDatedCheck -> !postDatedCheck.getLoanRepaymentScheduleInstallment().isNotFullyPaidOff()).toList();
-        paidPostDatedChecks.forEach(postDatedCheck -> postDatedCheck.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PAID));
-        this.postDatedChecksRepository.saveAllAndFlush(paidPostDatedChecks);
-    }
-
-    @Override
-    public void updateAndSavePostDatedChecksAfterAdjustment(final Loan loan) {
-        final List<PostDatedChecks> unpaidPostDatedChecks = this.postDatedChecksRepository.getPaidPostDatedChecks(loan).stream()
-                .filter(postDatedCheck -> postDatedCheck.getLoanRepaymentScheduleInstallment().isNotFullyPaidOff()).toList();
-        unpaidPostDatedChecks.forEach(postDatedCheck -> postDatedCheck.setStatus(PostDatedChecksStatus.POST_DATED_CHECKS_PENDING));
-        this.postDatedChecksRepository.saveAllAndFlush(unpaidPostDatedChecks);
-
-        updateAndSavePostDatedChecksForIndividualAccount(loan);
     }
 
     @Override

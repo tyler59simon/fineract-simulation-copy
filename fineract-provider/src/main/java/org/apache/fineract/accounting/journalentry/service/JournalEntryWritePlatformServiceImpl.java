@@ -584,14 +584,16 @@ public class JournalEntryWritePlatformServiceImpl implements JournalEntryWritePl
      */
     private String generateTransactionId(final Long officeId) {
         final AppUser user = this.context.authenticatedUser();
-        return JournalEntryTransactionIdGenerator.generate(user.getId(), officeId);
+        final Long time = System.currentTimeMillis();
+        final String uniqueVal = String.valueOf(time) + user.getId() + officeId;
+        return Long.toHexString(Long.parseLong(uniqueVal));
     }
 
     private PlatformDataIntegrityException handleJournalEntryDataIntegrityIssues(final Throwable realCause,
             final NonTransientDataAccessException dve) {
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.glJournalEntry.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource Journal Entry.");
+                "Unknown data integrity issue with resource Journal Entry: " + realCause.getMessage());
     }
 
     @Transactional
