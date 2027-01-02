@@ -289,10 +289,16 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
      * charge is not already paid or waived <br>
      * amount is not more than total due
      *
+     * @param client
+     * @param clientCharge
+     * @param fmt
+     * @param transactionDate
+     * @param amountPaid
      * @param requiresTransactionDateValidation
      *            if set to false, transaction date specific validation is skipped
      * @param requiresTransactionAmountValidation
      *            if set to false transaction amount validation is skipped
+     * @return
      */
     private void validatePaymentDateAndAmount(final Client client, final ClientCharge clientCharge, final DateTimeFormatter fmt,
             final LocalDate transactionDate, final BigDecimal amountPaid, final boolean requiresTransactionDateValidation,
@@ -376,6 +382,10 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
                 requiresTransactionAmountValidation);
     }
 
+    /**
+     * @param clientId
+     * @return
+     */
     @Override
     public CommandProcessingResult updateCharge(@SuppressWarnings("unused") Long clientId,
             @SuppressWarnings("unused") JsonCommand command) {
@@ -385,6 +395,9 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
 
     /**
      * Ensures that the charge due date is not on a holiday or a non working day
+     *
+     * @param clientCharge
+     * @param fmt
      */
     private void validateDueDateOnWorkingDay(final ClientCharge clientCharge, final DateTimeFormatter fmt) {
         validateActivityDateFallOnAWorkingDay(clientCharge.getDueLocalDate(), clientCharge.getOfficeId(),
@@ -393,6 +406,10 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
 
     /**
      * Ensures that the charge transaction date (for payments) is not on a holiday or a non working day
+     *
+     * @param transactionDate
+     * @param clientCharge
+     * @param fmt
      */
     private void validateTransactionDateOnWorkingDay(final LocalDate transactionDate, final ClientCharge clientCharge,
             final DateTimeFormatter fmt) {
@@ -401,6 +418,14 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
                 fmt);
     }
 
+    /**
+     * @param date
+     * @param officeId
+     * @param jsonPropertyName
+     * @param errorMessageFragmentForActivityOnHoliday
+     * @param errorMessageFragmentForActivityOnNonWorkingDay
+     * @param fmt
+     */
     private void validateActivityDateFallOnAWorkingDay(final LocalDate date, final Long officeId, final String jsonPropertyName,
             final String errorMessageFragmentForActivityOnHoliday, final String errorMessageFragmentForActivityOnNonWorkingDay,
             final DateTimeFormatter fmt) {
@@ -438,7 +463,7 @@ public class ClientChargeWritePlatformServiceImpl implements ClientChargeWritePl
 
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.client.charges.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private Money calculateRoundedChargeAmount(final ClientChargeDefinitionData charge, final JsonCommand command) {

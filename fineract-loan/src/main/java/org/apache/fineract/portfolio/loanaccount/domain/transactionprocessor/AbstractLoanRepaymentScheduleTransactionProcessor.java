@@ -187,22 +187,12 @@ public abstract class AbstractLoanRepaymentScheduleTransactionProcessor implemen
         if (newLoanTransaction.isReversed()) {
             loanTransaction.reverse();
             changedTransactionDetail.addTransactionChange(new TransactionChangeData(loanTransaction, loanTransaction));
-        } else if (LoanTransaction.transactionAmountsMatch(currency, loanTransaction, newLoanTransaction)
-                && !isSameDateTransactionReplaced(loanTransaction, changedTransactionDetail)) {
+        } else if (LoanTransaction.transactionAmountsMatch(currency, loanTransaction, newLoanTransaction)) {
             loanTransaction
                     .updateLoanTransactionToRepaymentScheduleMappings(newLoanTransaction.getLoanTransactionToRepaymentScheduleMappings());
         } else {
             createNewTransaction(loanTransaction, newLoanTransaction, changedTransactionDetail);
         }
-    }
-
-    // A replaced transaction gets a newer created date, so it would sort after an unchanged transaction
-    // of the same date. Replace that one too, to keep the original order of same-date transactions
-    // (FINERACT-1946).
-    private boolean isSameDateTransactionReplaced(final LoanTransaction loanTransaction,
-            final ChangedTransactionDetail changedTransactionDetail) {
-        return changedTransactionDetail.getTransactionChanges().stream().map(TransactionChangeData::getNewTransaction)
-                .anyMatch(replaced -> replaced.getTransactionDate().equals(loanTransaction.getTransactionDate()));
     }
 
     private void reprocessChargePaymentTransaction(final LoanTransaction loanTransaction, final LocalDate disbursementDate,
@@ -317,6 +307,7 @@ public abstract class AbstractLoanRepaymentScheduleTransactionProcessor implemen
      *
      * @param transactionMappings
      *            TODO
+     * @param charges
      */
     protected Money handleTransactionThatIsPaymentInAdvanceOfInstallment(LoanRepaymentScheduleInstallment currentInstallment,
             List<LoanRepaymentScheduleInstallment> installments, LoanTransaction loanTransaction, Money paymentInAdvance,
@@ -330,6 +321,7 @@ public abstract class AbstractLoanRepaymentScheduleTransactionProcessor implemen
      *
      * @param transactionMappings
      *            TODO
+     * @param charges
      */
     protected abstract Money handleTransactionThatIsOnTimePaymentOfInstallment(LoanRepaymentScheduleInstallment currentInstallment,
             LoanTransaction loanTransaction, Money transactionAmountUnprocessed,
@@ -341,6 +333,7 @@ public abstract class AbstractLoanRepaymentScheduleTransactionProcessor implemen
      *
      * @param transactionMappings
      *            TODO
+     * @param charges
      */
     protected Money handleTransactionThatIsALateRepaymentOfInstallment(LoanRepaymentScheduleInstallment currentInstallment,
             List<LoanRepaymentScheduleInstallment> installments, LoanTransaction loanTransaction, Money transactionAmountUnprocessed,
