@@ -32,6 +32,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.portfolio.savings.SavingsPeriodFrequencyType;
 import org.apache.fineract.portfolio.savings.service.SavingsEnumerations;
 
@@ -83,7 +84,7 @@ public class DepositTermDetail {
         this.inMultiplesOfDepositTermType = (inMultiplesOfDepositTermType == null) ? null : inMultiplesOfDepositTermType.getValue();
     }
 
-    public Map<String, Object> update(final JsonCommand command) {
+    public Map<String, Object> update(final JsonCommand command, final DataValidatorBuilder baseDataValidator) {
         final Map<String, Object> actualChanges = new LinkedHashMap<>(10);
 
         if (command.isChangeInIntegerParameterNamed(minDepositTermParamName, this.minDepositTerm)) {
@@ -120,6 +121,11 @@ public class DepositTermDetail {
             final Integer newValue = command.integerValueOfParameterNamed(inMultiplesOfDepositTermTypeIdParamName);
             actualChanges.put(inMultiplesOfDepositTermTypeIdParamName, SavingsEnumerations.inMultiplesOfDepositTermFrequencyType(newValue));
             this.inMultiplesOfDepositTermType = newValue;
+        }
+
+        if (isMinDepositTermGreaterThanMaxDepositTerm()) {
+            baseDataValidator.parameter(minDepositTermParamName).value(this.minDepositTerm).failWithCode(".greater.than.maxDepositTerm",
+                    this.minDepositTerm, this.maxDepositTerm);
         }
 
         return actualChanges;
