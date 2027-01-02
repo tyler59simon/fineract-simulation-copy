@@ -73,6 +73,7 @@ public final class CommandContext {
      * take CommandContext object as parameter which contains a 'resource' member as a regex key for available
      * commandStrategies.
      *
+     * @param other
      * @return boolean
      */
     public boolean matcher(CommandContext other) {
