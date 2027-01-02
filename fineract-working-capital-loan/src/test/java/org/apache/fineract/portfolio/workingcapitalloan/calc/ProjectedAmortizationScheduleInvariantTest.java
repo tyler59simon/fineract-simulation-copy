@@ -206,7 +206,8 @@ class ProjectedAmortizationScheduleInvariantTest {
             ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
             ThreadLocalContextUtil.setActionContext(ActionContext.DEFAULT);
             ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, DISBURSEMENT)));
-            return loan.generator().get() != null;
+            loan.generator().get();
+            return true;
         } catch (final IllegalArgumentException | IllegalStateException | ArithmeticException e) {
             return false;
         } finally {

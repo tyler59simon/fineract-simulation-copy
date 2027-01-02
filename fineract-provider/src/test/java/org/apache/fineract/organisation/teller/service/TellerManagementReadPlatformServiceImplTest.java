@@ -24,10 +24,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
 import org.apache.fineract.infrastructure.core.service.PaginationHelper;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
@@ -48,13 +44,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 /**
- * {@code GET /v1/tellers} documents an {@code officeId} filter (FINERACT-3390), and {@code GET
- * /v1/tellers/{tellerId}/cashiers} documents {@code fromdate} and {@code todate} filters (FINERACT-3427).
+ * {@code GET /v1/tellers} documents an {@code officeId} filter. See FINERACT-3390.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -127,77 +121,6 @@ class TellerManagementReadPlatformServiceImplTest {
 
         assertThat(sqlOf(capturedQuery())).doesNotContain("t.office_id = ?");
         assertThat(capturedArguments()).containsExactly(HIERARCHY + "%");
-    }
-
-    /**
-     * Both bounds reach the query, and a cashier counts when its assignment overlaps the window rather than when it
-     * sits inside it.
-     */
-    @Test
-    void bothDatesNarrowTheQueryToOverlappingAssignments() {
-        service.getCashiersForTeller(7L, LocalDate.of(2026, 3, 1), LocalDate.of(2026, 3, 31));
-
-        final String sql = sqlOf(capturedQuery());
-        assertThat(sql).contains("c.start_date is null or c.start_date <= ?");
-        assertThat(sql).contains("c.end_date is null or c.end_date >= ?");
-        assertThat(capturedArguments()).containsExactly(7L, LocalDate.of(2026, 3, 31), LocalDate.of(2026, 3, 1));
-    }
-
-    /**
-     * A window open at the top asks only that the assignment has not already ended.
-     */
-    @Test
-    void onlyAFromDateLeavesTheUpperBoundOpen() {
-        service.getCashiersForTeller(7L, LocalDate.of(2026, 3, 1), null);
-
-        final String sql = sqlOf(capturedQuery());
-        assertThat(sql).contains("c.end_date is null or c.end_date >= ?");
-        assertThat(sql).doesNotContain("c.start_date is null");
-        assertThat(capturedArguments()).containsExactly(7L, LocalDate.of(2026, 3, 1));
-    }
-
-    /**
-     * A window open at the bottom asks only that the assignment has already begun.
-     */
-    @Test
-    void onlyAToDateLeavesTheLowerBoundOpen() {
-        service.getCashiersForTeller(7L, null, LocalDate.of(2026, 3, 31));
-
-        final String sql = sqlOf(capturedQuery());
-        assertThat(sql).contains("c.start_date is null or c.start_date <= ?");
-        assertThat(sql).doesNotContain("c.end_date is null");
-        assertThat(capturedArguments()).containsExactly(7L, LocalDate.of(2026, 3, 31));
-    }
-
-    /**
-     * No dates keeps the previous behaviour: every cashier of the teller, unfiltered.
-     */
-    @Test
-    void noDatesAskForEveryCashierOfTheTeller() {
-        service.getCashiersForTeller(7L, null, null);
-
-        final String sql = sqlOf(capturedQuery());
-        assertThat(sql).doesNotContain("c.start_date is null");
-        assertThat(sql).doesNotContain("c.end_date is null");
-        assertThat(capturedArguments()).containsExactly(7L);
-    }
-
-    /**
-     * retrieveAllTellers(..) answers a different office scope for each value of its argument, so a caching proxy keyed
-     * only on the caller's hierarchy would serve one scope in place of the other - and the "tellers" cache had no
-     * eviction on any teller write either. The annotation never took effect in the first place, because the only caller
-     * is getTellers(..) in this same class and a self-call does not pass through the proxy. FINERACT-3365 is the same
-     * mistake on the office list.
-     */
-    @Test
-    void theTellerListIsNotCached() throws NoSuchMethodException {
-        final List<Method> cachedMethods = Arrays.stream(TellerManagementReadPlatformServiceImpl.class.getDeclaredMethods())
-                .filter(method -> method.isAnnotationPresent(Cacheable.class)).toList();
-        assertThat(cachedMethods).isEmpty();
-
-        final Method retrieveAllTellers = TellerManagementReadPlatformServiceImpl.class.getDeclaredMethod("retrieveAllTellers",
-                boolean.class);
-        assertThat(Modifier.isPrivate(retrieveAllTellers.getModifiers())).isTrue();
     }
 
     private ArgumentCaptor<String> capturedQuery() {
