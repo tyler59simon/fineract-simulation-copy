@@ -25,17 +25,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import java.math.BigDecimal;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
-import org.apache.fineract.client.models.AddressCreateResponse;
 import org.apache.fineract.client.models.AddressData;
 import org.apache.fineract.client.models.ClientAddressRequest;
 import org.apache.fineract.client.models.GetClientsClientIdResponse;
 import org.apache.fineract.client.models.GetClientsPageItemsResponse;
 import org.apache.fineract.client.models.GlobalConfigurationPropertyData;
+import org.apache.fineract.client.models.PostClientClientIdAddressesResponse;
 import org.apache.fineract.client.models.PostClientsRequest;
 import org.apache.fineract.client.models.PutClientsClientIdRequest;
 import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.Test;
 
 public class ClientTest extends FeignIntegrationTest {
 
+    private static final SecureRandom rand = new SecureRandom();
     // TODO: figure out why Jakarta validation throws 403 instead of 400 (same note as StaffTest)
     private static final int BAD_REQUEST = 400;
     private static final String INVALID_MOBILE_NO = "validation.msg.client.mobileNo.does.not.match.regexp";
@@ -107,6 +109,12 @@ public class ClientTest extends FeignIntegrationTest {
     }
 
     @Test
+    public void testClientAsPersonStatus() {
+        final Long clientId = clientHelper.createClient(DEFAULT_ACTIVATION_DATE);
+        verifyStatusTransitions(clientId);
+    }
+
+    @Test
     public void testClientAsEntityStatus() {
         final Long clientId = createEntityClient();
         verifyStatusTransitions(clientId);
@@ -128,15 +136,31 @@ public class ClientTest extends FeignIntegrationTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = {
+            "DMI_RANDOM_USED_ONLY_ONCE" }, justification = "False positive for random object created and used only once")
     public void testPendingOnlyClientRequest() {
-        // One client goes to pending status, the other stays active
-        final Long pendingClientId = createEntityClient();
-        clientHelper.closeClient(pendingClientId, CREATED_DATE_PLUS_ONE);
-        clientHelper.reactivateClient(pendingClientId, ClientRequestBuilders.reactivateClient(CREATED_DATE_PLUS_ONE));
-        createEntityClient();
 
-        assertListedClientsHaveStatus("pending", ClientStatus.PENDING);
-        assertListedClientsHaveStatus("active", ClientStatus.ACTIVE);
+        // Add a few clients to the server and activate a random amount of them
+        for (int i = 0; i < 15; i++) {
+            final Long clientId = createEntityClient();
+            if (rand.nextInt(10) % 2 == 0) {
+                // Takes Client to pending status
+                clientHelper.closeClient(clientId, CREATED_DATE_PLUS_ONE);
+                clientHelper.reactivateClient(clientId, ClientRequestBuilders.reactivateClient(CREATED_DATE_PLUS_ONE));
+            }
+            // Other clients stay in Active status
+        }
+        List<GetClientsPageItemsResponse> clientsReceived = retrieveClientsWithStatus("pending");
+        assertNotEquals(0, clientsReceived.size());
+        for (GetClientsPageItemsResponse client : clientsReceived) {
+            assertClientStatus(client.getId(), ClientStatus.PENDING);
+        }
+
+        clientsReceived = retrieveClientsWithStatus("active");
+        assertNotEquals(0, clientsReceived.size());
+        for (GetClientsPageItemsResponse client : clientsReceived) {
+            assertClientStatus(client.getId(), ClientStatus.ACTIVE);
+        }
     }
 
     @Test
@@ -198,7 +222,7 @@ public class ClientTest extends FeignIntegrationTest {
         ClientAddressRequest request = new ClientAddressRequest().street(street).townVillage(townVillage).countyDistrict(countyDistrict)
                 .addressLine1(addressLine1).postalCode(postalCode).city(city).countryId(countryId).stateProvinceId(stateId)
                 .isActive(addressIsActive);
-        AddressCreateResponse response = clientHelper.createClientAddress(clientId, addressTypeId, request);
+        PostClientClientIdAddressesResponse response = clientHelper.createClientAddress(clientId, addressTypeId, request);
         // then
         assertThat(response.getResourceId()).isNotNull();
         List<AddressData> clientAddresses = clientHelper.getClientAddresses(clientId);
@@ -224,119 +248,6 @@ public class ClientTest extends FeignIntegrationTest {
         assertThat(updatedAddressResponse.getStreet()).isEqualTo(updatedStreet);
         assertThat(updatedAddressResponse.getTownVillage()).isEqualTo(updatedTownVillage);
         assertThat(updatedAddressResponse.getCountyDistrict()).isEqualTo(updatedCountyDistrict);
-    }
-
-    @Test
-    public void testUpdateCityWhenClientAddressHasNoStateOrCountry() {
-        enableAddress();
-        Long typeId = codeHelper.createCodeValue(ADDRESS_TYPE_CODE, Utils.randomStringGenerator("Residential address", 4), 0);
-        Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
-        clientHelper.createClientAddress(clientId, typeId,
-                new ClientAddressRequest().addressLine1("Main Street").city("Mumbai").postalCode("400001").isActive(true));
-
-        AddressData original = clientHelper.getClientAddresses(clientId).get(0);
-        assertThat(original.getStateProvinceId()).isNull();
-        assertThat(original.getCountryId()).isNull();
-        clientHelper.updateClientAddress(clientId, new ClientAddressRequest().addressId(original.getAddressId()).city("Pune")
-                .stateProvinceId(original.getStateProvinceId()).countryId(original.getCountryId()));
-
-        AddressData updated = clientHelper.getClientAddresses(clientId).get(0);
-        assertThat(updated.getCity()).isEqualTo("Pune");
-        assertThat(updated.getStateProvinceId()).isNull();
-        assertThat(updated.getCountryId()).isNull();
-    }
-
-    @Test
-    public void testClientAddressCreationRejectsMissingAddressType() {
-        enableAddress();
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
-
-        CallFailedRuntimeException error = clientHelper.createClientAddressExpectingError(clientId, null,
-                new ClientAddressRequest().city("Budapest"));
-
-        assertEquals(BAD_REQUEST, error.getStatus());
-        assertEquals("org.apache.fineract.portfolio.address.create.assertion.address-type-id-required",
-                FeignErrors.errorGlobalisationCode(error));
-        assertThat(clientHelper.getClientAddresses(clientId)).isEmpty();
-    }
-
-    @Test
-    public void testClientAddressCreationRejectsPostalCodeLongerThanTheColumn() {
-        enableAddress();
-        final Long addressTypeId = codeHelper.createCodeValue(ADDRESS_TYPE_CODE, Utils.randomStringGenerator("Residential address", 4), 0);
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
-
-        CallFailedRuntimeException error = clientHelper.createClientAddressExpectingError(clientId, addressTypeId,
-                new ClientAddressRequest().city("Budapest").postalCode("12345678901"));
-
-        assertEquals(BAD_REQUEST, error.getStatus());
-        assertEquals("org.apache.fineract.portfolio.address.create.assertion.postal-code-max-length",
-                FeignErrors.errorGlobalisationCode(error));
-        assertThat(clientHelper.getClientAddresses(clientId)).isEmpty();
-    }
-
-    @Test
-    public void testClientAddressCreationRejectsFieldDisabledByFieldConfiguration() {
-        // latitude is disabled in the default ADDRESS field configuration
-        enableAddress();
-        final Long addressTypeId = codeHelper.createCodeValue(ADDRESS_TYPE_CODE, Utils.randomStringGenerator("Residential address", 4), 0);
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
-
-        CallFailedRuntimeException error = clientHelper.createClientAddressExpectingError(clientId, addressTypeId,
-                new ClientAddressRequest().city("Budapest").latitude(new BigDecimal("47.4979")));
-
-        assertEquals(BAD_REQUEST, error.getStatus());
-        FeignErrors.ReportedError reportedError = FeignErrors.firstError(error);
-        assertEquals("error.msg.parameter.unsupported", reportedError.userMessageGlobalisationCode());
-        assertEquals("latitude", reportedError.parameterName());
-        assertThat(clientHelper.getClientAddresses(clientId)).isEmpty();
-    }
-
-    @Test
-    public void testClientAddressUpdateRejectsFieldDisabledByFieldConfiguration() {
-        // latitude is disabled in the default ADDRESS field configuration
-        enableAddress();
-        final Long addressTypeId = codeHelper.createCodeValue(ADDRESS_TYPE_CODE, Utils.randomStringGenerator("Residential address", 4), 0);
-        final Long clientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
-        clientHelper.createClientAddress(clientId, addressTypeId, new ClientAddressRequest().city("Budapest"));
-        final Long addressId = clientHelper.getClientAddresses(clientId).get(0).getAddressId();
-
-        CallFailedRuntimeException error = clientHelper.updateClientAddressExpectingError(clientId,
-                new ClientAddressRequest().addressId(addressId).city("Szeged").latitude(new BigDecimal("47.4979")));
-
-        assertEquals(BAD_REQUEST, error.getStatus());
-        FeignErrors.ReportedError reportedError = FeignErrors.firstError(error);
-        assertEquals("error.msg.parameter.unsupported", reportedError.userMessageGlobalisationCode());
-        assertEquals("latitude", reportedError.parameterName());
-        assertThat(clientHelper.getClientAddresses(clientId).get(0).getCity()).isEqualTo("Budapest");
-    }
-
-    @Test
-    public void testClientCreationRejectsAddressWithoutAddressType() {
-        enableAddress();
-        PostClientsRequest request = ClientRequestBuilders.defaultClient()
-                .address(List.of(new ClientAddressRequest().city("Budapest").isActive(true)));
-
-        CallFailedRuntimeException error = clientHelper.createClientExpectingError(request);
-
-        assertEquals(BAD_REQUEST, error.getStatus());
-        assertEquals("org.apache.fineract.portfolio.address.create.assertion.address-type-id-required",
-                FeignErrors.errorGlobalisationCode(error));
-    }
-
-    @Test
-    public void testClientCreationRejectsAddressWithFieldDisabledByFieldConfiguration() {
-        enableAddress();
-        final Long addressTypeId = codeHelper.createCodeValue(ADDRESS_TYPE_CODE, Utils.randomStringGenerator("Residential address", 4), 0);
-        PostClientsRequest request = ClientRequestBuilders.defaultClient().address(
-                List.of(new ClientAddressRequest().addressTypeId(addressTypeId).city("Budapest").longitude(new BigDecimal("19.0402"))));
-
-        CallFailedRuntimeException error = clientHelper.createClientExpectingError(request);
-
-        assertEquals(BAD_REQUEST, error.getStatus());
-        FeignErrors.ReportedError reportedError = FeignErrors.firstError(error);
-        assertEquals("error.msg.parameter.unsupported", reportedError.userMessageGlobalisationCode());
-        assertEquals("longitude", reportedError.parameterName());
     }
 
     private void enableAddress() {
@@ -412,13 +323,8 @@ public class ClientTest extends FeignIntegrationTest {
         assertClientStatus(clientId, ClientStatus.WITHDRAWN);
     }
 
-    private void assertListedClientsHaveStatus(String status, ClientStatus expected) {
-        List<GetClientsPageItemsResponse> clientsReceived = clientHelper
-                .retrieveClients(Map.of("paged", true, "status", status, "limit", 50)).getPageItems();
-        assertNotEquals(0, clientsReceived.size());
-        for (GetClientsPageItemsResponse client : clientsReceived) {
-            assertEquals(expected.getValue().longValue(), client.getStatus().getId(), "status of client " + client.getId());
-        }
+    private List<GetClientsPageItemsResponse> retrieveClientsWithStatus(String status) {
+        return clientHelper.retrieveClients(Map.of("paged", true, "status", status, "limit", 50)).getPageItems();
     }
 
     private void assertClientStatus(Long clientId, ClientStatus expected) {

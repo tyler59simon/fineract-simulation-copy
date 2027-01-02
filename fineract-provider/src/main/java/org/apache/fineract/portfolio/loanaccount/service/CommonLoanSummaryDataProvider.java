@@ -71,7 +71,6 @@ public abstract class CommonLoanSummaryDataProvider implements LoanSummaryDataPr
                 LoanTransactionType.GOODWILL_CREDIT);
 
         totalInterestRefund = fetchLoanTransactionBalanceByType(loanTransactionBalances, LoanTransactionType.INTEREST_REFUND);
-        final BigDecimal totalFeeRefund = fetchLoanTransactionBalanceByType(loanTransactionBalances, LoanTransactionType.FEE_REFUND);
 
         totalInterestPaymentWaiver = fetchLoanTransactionBalanceByType(loanTransactionBalances,
                 LoanTransactionType.INTEREST_PAYMENT_WAIVER);
@@ -137,9 +136,7 @@ public abstract class CommonLoanSummaryDataProvider implements LoanSummaryDataPr
                 .totalCreditBalanceRefund(totalCreditBalanceRefund).totalCreditBalanceRefundReversed(totalCreditBalanceRefundReversed)
                 .totalRepaymentTransaction(totalRepaymentTransaction).totalRepaymentTransactionReversed(totalRepaymentTransactionReversed)
                 .totalInterestPaymentWaiver(totalInterestPaymentWaiver).totalUnpaidPayableDueInterest(totalUnpaidPayableDueInterest)
-                .totalUnpaidPayableNotDueInterest(totalUnpaidPayableNotDueInterest).totalInterestRefund(totalInterestRefund)
-                .totalFeeRefund(totalFeeRefund).totalDeferredChargeIncome(BigDecimal.ZERO)
-                .totalDeferredChargeIncomeRecognized(BigDecimal.ZERO).totalDeferredChargeIncomeUnrecognized(BigDecimal.ZERO).build();
+                .totalUnpaidPayableNotDueInterest(totalUnpaidPayableNotDueInterest).totalInterestRefund(totalInterestRefund).build();
     }
 
     private static BigDecimal fetchLoanTransactionBalanceByType(final Collection<? extends LoanTransactionBalance> loanTransactionBalances,
@@ -166,7 +163,6 @@ public abstract class CommonLoanSummaryDataProvider implements LoanSummaryDataPr
 
     @Override
     public LoanSummaryData withOnlyCurrencyData(CurrencyData currencyData) {
-        return LoanSummaryData.builder().currency(currencyData).totalDeferredChargeIncome(BigDecimal.ZERO)
-                .totalDeferredChargeIncomeRecognized(BigDecimal.ZERO).totalDeferredChargeIncomeUnrecognized(BigDecimal.ZERO).build();
+        return LoanSummaryData.builder().currency(currencyData).build();
     }
 }

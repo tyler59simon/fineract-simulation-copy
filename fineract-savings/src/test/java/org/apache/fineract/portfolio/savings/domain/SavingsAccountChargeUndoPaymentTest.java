@@ -31,6 +31,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
@@ -40,6 +41,7 @@ import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.portfolio.charge.domain.Charge;
 import org.apache.fineract.portfolio.charge.domain.ChargeCalculationType;
 import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
+import org.apache.fineract.portfolio.savings.SavingsApiConstants;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -216,7 +218,7 @@ class SavingsAccountChargeUndoPaymentTest {
         final SavingsAccountTransaction closingPayment = pay(account, charge, 2L, "5.00");
         pay(account, charge, 3L, "10.00");
 
-        assertThatThrownBy(() -> account.undoTransaction(closingPayment, false)).isInstanceOf(PlatformApiDataValidationException.class)
+        assertThatThrownBy(() -> account.undoTransaction(closingPayment)).isInstanceOf(PlatformApiDataValidationException.class)
                 .satisfies(e -> assertThat(((PlatformApiDataValidationException) e).getErrors().get(0).getUserMessageGlobalisationCode())
                         .endsWith("transaction.undo.recurring.charge.has.later.transactions"));
 
@@ -233,12 +235,12 @@ class SavingsAccountChargeUndoPaymentTest {
         final SavingsAccountTransaction closingPayment = pay(account, charge, 2L, "5.00");
         final SavingsAccountTransaction openCyclePayment = pay(account, charge, 3L, "10.00");
 
-        account.undoTransaction(openCyclePayment, false);
+        account.undoTransaction(openCyclePayment);
 
         assertThat(charge.getAmountOutstanding(currency).getAmount()).isEqualByComparingTo(FEE);
         assertThat(charge.getDueDate()).isEqualTo(DUE_DATE.plusWeeks(1));
 
-        account.undoTransaction(closingPayment, false);
+        account.undoTransaction(closingPayment);
 
         assertThat(amountPaid(charge)).isEqualByComparingTo("40.00");
         assertThat(charge.getAmountOutstanding(currency).getAmount()).isEqualByComparingTo("5.00");
@@ -252,7 +254,7 @@ class SavingsAccountChargeUndoPaymentTest {
         final SavingsAccountTransaction earlierPayment = pay(account, charge, 1L, "3.00");
         pay(account, charge, 2L, "7.00");
 
-        account.undoTransaction(earlierPayment, false);
+        account.undoTransaction(earlierPayment);
 
         assertThat(amountPaid(charge)).isEqualByComparingTo("7.00");
         assertThat(charge.getAmountOutstanding(currency).getAmount()).isEqualByComparingTo("38.00");
@@ -266,7 +268,7 @@ class SavingsAccountChargeUndoPaymentTest {
         final SavingsAccountTransaction waiver = transaction(account, charge, 1L, charge.waive(currency), true);
         pay(account, charge, 2L, "5.00");
 
-        assertThatThrownBy(() -> account.undoTransaction(waiver, false)).isInstanceOf(PlatformApiDataValidationException.class);
+        assertThatThrownBy(() -> account.undoTransaction(waiver)).isInstanceOf(PlatformApiDataValidationException.class);
 
         assertThat(charge.getAmountOutstanding(currency).getAmount()).isEqualByComparingTo("40.00");
         assertThat(charge.getDueDate()).isEqualTo(DUE_DATE.plusWeeks(1));
@@ -280,9 +282,9 @@ class SavingsAccountChargeUndoPaymentTest {
         final SavingsAccountTransaction secondCycleBackdated = pay(account, charge, 2L, "45.00");
         account.transactions.add(firstCycle);
 
-        assertThatThrownBy(() -> account.undoTransaction(firstCycle, false)).isInstanceOf(PlatformApiDataValidationException.class);
+        assertThatThrownBy(() -> account.undoTransaction(firstCycle)).isInstanceOf(PlatformApiDataValidationException.class);
 
-        account.undoTransaction(secondCycleBackdated, false);
+        account.undoTransaction(secondCycleBackdated);
 
         assertThat(charge.getAmountOutstanding(currency).getAmount()).isEqualByComparingTo(FEE);
         assertThat(charge.getDueDate()).isEqualTo(DUE_DATE.plusWeeks(1));
@@ -334,7 +336,11 @@ class SavingsAccountChargeUndoPaymentTest {
         when(chargeDefinition.feeInterval()).thenReturn(1);
         final SavingsAccount savingsAccount = mock(SavingsAccount.class);
         when(savingsAccount.getCurrency()).thenReturn(currency);
-        return SavingsAccountCharge.createNew(savingsAccount, chargeDefinition, FEE, DUE_DATE, null, 1);
+        final JsonCommand command = mock(JsonCommand.class);
+        when(command.bigDecimalValueOfParameterNamed(SavingsApiConstants.amountParamName)).thenReturn(FEE);
+        when(command.localDateValueOfParameterNamed(SavingsApiConstants.dueAsOfDateParamName)).thenReturn(DUE_DATE);
+        when(command.integerValueOfParameterNamed(SavingsApiConstants.feeIntervalParamName)).thenReturn(1);
+        return SavingsAccountCharge.createNewFromJson(savingsAccount, chargeDefinition, command);
     }
 
     private Money money(final String amount) {
