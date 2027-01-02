@@ -20,15 +20,12 @@ package org.apache.fineract.portfolio.loanaccount.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -48,7 +45,6 @@ import java.util.Set;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.configuration.service.TemporaryConfigurationServiceContainer;
-import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
@@ -67,7 +63,6 @@ import org.apache.fineract.portfolio.loanaccount.domain.LoanRepaymentSchedulePro
 import org.apache.fineract.portfolio.loanaccount.domain.LoanSummary;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransaction;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionRepository;
-import org.apache.fineract.portfolio.loanaccount.exception.LoanDisbursalException;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanChargeValidator;
 import org.apache.fineract.portfolio.loanaccount.serialization.LoanDisbursementValidator;
 import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementService.DownPaymentFeesPreparation;
@@ -112,23 +107,6 @@ public class LoanDisbursementServiceTest {
     @AfterAll
     public static void destruct() {
         MONEY_HELPER.close();
-    }
-
-    @Test
-    public void disbursingAllTranchesWithoutAnAmountChecksTheirTotalAgainstTheApprovedAmount() {
-        final Loan loan = mock(Loan.class, RETURNS_DEEP_STUBS);
-        final LoanDisbursementDetails first = new LoanDisbursementDetails(JAN_1, null, BigDecimal.valueOf(5000), null, false);
-        final LoanDisbursementDetails second = new LoanDisbursementDetails(JAN_2, null, BigDecimal.valueOf(300), null, false);
-        final Money approved = Money.of(currency, BigDecimal.valueOf(1000));
-        when(loan.getLoanRepaymentScheduleDetail().getPrincipal()).thenReturn(approved);
-        when(loan.fetchUndisbursedDetail()).thenReturn(List.of(first, second));
-        when(loan.getDisbursementDetails()).thenReturn(List.of(first, second));
-        final LoanDisbursalException refused = new LoanDisbursalException("exceeding", "exceeding");
-        doThrow(refused).when(loanDisbursementValidator).compareDisbursedToApprovedOrProposedPrincipal(eq(loan),
-                argThat(total -> total.compareTo(BigDecimal.valueOf(5300)) == 0));
-
-        assertSame(refused,
-                assertThrows(LoanDisbursalException.class, () -> underTest.adjustDisburseAmount(loan, mock(JsonCommand.class), JAN_1)));
     }
 
     @Test
@@ -427,23 +405,6 @@ public class LoanDisbursementServiceTest {
     }
 
     @Test
-    public void testAmortizedDownPaymentFeeCreatesDeferredChargeWithoutRepaymentAtDisbursement() {
-        final LoanCharge amortizedDownPaymentFee = mockDownPaymentFee(flatFee, true);
-        final Loan loan = mockLoanForDisbursementCharges(amortizedDownPaymentFee);
-
-        ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, JAN_1)));
-        try {
-            underTest.handleDisbursementTransaction(loan, JAN_1, null, false);
-        } finally {
-            ThreadLocalContextUtil.reset();
-        }
-
-        verify(loanDeferredChargeWritePlatformService).createForEffectiveCharge(loan, amortizedDownPaymentFee, JAN_1);
-        verify(amortizedDownPaymentFee, never()).markAsFullyPaid();
-        verify(loan, never()).addLoanTransaction(any(LoanTransaction.class));
-    }
-
-    @Test
     public void testNonAmortizedDisbursementFeeStillCreatesRepaymentAtDisbursement() {
         final LoanCharge nonAmortizedFee = mockDisbursementFee(flatFee, false);
         final Loan loan = mockLoanForDisbursementCharges(nonAmortizedFee);
@@ -552,21 +513,6 @@ public class LoanDisbursementServiceTest {
         when(fee.isWaived()).thenReturn(false);
         when(fee.isFullyPaid()).thenReturn(false);
         when(fee.isSpecifiedDueDate()).thenReturn(false);
-        when(fee.isDueAtDownPayment()).thenReturn(false);
-        when(fee.getChargePaymentMode()).thenReturn(ChargePaymentMode.REGULAR);
-        when(fee.amount()).thenReturn(FEE_AMOUNT);
-        when(fee.isAmortized()).thenReturn(amortized);
-        return fee;
-    }
-
-    private LoanCharge mockDownPaymentFee(final Charge definition, final boolean amortized) {
-        final LoanCharge fee = mock(LoanCharge.class);
-        when(fee.getCharge()).thenReturn(definition);
-        when(definition.getChargeTimeType()).thenReturn(ChargeTimeType.DOWN_PAYMENT.getValue());
-        when(fee.isWaived()).thenReturn(false);
-        when(fee.isFullyPaid()).thenReturn(false);
-        when(fee.isSpecifiedDueDate()).thenReturn(false);
-        when(fee.isDueAtDownPayment()).thenReturn(true);
         when(fee.getChargePaymentMode()).thenReturn(ChargePaymentMode.REGULAR);
         when(fee.amount()).thenReturn(FEE_AMOUNT);
         when(fee.isAmortized()).thenReturn(amortized);

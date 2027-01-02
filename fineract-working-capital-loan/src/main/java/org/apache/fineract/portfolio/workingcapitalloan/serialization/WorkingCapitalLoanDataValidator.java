@@ -1317,8 +1317,7 @@ public class WorkingCapitalLoanDataValidator {
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
                 .resource(WorkingCapitalLoanConstants.RESOURCE_NAME);
 
-        // A charged-off loan stays active, so it accepts a chargeback. A paid off loan (closed or overpaid) accepts one
-        // too, and its schedules continue on the chargeback date. A written-off loan does not.
+        // Charged-off loans stay active and take chargebacks; written-off loans are closed and do not.
         final LoanStatus loanStatus = loan.getLoanStatus();
         if (!(LoanStatus.ACTIVE.equals(loanStatus) || LoanStatus.CLOSED_OBLIGATIONS_MET.equals(loanStatus)
                 || LoanStatus.OVERPAID.equals(loanStatus))) {

@@ -28,14 +28,12 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.codes.data.CodeValueData;
 import org.apache.fineract.infrastructure.codes.service.CodeValueReadPlatformService;
-import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.portfolio.client.api.ClientApiConstants;
 import org.apache.fineract.portfolio.common.service.CommonEnumerations;
-import org.apache.fineract.portfolio.interestratechart.InterestRateChartApiConstants;
 import org.apache.fineract.portfolio.interestratechart.data.InterestIncentiveData;
 import org.apache.fineract.portfolio.interestratechart.data.InterestRateChartData;
 import org.apache.fineract.portfolio.interestratechart.data.InterestRateChartSlabData;
@@ -70,8 +68,6 @@ public class InterestRateChartReadServiceImpl implements InterestRateChartReadSe
 
     @Override
     public Collection<InterestRateChartData> retrieveAllWithSlabs(Long productId) {
-        new DataValidatorBuilder().resource(InterestRateChartApiConstants.INTERESTRATE_CHART_RESOURCE_NAME)
-                .parameter(InterestRateChartApiConstants.productIdParamName).value(productId).notNull().throwValidationErrors();
         String sql = "select " + chartExtractor.schema() + """
                  where sp.id = ? order by irc.id, \
                 CASE \
@@ -84,7 +80,8 @@ public class InterestRateChartReadServiceImpl implements InterestRateChartReadSe
                 WHEN NOT irc.is_primary_grouping_by_amount then ircd.amount_range_to \
                 END""";
 
-        return queryChartsWithSlabs(sql, productId);
+        return jdbcTemplate.query(con -> con.prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE),
+                ps -> ps.setLong(1, productId), chartExtractor);
 
     }
 
@@ -108,17 +105,12 @@ public class InterestRateChartReadServiceImpl implements InterestRateChartReadSe
     @Override
     public InterestRateChartData retrieveOneWithSlabs(Long chartId) {
         final String sql = "select " + chartExtractor.schema() + " where irc.id = ? order by ircd.id asc";
-        Collection<InterestRateChartData> chartDatas = queryChartsWithSlabs(sql, chartId);
+        Collection<InterestRateChartData> chartDatas = jdbcTemplate.query(sql, chartExtractor, new Object[] { chartId }); // NOSONAR
         if (chartDatas == null || chartDatas.isEmpty()) {
             throw new InterestRateChartNotFoundException(chartId);
         }
 
         return chartDatas.iterator().next();
-    }
-
-    private Collection<InterestRateChartData> queryChartsWithSlabs(String sql, long id) {
-        return jdbcTemplate.query(con -> con.prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE),
-                ps -> ps.setLong(1, id), chartExtractor);
     }
 
     @Override
