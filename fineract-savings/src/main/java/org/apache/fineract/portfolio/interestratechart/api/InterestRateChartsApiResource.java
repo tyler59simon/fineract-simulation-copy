@@ -20,7 +20,6 @@
 package org.apache.fineract.portfolio.interestratechart.api;
 
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -85,9 +84,7 @@ public class InterestRateChartsApiResource {
             """)
     @AlternativeOperationId("retrieveAll_26")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = InterestRateChartsApiResourceSwagger.GetInterestRateChartsResponse.class))))
-    @ApiResponse(responseCode = "400", description = "Missing required productId query parameter")
-    public Collection<InterestRateChartData> retrieveAll(
-            @QueryParam("productId") @Parameter(required = true, description = "Deposit product ID") final Long productId) {
+    public Collection<InterestRateChartData> retrieveAll(@QueryParam("productId") final Long productId) {
 
         return chartReadPlatformService.retrieveAllWithSlabs(productId);
     }

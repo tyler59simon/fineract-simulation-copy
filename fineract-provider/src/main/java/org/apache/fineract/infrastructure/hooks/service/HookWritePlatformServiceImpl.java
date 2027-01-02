@@ -19,7 +19,6 @@
 package org.apache.fineract.infrastructure.hooks.service;
 
 import static org.apache.fineract.infrastructure.hooks.api.HookApiConstants.contentTypeName;
-import static org.apache.fineract.infrastructure.hooks.api.HookApiConstants.isSecretField;
 import static org.apache.fineract.infrastructure.hooks.api.HookApiConstants.payloadURLName;
 import static org.apache.fineract.infrastructure.hooks.api.HookApiConstants.webTemplateName;
 
@@ -43,7 +42,6 @@ import org.apache.fineract.infrastructure.core.domain.AbstractPersistableCustom;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
-import org.apache.fineract.infrastructure.core.service.StringUtil;
 import org.apache.fineract.infrastructure.hooks.data.HookCreateRequest;
 import org.apache.fineract.infrastructure.hooks.data.HookCreateResponse;
 import org.apache.fineract.infrastructure.hooks.data.HookDeleteRequest;
@@ -160,7 +158,7 @@ public class HookWritePlatformServiceImpl implements HookWritePlatformService {
             if (Objects.nonNull(request.getConfig()) && !request.getConfig().isEmpty()) {
                 changes.put(HookUpdateRequest.Fields.config, request.getConfig());
 
-                hook.setConfig(assembleConfig(keepStoredSecrets(request.getConfig(), hook.getConfig()), hook.getTemplate()));
+                hook.setConfig(assembleConfig(request.getConfig(), hook.getTemplate()));
                 hook.getConfig().forEach(hookConfiguration -> hookConfiguration.setHook(hook));
                 validatePayloadUrl(hook.getConfig());
             }
@@ -188,7 +186,7 @@ public class HookWritePlatformServiceImpl implements HookWritePlatformService {
             this.hookRepository.delete(hook);
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.unknown.data.integrity.issue",
-                    "Unknown data integrity issue with resource.", e);
+                    "Unknown data integrity issue with resource: " + e.getMostSpecificCause(), e);
         }
         return HookDeleteResponse.builder().resourceId(request.getId()).build();
     }
@@ -201,24 +199,6 @@ public class HookWritePlatformServiceImpl implements HookWritePlatformService {
         }
 
         return template;
-    }
-
-    /**
-     * Keeps a stored value when the request sends back its masked form.
-     */
-    static Map<String, String> keepStoredSecrets(final Map<String, String> requested, final Set<HookConfiguration> stored) {
-        final Map<String, String> config = new HashMap<>(requested);
-        for (final HookConfiguration storedField : stored) {
-            final String fieldName = storedField.getFieldName();
-            final String storedValue = storedField.getFieldValue();
-            if (storedValue == null || !isSecretField(fieldName)) {
-                continue;
-            }
-            config.replaceAll((name, value) -> name.equalsIgnoreCase(fieldName) && Objects.equals(value, StringUtil.maskValue(storedValue))
-                    ? storedValue
-                    : value);
-        }
-        return config;
     }
 
     private Set<HookConfiguration> assembleConfig(final Map<String, String> hookConfig, final HookTemplate template) {
@@ -322,6 +302,7 @@ public class HookWritePlatformServiceImpl implements HookWritePlatformService {
             return new PlatformDataIntegrityException("error.msg.hook.duplicate.name", "A hook with name '" + name + "' already exists",
                     "name", name);
         }
-        return ErrorHandler.getMappable(dve, "error.msg.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        return ErrorHandler.getMappable(dve, "error.msg.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

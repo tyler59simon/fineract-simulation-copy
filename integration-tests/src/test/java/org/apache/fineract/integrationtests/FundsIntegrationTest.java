@@ -45,6 +45,12 @@ public class FundsIntegrationTest extends FeignIntegrationTest {
     }
 
     @Test
+    public void testCreateFund() {
+        final Long fundID = createFund(validFund());
+        Assertions.assertNotNull(fundID);
+    }
+
+    @Test
     public void testCreateFundWithEmptyName() {
         CallFailedRuntimeException exception = fundHelper
                 .createFundExpectingError(new FundRequest().externalId(UUID.randomUUID().toString()));
@@ -91,6 +97,17 @@ public class FundsIntegrationTest extends FeignIntegrationTest {
         CallFailedRuntimeException exception = fundHelper.createFundExpectingError(
                 new FundRequest().name(Utils.uniqueRandomStringGenerator("", 10)).externalId(Utils.randomStringGenerator("fund-", 120)));
         Assertions.assertEquals(400, exception.getStatus());
+    }
+
+    @Test
+    public void testRetrieveFund() {
+        FundRequest fund = validFund();
+        final Long fundID = createFund(fund);
+        Assertions.assertNotNull(fundID);
+
+        FundData retrieved = fundHelper.retrieveFund(fundID);
+
+        Assertions.assertEquals(fund.getName(), retrieved.getName());
     }
 
     @Test

@@ -265,13 +265,6 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
                 }
             }
 
-            if (changes.containsKey("currencyCode")) {
-                // A request can change the currency without charges. Thus, the attached charges must also have the new
-                // currency.
-                final String loanProductCurrencyCode = product.getCurrency().getCode();
-                product.getCharges().forEach(charge -> validateChargeCurrency(charge, loanProductCurrencyCode));
-            }
-
             validateDownPaymentCharges(product);
 
             if (changes.containsKey("paymentAllocation")) {
@@ -389,9 +382,14 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
         });
     }
 
-    private List<Charge> assembleListOfProductCharges(final JsonCommand command, final String loanProductCurrencyCode) {
+    private List<Charge> assembleListOfProductCharges(final JsonCommand command, final String currencyCode) {
 
         final List<Charge> charges = new ArrayList<>();
+
+        String loanProductCurrencyCode = command.stringValueOfParameterNamed("currencyCode");
+        if (loanProductCurrencyCode == null) {
+            loanProductCurrencyCode = currencyCode;
+        }
 
         if (command.parameterExists("charges")) {
             final JsonArray chargesArray = command.arrayOfParameterNamed("charges");
@@ -403,7 +401,11 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
                         final Long id = jsonObject.get("id").getAsLong();
 
                         final Charge charge = this.chargeRepository.findOneWithNotFoundDetection(id);
-                        validateChargeCurrency(charge, loanProductCurrencyCode);
+
+                        if (!loanProductCurrencyCode.equals(charge.getCurrencyCode())) {
+                            final String errorMessage = "Charge and Loan Product must have the same currency.";
+                            throw new InvalidCurrencyException("charge", "attach.to.loan.product", errorMessage);
+                        }
                         charges.add(charge);
                     }
                 }
@@ -411,13 +413,6 @@ public class LoanProductWritePlatformServiceJpaRepositoryImpl implements LoanPro
         }
 
         return charges;
-    }
-
-    private void validateChargeCurrency(final Charge charge, final String loanProductCurrencyCode) {
-        if (!loanProductCurrencyCode.equals(charge.getCurrencyCode())) {
-            final String errorMessage = "Charge and Loan Product must have the same currency.";
-            throw new InvalidCurrencyException("charge", "attach.to.loan.product", errorMessage);
-        }
     }
 
     private List<Rate> assembleListOfProductRates(final JsonCommand command) {
