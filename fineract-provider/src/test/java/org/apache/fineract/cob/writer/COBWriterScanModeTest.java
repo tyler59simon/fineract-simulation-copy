@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
-import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -204,8 +204,7 @@ class COBWriterScanModeTest {
         // error on their locks would have let inline COB close them for this date before the step closed them again.
         assertThat(lockingService.errorsRecordedFor()).containsExactly(2L);
         Map<String, Object> lock = jdbc.queryForMap("select error, stacktrace from cob_probe_lock where loan_id = 2");
-        assertThat((String) lock.get("error")).startsWith("Loan (id: 2) writing is failed: ")
-                .contains("business step failed for account 2");
+        assertThat(lock.get("error")).isEqualTo("Loan (id: 2) writing is failed");
         assertThat((String) lock.get("stacktrace")).contains("business step failed for account 2");
     }
 
@@ -251,7 +250,7 @@ class COBWriterScanModeTest {
         assertThat(result.getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(lockedAccountIds()).containsExactly(2L);
         assertThat(jdbc.queryForObject("select error from cob_probe_lock where loan_id = 2", String.class))
-                .startsWith("Loan (id: 2) writing is failed: ");
+                .isEqualTo("Loan (id: 2) writing is failed");
     }
 
     @Test
@@ -287,8 +286,7 @@ class COBWriterScanModeTest {
         // Account 2 is skipped; account 3 then exceeds the skip limit, which Batch reports to no item listener.
         for (Long id : List.of(2L, 3L)) {
             Map<String, Object> lock = jdbc.queryForMap("select error, stacktrace from cob_probe_lock where loan_id = ?", id);
-            assertThat((String) lock.get("error")).startsWith("Loan (id: " + id + ") writing is failed: ")
-                    .contains("business step failed for account " + id);
+            assertThat(lock.get("error")).isEqualTo("Loan (id: " + id + ") writing is failed");
             assertThat((String) lock.get("stacktrace")).startsWith(BusinessStepException.class.getName())
                     .contains("business step failed for account " + id);
         }
@@ -362,8 +360,7 @@ class COBWriterScanModeTest {
         }
 
         @Override
-        public <T extends COBBusinessStep<S>, S extends AbstractPersistableCustom<Long>> S run(SortedMap<Long, String> executionMap,
-                S item) {
+        public <T extends COBBusinessStep<S>, S extends AbstractPersistableCustom<Long>> S run(TreeMap<Long, String> executionMap, S item) {
             return participating.execute(status -> {
                 CobProbeAccount account = (CobProbeAccount) item;
                 beforeRun.accept(account);
@@ -378,7 +375,7 @@ class COBWriterScanModeTest {
 
         @Override
         public <T extends COBBusinessStep<S>, S extends AbstractPersistableCustom<Long>> Set<BusinessStepNameAndOrder> getCOBBusinessSteps(
-                Class<T> businessStepClass, String cobJobName, boolean logStepConfiguration) {
+                Class<T> businessStepClass, String cobJobName) {
             throw new UnsupportedOperationException();
         }
     }
