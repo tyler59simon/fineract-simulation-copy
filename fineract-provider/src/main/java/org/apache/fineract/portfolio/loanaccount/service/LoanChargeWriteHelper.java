@@ -27,6 +27,10 @@ import org.apache.fineract.portfolio.account.data.PortfolioAccountData;
 import org.apache.fineract.portfolio.account.service.AccountAssociationsReadPlatformService;
 import org.apache.fineract.portfolio.charge.domain.Charge;
 import org.apache.fineract.portfolio.charge.exception.LoanChargeNotFoundException;
+import org.apache.fineract.portfolio.client.domain.Client;
+import org.apache.fineract.portfolio.client.exception.ClientNotActiveException;
+import org.apache.fineract.portfolio.group.domain.Group;
+import org.apache.fineract.portfolio.group.exception.GroupNotActiveException;
 import org.apache.fineract.portfolio.loanaccount.data.ScheduleGeneratorDTO;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanAccountService;
@@ -54,6 +58,21 @@ public class LoanChargeWriteHelper {
     private final LoanAccountService loanAccountService;
     private final LoanChargeService loanChargeService;
     private final LoanDeferredChargeWritePlatformService loanDeferredChargeWritePlatformService;
+
+    public void checkClientOrGroupActive(final Loan loan) {
+        final Client client = loan.client();
+        if (client != null) {
+            if (client.isNotActive()) {
+                throw new ClientNotActiveException(client.getId());
+            }
+        }
+        final Group group = loan.group();
+        if (group != null) {
+            if (group.isNotActive()) {
+                throw new GroupNotActiveException(group.getId());
+            }
+        }
+    }
 
     public LoanCharge retrieveLoanChargeBy(final Long loanId, final Long loanChargeId) {
         final LoanCharge loanCharge = this.loanChargeRepository.findById(loanChargeId)
@@ -87,13 +106,9 @@ public class LoanChargeWriteHelper {
 
         // Specified-due-date amortized charges become effective on add when due ≤ business date, but only on a
         // disbursed loan; charges added earlier get their deferral at disbursement. Future due dates wait until due.
-        // Down payment fees of a disbursed tranche also become effective on add, for example when the disbursement
-        // skipped the fee. Disbursement / tranche charges, and the down payment fees of a tranche that is not disbursed
-        // yet, are created at disbursement instead.
+        // Disbursement / tranche charges are created at disbursement instead.
         final LoanStatus status = loan.getStatus();
-        final boolean isEffectiveOnAdd = loanCharge.isSpecifiedDueDate()
-                || (loanCharge.isDueAtDownPayment() && !loanCharge.isDownPaymentFeeAwaitingDisbursement());
-        if (isEffectiveOnAdd && (status.isActive() || status.isOverpaid() || status.isClosedObligationsMet())) {
+        if (loanCharge.isSpecifiedDueDate() && (status.isActive() || status.isOverpaid() || status.isClosedObligationsMet())) {
             loanDeferredChargeWritePlatformService.createForEffectiveCharge(loan, loanCharge, loanCharge.getDueLocalDate());
         }
 
@@ -103,15 +118,13 @@ public class LoanChargeWriteHelper {
         final boolean accrualEnabledForActiveStatus = configurationDomainService.isAllowCashAndNonCashAccrual()
                 ? loan.isNoneOrCashOrUpfrontAccrualAccountingEnabledOnLoanProduct()
                 : loan.isUpfrontAccrualAccountingEnabledOnLoanProduct();
-        // Charge amortization is progressive-only; handleChargeAppliedTransaction returns null for progressive loans,
-        // so the amortized guard below is not reached for those products. Kept for non-progressive / upfront paths.
-        if (!loanCharge.isAmortized() && ((loan.getStatus().isActive() && accrualEnabledForActiveStatus) || loan.getStatus().isOverpaid()
-                || loan.getStatus().isClosedObligationsMet())) {
+        if ((loan.getStatus().isActive() && accrualEnabledForActiveStatus) || loan.getStatus().isOverpaid()
+                || loan.getStatus().isClosedObligationsMet()) {
             final LoanTransaction applyLoanChargeTransaction = loanChargeService.handleChargeAppliedTransaction(loan, loanCharge, null);
             if (applyLoanChargeTransaction != null) {
                 loanAccrualsProcessingService.postChargeAccrual(applyLoanChargeTransaction);
             }
-        } else if (!loanCharge.isAmortized() && configurationDomainService.isImmediateChargeAccrualPostMaturityEnabled()
+        } else if (configurationDomainService.isImmediateChargeAccrualPostMaturityEnabled()
                 && DateUtils.getBusinessLocalDate().isAfter(loan.getMaturityDate())
                 && !loanAccrualsProcessingService.isRealTimeChargeAccrualApplicable(loan)) {
             loanAccrualsProcessingService.postChargeAccrual(loanChargeService.createChargeAppliedTransaction(loan, loanCharge, null));

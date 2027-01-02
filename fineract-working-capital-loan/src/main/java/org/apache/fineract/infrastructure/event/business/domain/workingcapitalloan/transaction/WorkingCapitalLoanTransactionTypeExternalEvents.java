@@ -38,7 +38,6 @@ public final class WorkingCapitalLoanTransactionTypeExternalEvents {
         register(LoanTransactionType.PAYOUT_REFUND, WorkingCapitalLoanPayoutRefundTransactionBusinessEvent.class);
         register(LoanTransactionType.GOODWILL_CREDIT, WorkingCapitalLoanGoodwillCreditTransactionBusinessEvent.class);
         register(LoanTransactionType.CREDIT_BALANCE_REFUND, WorkingCapitalLoanCreditBalanceRefundTransactionBusinessEvent.class);
-        register(LoanTransactionType.CHARGEBACK, WorkingCapitalLoanChargebackTransactionBusinessEvent.class);
         register(LoanTransactionType.RECOVERY_REPAYMENT, WorkingCapitalLoanRecoveryPaymentTransactionBusinessEvent.class);
         register(LoanTransactionType.ACCRUAL, WorkingCapitalLoanAccrualTransactionBusinessEvent.class);
         register(LoanTransactionType.ACCRUAL_ADJUSTMENT, WorkingCapitalLoanAccrualAdjustmentTransactionBusinessEvent.class);

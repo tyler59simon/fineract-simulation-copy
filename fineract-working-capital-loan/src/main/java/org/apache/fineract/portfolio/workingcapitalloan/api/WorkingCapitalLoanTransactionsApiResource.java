@@ -78,25 +78,14 @@ public class WorkingCapitalLoanTransactionsApiResource {
 
     private static final String RESOURCE_NAME_FOR_PERMISSIONS = WorkingCapitalLoanConstants.WCL_RESOURCE_NAME;
 
-    private static final String TRANSACTION_COMMAND_DESCRIPTION = "Supported command query parameter: adjust, adjustByDelta, chargeback, discountFee, discountFeeAdjustment, undo. "
+    private static final String TRANSACTION_COMMAND_DESCRIPTION = "Supported command query parameter: adjust, adjustByDelta, discountFee, discountFeeAdjustment, undo. "
             + "The command value is case-insensitive and hyphens are ignored, e.g. chargeOff, chargeoff and charge-off are equivalent.\n\n"
             + "adjust and adjustByDelta reverse the transaction and book a replacement for the new amount, linked to it. Set externalId in "
             + "the body to the adjusted transaction's own external id and the replacement inherits it: the external id is removed from the "
             + "reversed transaction and points to the replacement afterwards. A full reversal (new amount 0) books no replacement and "
             + "leaves the external id on the reversed transaction.\n\n"
             + "undo, adjust and adjustByDelta on a transaction that is already reversed fail with 403 "
-            + "error.msg.wc.loan.transaction.already.undone.\n\n"
-            + "undo of a credit balance refund restores the refunded overpayment; a loan that the refund closed becomes overpaid again. "
-            + "adjust and adjustByDelta do not support a credit balance refund.\n\n"
-            + "chargeback books a CHARGEBACK of transactionAmount against the repayment in the path, on the business date. An "
-            + "overpayment pays the chargeback back first and the rest is owed again; a closed or overpaid loan reopens when an amount "
-            + "is owed again. The credit allocation rule of the loan controls the split. With PRINCIPAL_ONLY, or without a rule, the "
-            + "full amount is principal. With RULE_BASED the chargeback takes back the principal, fees and penalties that the repayment "
-            + "paid, in the order of the rule; the fees and penalties are due again on their original charges and are not accrued "
-            + "again. A chargeback after the maturity date extends the amortization schedule to its date and "
-            + "starts a new delinquency range period and a new breach period on that date. The "
-            + "chargebacks of one repayment cannot exceed its amount. A repayment that has an active "
-            + "chargeback cannot be undone or adjusted until the chargeback is undone.";
+            + "error.msg.wc.loan.transaction.already.undone.";
 
     private static final String TRANSACTION_COMMAND_BY_ID_DESCRIPTION = TRANSACTION_COMMAND_DESCRIPTION
             + " A command sent by numeric transaction id is not retried for that error: the same id stays reversed.";
@@ -425,9 +414,6 @@ public class WorkingCapitalLoanTransactionsApiResource {
         } else if (WorkingCapitalLoanCommandParameterUtil.is(commandParam,
                 WorkingCapitalLoanConstants.DISCOUNT_FEE_ADJUSTMENT_LOAN_COMMAND)) {
             commandRequest = builder.discountFeeAdjustmentWorkingCapitalLoanTransaction(resolvedLoanId,
-                    resolveTransactionId(resolvedLoanId, transactionId, transactionExternalId)).build();
-        } else if (WorkingCapitalLoanCommandParameterUtil.is(commandParam, WorkingCapitalLoanConstants.CHARGEBACK_COMMAND)) {
-            commandRequest = builder.chargebackWorkingCapitalLoanTransaction(resolvedLoanId,
                     resolveTransactionId(resolvedLoanId, transactionId, transactionExternalId)).build();
         } else if (WorkingCapitalLoanCommandParameterUtil.is(commandParam, WorkingCapitalLoanConstants.ADJUST_COMMAND)) {
             commandRequest = (transactionId != null

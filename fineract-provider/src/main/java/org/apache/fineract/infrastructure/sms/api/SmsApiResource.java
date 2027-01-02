@@ -91,7 +91,6 @@ public class SmsApiResource {
     @Operation(summary = "Retrieve a SMS message", operationId = "retrieveOneSms")
     @AlternativeOperationId("retrieveOne_6")
     public SmsData retrieveOne(@PathParam("resourceId") final Long resourceId) {
-        context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
         return readPlatformService.retrieveOne(resourceId);
     }
 
@@ -101,7 +100,7 @@ public class SmsApiResource {
     public Page<SmsData> retrieveAllSmsByStatus(@PathParam("campaignId") final Long campaignId,
             @BeanParam SmsRequestParam smsRequestParam) {
         context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
-        final SearchParameters searchParameters = SearchParameters.builder().limit(SearchParameters.pageLimit(smsRequestParam.getLimit()))
+        final SearchParameters searchParameters = SearchParameters.builder().limit(smsRequestParam.getLimit())
                 .offset(smsRequestParam.getOffset()).orderBy(smsRequestParam.getOrderBy()).sortOrder(smsRequestParam.getSortOrder())
                 .build();
 

@@ -27,7 +27,6 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -43,6 +42,7 @@ import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRu
 import org.apache.fineract.infrastructure.core.exception.PlatformServiceUnavailableException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
+import org.apache.fineract.infrastructure.event.business.domain.loan.LoanAdjustTransactionBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanBalanceChangedBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.LoanChargebackTransactionBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.loan.transaction.LoanTransactionBusinessEvent;
@@ -129,9 +129,7 @@ public class LoanTransactionWritePlatformServiceImpl implements LoanTransactionW
     public CommandProcessingResult makeGLIMLoanRepayment(final Long loanId, final JsonCommand command) {
         final Long parentLoanId = loanId;
 
-        if (!glimRepository.existsById(parentLoanId)) {
-            throw new NoSuchElementException("No value present");
-        }
+        glimRepository.findById(parentLoanId).orElseThrow();
 
         JsonArray repayments = command.arrayOfParameterNamed("formDataArray");
         JsonCommand childCommand;
@@ -245,7 +243,7 @@ public class LoanTransactionWritePlatformServiceImpl implements LoanTransactionW
         // disable all active standing orders linked to this loan if status changes to closed
         loanAccountDomainService.disableStandingInstructionsLinkedToClosedLoan(loan);
 
-        loanAccountDomainService.updateAndSavePostDatedChecksForIndividualAccount(loan);
+        loanAccountDomainService.updateAndSavePostDatedChecksForIndividualAccount(loan, newInterestPaymentWaiverTransaction);
         loanAccountDomainService.updateAndSaveLoanCollateralTransactionsForIndividualAccounts(loan, newInterestPaymentWaiverTransaction);
 
         // Finished Notification
@@ -348,6 +346,8 @@ public class LoanTransactionWritePlatformServiceImpl implements LoanTransactionW
         }
         this.loanUtilService.checkClientOrGroupActive(loan);
 
+        businessEventNotifierService.notifyPreBusinessEvent(
+                new LoanAdjustTransactionBusinessEvent(new LoanAdjustTransactionBusinessEvent.Data(transactionToAdjust)));
         if (this.accountTransfersReadPlatformService.isAccountTransfer(transactionId, PortfolioAccountType.LOAN)) {
             throw new GeneralPlatformDomainRuleException("error.msg.loan.transfer.transaction.update.not.allowed",
                     "Loan transaction: " + transactionId + " update not allowed as it involves in account transfer", transactionId);
@@ -778,7 +778,10 @@ public class LoanTransactionWritePlatformServiceImpl implements LoanTransactionW
         // changes to closed
         loanAccountDomainService.disableStandingInstructionsLinkedToClosedLoan(loan);
         //// Mark Post Dated Check as paid., Do we need this for refund?
-        loanAccountDomainService.updateAndSavePostDatedChecksForIndividualAccount(loan);
+        loanAccountDomainService.updateAndSavePostDatedChecksForIndividualAccount(loan, refundTransaction);
+        for (final LoanTransaction derivedTransaction : derivedTransactions) {
+            loanAccountDomainService.updateAndSavePostDatedChecksForIndividualAccount(loan, derivedTransaction);
+        }
         // Collateral management
         loanAccountDomainService.updateAndSaveLoanCollateralTransactionsForIndividualAccounts(loan, refundTransaction);
         for (final LoanTransaction derivedTransaction : derivedTransactions) {
@@ -970,7 +973,7 @@ public class LoanTransactionWritePlatformServiceImpl implements LoanTransactionW
         loanAccountDomainService.setLoanDelinquencyTag(loan, transactionDate);
         loanAccountDomainService.disableStandingInstructionsLinkedToClosedLoan(loan);
 
-        loanAccountDomainService.updateAndSavePostDatedChecksForIndividualAccount(loan);
+        loanAccountDomainService.updateAndSavePostDatedChecksForIndividualAccount(loan, derivedRefundTxn);
         loanAccountDomainService.updateAndSaveLoanCollateralTransactionsForIndividualAccounts(loan, derivedRefundTxn);
 
         loanAccrualsProcessingService.processAccrualsOnInterestRecalculation(loan, loan.isInterestBearingAndInterestRecalculationEnabled(),
