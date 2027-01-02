@@ -36,6 +36,8 @@ public interface TellerWritePlatformService {
      * @param command
      *            the command to create a new teller
      * @return {@code CommandProcessingResult} if successful
+     * @throws org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException
+     * @throws org.apache.fineract.infrastructure.core.exception.InvalidJsonException
      */
     CommandProcessingResult createTeller(JsonCommand command);
 
@@ -47,6 +49,9 @@ public interface TellerWritePlatformService {
      * @param command
      *            the command to modifya new teller
      * @return {@code CommandProcessingResult} if successful
+     * @throws org.apache.fineract.organisation.teller.exception.TellerNotFoundException
+     * @throws org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException
+     * @throws org.apache.fineract.infrastructure.core.exception.InvalidJsonException
      */
     CommandProcessingResult modifyTeller(Long tellerId, JsonCommand command);
 
@@ -56,6 +61,8 @@ public interface TellerWritePlatformService {
      * @param tellerId
      *            the primary key of the teller
      * @return {@code CommandProcessingResult} if successful
+     * @throws org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException
+     * @throws org.apache.fineract.infrastructure.core.exception.InvalidJsonException
      */
     CommandProcessingResult deleteTeller(Long tellerId);
 
@@ -66,6 +73,8 @@ public interface TellerWritePlatformService {
      * @param command
      *            the command to allocate a cashier for a specific teller
      * @return {@code CommandProcessingResult} if successful
+     * @throws org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException
+     * @throws org.apache.fineract.infrastructure.core.exception.InvalidJsonException
      */
     CommandProcessingResult allocateCashierToTeller(Long tellerId, JsonCommand command);
 

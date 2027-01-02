@@ -42,7 +42,6 @@ dependencies {
             'com.google.code.gson:gson',
 
             'org.apache.commons:commons-lang3',
-            'org.apache.commons:commons-collections4',
 
             'org.apache.httpcomponents:httpclient',
 
