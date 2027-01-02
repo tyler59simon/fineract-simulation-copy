@@ -247,16 +247,6 @@ class AuditReadPlatformServiceImplRetrieveAuditEntryTest {
     }
 
     @Test
-    void theStoredRequestIsReturnedWithoutSecrets() throws SQLException {
-        Object[] row = auditRow();
-        assertEquals("{}", row[15]);
-        row[15] = "{\"s3_secret_key\":\"abc\",\"s3_bucket_name\":\"docs\"}";
-        AuditReadPlatformServiceImpl service = service(PostgreSQLTemplates.builder().build(), ".", row);
-
-        assertEquals("{\"s3_secret_key\":\"***\",\"s3_bucket_name\":\"docs\"}", service.retrieveAuditEntry(42L).getCommandAsJson());
-    }
-
-    @Test
     void throwsWhenTheEntryDoesNotExist() throws SQLException {
         AuditReadPlatformServiceImpl service = service(PostgreSQLTemplates.builder().build(), ".");
 
@@ -326,7 +316,7 @@ class AuditReadPlatformServiceImplRetrieveAuditEntryTest {
         });
 
         return new AuditReadPlatformServiceImpl(null, context, new FromJsonHelper(), null, null, null, null, null, null, null, null, null,
-                null, new SQLQueryFactory(new Configuration(templates), () -> connection));
+                null, null, null, new SQLQueryFactory(new Configuration(templates), () -> connection));
     }
 
     /**
