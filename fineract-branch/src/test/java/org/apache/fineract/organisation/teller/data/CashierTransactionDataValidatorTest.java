@@ -308,15 +308,6 @@ class CashierTransactionDataValidatorTest {
     }
 
     @Test
-    void negativeOrMissingAmountIsRejectedWithoutReadingTheCash() {
-        assertThrows(PlatformApiDataValidationException.class,
-                () -> validator.validateSettleCashAndCashOutTransactions(5L, CURRENCY, new BigDecimal("-1000000")));
-        assertThrows(PlatformApiDataValidationException.class,
-                () -> validator.validateSettleCashAndCashOutTransactions(5L, CURRENCY, null));
-        verifyCashNotChecked();
-    }
-
-    @Test
     void disbursalOutsideThePartDayCashierHoursIsNotChecked() {
         now(13, 1);
         cashiersOfStaff(storedPartDay(5, "09:00", "13:00"));

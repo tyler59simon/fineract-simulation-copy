@@ -32,7 +32,6 @@ import org.apache.fineract.integrationtests.client.feign.modules.FeignErrors;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockserver.integration.ClientAndServer;
@@ -45,7 +44,6 @@ import org.mockserver.model.MediaType;
 /**
  * Integration tests for creating and listing SMS campaigns.
  */
-@Tag("exclusive")
 @ExtendWith(MockServerExtension.class)
 @MockServerSettings(ports = { 9191 })
 public class SmsCampaignIntegrationTest extends FeignIntegrationTest {
@@ -78,6 +76,26 @@ public class SmsCampaignIntegrationTest extends FeignIntegrationTest {
         assertEquals(1, FeignErrors.reportedErrors(error).size(), "Should have exactly one error");
         assertEquals("error.msg.sms.campaign.duplicate.name", FeignErrors.firstError(error).userMessageGlobalisationCode(),
                 "Error code should indicate duplicate campaign name");
+    }
+
+    @Test
+    public void testCreateCampaignWithUniqueNameShouldSucceed() {
+        String reportName = "Prospective Clients";
+        long triggerType = 1L;
+        String campaignName1 = "Unique_Campaign_1_" + System.currentTimeMillis();
+        String campaignName2 = "Unique_Campaign_2_" + System.currentTimeMillis();
+
+        // Create first campaign
+        Long firstCampaignId = campaignsHelper.createCampaign(reportName, triggerType, campaignName1);
+        assertNotNull(firstCampaignId, "First campaign should be created successfully");
+
+        // Create second campaign with different name - should succeed
+        Long secondCampaignId = campaignsHelper.createCampaign(reportName, triggerType, campaignName2);
+        assertNotNull(secondCampaignId, "Second campaign with different name should be created successfully");
+
+        // Verify both campaigns exist
+        assertEquals(firstCampaignId, campaignsHelper.retrieveCampaign(firstCampaignId).getId(), "ERROR IN CREATING THE CAMPAIGN");
+        assertEquals(secondCampaignId, campaignsHelper.retrieveCampaign(secondCampaignId).getId(), "ERROR IN CREATING THE CAMPAIGN");
     }
 
     @Test

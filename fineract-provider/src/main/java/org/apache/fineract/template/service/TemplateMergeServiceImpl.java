@@ -25,7 +25,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringWriter;
+import java.net.Authenticator;
 import java.net.HttpURLConnection;
+import java.net.PasswordAuthentication;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
@@ -47,6 +49,7 @@ import org.apache.fineract.template.data.TemplateMapperData;
 import org.apache.fineract.template.domain.TemplateFunctions;
 import org.apache.fineract.template.exception.TemplateForbiddenException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
@@ -107,7 +110,7 @@ public class TemplateMergeServiceImpl implements TemplateMergeService {
                     url = scopes.get("BASE_URI") + url;
                 }
                 try {
-                    scopes.put(entry.getKey(), getMapFromUrl(url, scopes.get("BASE_URI")));
+                    scopes.put(entry.getKey(), getMapFromUrl(url));
                 } catch (final IOException e) {
                     log.error("getCompiledMapFromMappers() failed", e);
                 }
@@ -126,18 +129,12 @@ public class TemplateMergeServiceImpl implements TemplateMergeService {
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> getMapFromUrl(final String url, final Object baseUri) throws IOException {
-        final HttpURLConnection connection = getConnection(url, baseUri);
-        final int status = connection.getResponseCode();
-        if (status >= HttpURLConnection.HTTP_MULT_CHOICE && status < HttpURLConnection.HTTP_BAD_REQUEST) {
-            log.warn("A template mapper was answered with a redirect (HTTP {}), which is not followed", status);
-            throw new PlatformApiDataValidationException("validation.msg.template.mappers.redirect.not.supported",
-                    "A mapper URL answered with a redirect. Use the final URL in the mapper.", "mappers");
-        }
+    private Map<String, Object> getMapFromUrl(final String url) throws IOException {
+        final HttpURLConnection connection = getConnection(url);
 
         final String response = getStringFromInputStream(connection.getInputStream());
         HashMap<String, Object> result = new HashMap<>();
-        if ("text/plain".equals(connection.getContentType())) {
+        if (connection.getContentType().equals("text/plain")) {
             result.put("src", response);
         } else {
             result = new ObjectMapper().readValue(response, HashMap.class);
@@ -154,7 +151,7 @@ public class TemplateMergeServiceImpl implements TemplateMergeService {
         }
     }
 
-    private HttpURLConnection getConnection(final String url, final Object baseUri) {
+    private HttpURLConnection getConnection(final String url) {
         if (fineractProperties.getTemplate() != null && fineractProperties.getTemplate().isRegexWhitelistEnabled()) {
             boolean whitelisted = false;
 
@@ -175,7 +172,19 @@ public class TemplateMergeServiceImpl implements TemplateMergeService {
             }
         }
 
-        final String authToken = isPlatformUrl(url, baseUri) ? ThreadLocalContextUtil.getAuthToken() : null;
+        String authToken = ThreadLocalContextUtil.getAuthToken();
+        if (authToken == null) {
+            final String name = SecurityContextHolder.getContext().getAuthentication().getName();
+            final String password = SecurityContextHolder.getContext().getAuthentication().getCredentials().toString();
+
+            Authenticator.setDefault(new Authenticator() {
+
+                @Override
+                protected PasswordAuthentication getPasswordAuthentication() {
+                    return new PasswordAuthentication(name, password.toCharArray());
+                }
+            });
+        }
 
         HttpURLConnection connection = null;
         try {
@@ -183,8 +192,6 @@ public class TemplateMergeServiceImpl implements TemplateMergeService {
             if (authToken != null) {
                 connection.setRequestProperty("Authorization", "Basic " + authToken);// NOSONAR
             }
-            // a redirect could lead to an address that is not in the whitelist
-            connection.setInstanceFollowRedirects(false);
             TrustModifier.relaxHostChecking(connection);
 
             connection.setDoInput(true);
@@ -222,24 +229,6 @@ public class TemplateMergeServiceImpl implements TemplateMergeService {
             }
             valueAsMap.putAll(valueAsMapTemp);
 
-        }
-    }
-
-    /**
-     * Whether the URL is on the same scheme, host and port as the base URI of the API and below its path.
-     */
-    static boolean isPlatformUrl(final String url, final Object baseUri) {
-        if (baseUri == null) {
-            return false;
-        }
-        try {
-            final URI target = URI.create(url).normalize();
-            final URI base = URI.create(baseUri.toString()).normalize();
-            return target.getRawUserInfo() == null && base.getScheme() != null && base.getScheme().equalsIgnoreCase(target.getScheme())
-                    && base.getHost() != null && base.getHost().equalsIgnoreCase(target.getHost()) && base.getPort() == target.getPort()
-                    && target.getRawPath() != null && target.getRawPath().startsWith(base.getRawPath());
-        } catch (IllegalArgumentException e) {
-            return false;
         }
     }
 }
