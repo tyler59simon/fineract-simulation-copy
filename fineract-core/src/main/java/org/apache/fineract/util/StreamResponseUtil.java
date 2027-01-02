@@ -50,12 +50,7 @@ public final class StreamResponseUtil {
 
             @Override
             public void write(OutputStream out) throws IOException {
-                // The stream belongs to this response once it is handed over: a StreamingOutput is given only the
-                // OutputStream, so nothing downstream holds the source and could close it. Closing it here also
-                // covers a transfer cut short by the client going away.
-                try (InputStream in = content.getStream()) {
-                    in.transferTo(out);
-                }
+                content.getStream().transferTo(out);
             }
         };
 
@@ -88,5 +83,6 @@ public final class StreamResponseUtil {
         private String type;
         private String fileName;
         private String dispositionType;
+        private Long size;
     }
 }

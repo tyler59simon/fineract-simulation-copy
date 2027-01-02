@@ -557,10 +557,7 @@ public final class AccountingConstants {
         SHARES_REFERENCE("shareReferenceId"), //
         SHARES_SUSPENSE("shareSuspenseId"), //
         INCOME_FROM_FEES("incomeFromFeeAccountId"), //
-        SHARES_EQUITY("shareEquityId"), //
-        PAYMENT_CHANNEL_FUND_SOURCE_MAPPING("paymentChannelToFundSourceMappings"), //
-        PAYMENT_TYPE("paymentTypeId"), //
-        FUND_SOURCE("fundSourceAccountId"); //
+        SHARES_EQUITY("shareEquityId"); //
 
         private final String value;
 

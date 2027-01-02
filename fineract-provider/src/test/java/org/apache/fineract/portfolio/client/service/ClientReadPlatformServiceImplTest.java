@@ -50,7 +50,7 @@ import org.apache.fineract.portfolio.client.domain.ClientNonPersonRepositoryWrap
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.portfolio.client.mapper.ClientMapper;
-import org.apache.fineract.portfolio.collateralmanagement.service.ClientCollateralReadService;
+import org.apache.fineract.portfolio.collateralmanagement.domain.ClientCollateralManagementRepositoryWrapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -77,7 +77,7 @@ class ClientReadPlatformServiceImplTest {
     @Mock
     private ColumnValidator columnValidator;
     @Mock
-    private ClientCollateralReadService clientCollateralReadService;
+    private ClientCollateralManagementRepositoryWrapper collateralRepoWrapper;
     @Mock
     private ClientRepositoryWrapper clientRepositoryWrapper;
     @Mock
@@ -102,7 +102,7 @@ class ClientReadPlatformServiceImplTest {
         when(context.officeHierarchy()).thenReturn(mockHierarchy);
         when(clientRepositoryWrapper.getClientByClientIdAndHierarchy(clientId, mockHierarchy + "%")).thenReturn(mockClientEntity);
         when(clientMapper.map(mockClientEntity)).thenReturn(mockClientData);
-        when(clientCollateralReadService.retrieveCollateralDataForClient(clientId)).thenReturn(Collections.emptySet());
+        when(collateralRepoWrapper.getCollateralsPerClient(clientId)).thenReturn(Collections.emptyList());
 
         // Mock the groups query to return an empty list
         when(jdbcTemplate.query(anyString(), any(RowMapper.class), anyLong())).thenReturn(Collections.emptyList());
@@ -142,7 +142,7 @@ class ClientReadPlatformServiceImplTest {
         when(clientRepositoryWrapper.getClientByClientIdAndHierarchy(clientId, mockHierarchy + "%")).thenReturn(mockClientEntity);
         when(clientMapper.map(mockClientEntity)).thenReturn(mockClientData);
         when(clientNonPersonRepositoryWrapper.findOneByClientId(clientId)).thenReturn(clientNonPerson);
-        when(clientCollateralReadService.retrieveCollateralDataForClient(clientId)).thenReturn(Collections.emptySet());
+        when(collateralRepoWrapper.getCollateralsPerClient(clientId)).thenReturn(Collections.emptyList());
         when(jdbcTemplate.query(anyString(), any(RowMapper.class), anyLong())).thenReturn(Collections.emptyList());
 
         // Act

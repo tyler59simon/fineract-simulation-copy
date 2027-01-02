@@ -25,9 +25,7 @@ package org.apache.fineract.infrastructure.configuration.domain;
 public interface GlobalConfigurationValue {
 
     /**
-     * Returns the canonical spelling of the value, as the update API stores it in {@code c_configuration.string_value}.
-     *
-     * @return the canonical spelling of the value
+     * @return the canonical spelling of the value, as the update API stores it in {@code c_configuration.string_value}
      */
     String getValue();
 }

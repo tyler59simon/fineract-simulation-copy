@@ -34,8 +34,7 @@ public final class SavingsAccountTransactionDataSummaryWrapper {
     public BigDecimal calculateTotalDeposits(final CurrencyData currency, final List<SavingsAccountTransactionData> transactions) {
         Money total = Money.zero(currency);
         for (final SavingsAccountTransactionData transaction : transactions) {
-            if ((transaction.isDepositAndNotReversed() || transaction.isDividendPayoutAndNotReversed())
-                    && !transaction.isReversalTransaction()) {
+            if (transaction.isDepositAndNotReversed() || transaction.isDividendPayoutAndNotReversed()) {
                 total = total.plus(transaction.getAmount());
             }
         }
