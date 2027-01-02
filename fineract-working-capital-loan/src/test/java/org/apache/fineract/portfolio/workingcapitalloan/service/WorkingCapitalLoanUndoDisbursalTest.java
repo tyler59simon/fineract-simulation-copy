@@ -43,8 +43,6 @@ import org.apache.fineract.infrastructure.event.business.domain.BusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.workingcapitalloan.transaction.WorkingCapitalLoanAccrualAdjustmentTransactionBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.workingcapitalloan.transaction.WorkingCapitalLoanUndoDisbursalTransactionBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.service.BusinessEventNotifierService;
-import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
-import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType;
 import org.apache.fineract.portfolio.workingcapitalloan.accounting.WorkingCapitalLoanAccountingProcessor;
@@ -100,8 +98,6 @@ public class WorkingCapitalLoanUndoDisbursalTest {
     @Mock
     private WorkingCapitalLoanDelinquencyRangeScheduleService delinquencyRangeScheduleService;
     @Mock
-    private WorkingCapitalLoanDelinquencyClassificationService delinquencyClassificationService;
-    @Mock
     private WorkingCapitalLoanBreachScheduleService breachScheduleService;
     @Mock
     private WorkingCapitalLoanChargeRepository chargeRepository;
@@ -117,10 +113,6 @@ public class WorkingCapitalLoanUndoDisbursalTest {
     @Mock
     private JsonCommand command;
 
-    @Mock
-    private Office office;
-    @Mock
-    private PlatformSecurityContext context;
     @InjectMocks
     private WorkingCapitalLoanWritePlatformServiceImpl writePlatformService;
 
@@ -132,7 +124,6 @@ public class WorkingCapitalLoanUndoDisbursalTest {
                 .setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.now(ZoneId.systemDefault()))));
 
         when(loanRepository.findById(LOAN_ID)).thenReturn(Optional.of(loan));
-        when(loan.getOffice()).thenReturn(office);
         when(loan.getId()).thenReturn(LOAN_ID);
         when(loan.getLoanStatus()).thenReturn(LoanStatus.ACTIVE);
         when(loan.getLoanProductRelatedDetails()).thenReturn(loanProductRelatedDetails);

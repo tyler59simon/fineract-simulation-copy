@@ -48,8 +48,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class FloatingRateWriteServiceImpl implements FloatingRateWriteService {
 
-    protected final Validator validator;
-    protected final FloatingRateRepositoryWrapper floatingRateRepository;
+    private final Validator validator;
+    private final FloatingRateRepositoryWrapper floatingRateRepository;
 
     @Transactional
     @Override
@@ -154,6 +154,6 @@ public class FloatingRateWriteServiceImpl implements FloatingRateWriteService {
         }
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.floatingrates.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

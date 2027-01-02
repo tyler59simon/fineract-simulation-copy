@@ -28,7 +28,6 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
-import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -37,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.fineract.accounting.glaccount.domain.GLAccount;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.domain.AbstractAuditableWithUTCDateTimeCustom;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
@@ -51,9 +51,6 @@ import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
 @Table(name = "m_client_transaction", uniqueConstraints = { @UniqueConstraint(columnNames = { "external_id" }, name = "external_id") })
 public class ClientTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long> {
 
-    @Version
-    private Long version;
-
     @ManyToOne(optional = false)
     @JoinColumn(name = "client_id", nullable = false)
     private Client client;
@@ -65,17 +62,6 @@ public class ClientTransaction extends AbstractAuditableWithUTCDateTimeCustom<Lo
     @ManyToOne(optional = true)
     @JoinColumn(name = "payment_detail_id", nullable = true)
     private PaymentDetail paymentDetail;
-
-    @Column(name = "funding_savings_transaction_id", unique = true)
-    private Long fundingSavingsTransactionId;
-
-    public Long getFundingSavingsTransactionId() {
-        return fundingSavingsTransactionId;
-    }
-
-    public void setFundingSavingsTransactionId(Long transactionId) {
-        this.fundingSavingsTransactionId = transactionId;
-    }
 
     @Column(name = "currency_code", length = 3)
     private String currencyCode;
@@ -153,7 +139,7 @@ public class ClientTransaction extends AbstractAuditableWithUTCDateTimeCustom<Lo
      *
      *
      */
-    public Map<String, Object> toMapData(final Map<Long, Long> incomeAccountIdByChargeId) {
+    public Map<String, Object> toMapData() {
         final Map<String, Object> thisTransactionData = new LinkedHashMap<>();
 
         final EnumOptionData transactionType = ClientEnumerations.clientTransactionType(this.typeOf);
@@ -167,7 +153,6 @@ public class ClientTransaction extends AbstractAuditableWithUTCDateTimeCustom<Lo
         thisTransactionData.put("date", getTransactionDate());
         thisTransactionData.put("currencyCode", this.currencyCode);
         thisTransactionData.put("amount", this.amount);
-        thisTransactionData.put("savingsFunded", fundingSavingsTransactionId != null);
 
         if (this.paymentDetail != null) {
             thisTransactionData.put("paymentTypeId", this.paymentDetail.getPaymentType().getId());
@@ -177,15 +162,14 @@ public class ClientTransaction extends AbstractAuditableWithUTCDateTimeCustom<Lo
             final List<Map<String, Object>> clientChargesPaidData = new ArrayList<>();
             for (final ClientChargePaidBy clientChargePaidBy : this.clientChargePaidByCollection) {
                 final Map<String, Object> clientChargePaidData = new LinkedHashMap<>();
-                final ClientCharge clientCharge = clientChargePaidBy.getClientCharge();
-                clientChargePaidData.put("chargeId", clientCharge.getChargeId());
-                clientChargePaidData.put("isPenalty", clientCharge.isPenaltyCharge());
-                clientChargePaidData.put("clientChargeId", clientCharge.getId());
+                clientChargePaidData.put("chargeId", clientChargePaidBy.getClientCharge().getCharge().getId());
+                clientChargePaidData.put("isPenalty", clientChargePaidBy.getClientCharge().getCharge().isPenalty());
+                clientChargePaidData.put("clientChargeId", clientChargePaidBy.getClientCharge().getId());
                 clientChargePaidData.put("amount", clientChargePaidBy.getAmount());
-                final Long incomeAccountId = incomeAccountIdByChargeId.get(clientCharge.getChargeId());
-                if (incomeAccountId != null) {
+                GLAccount glAccount = clientChargePaidBy.getClientCharge().getCharge().getAccount();
+                if (glAccount != null) {
                     accountingEnabledForAtleastOneCharge = true;
-                    clientChargePaidData.put("incomeAccountId", incomeAccountId);
+                    clientChargePaidData.put("incomeAccountId", glAccount.getId());
                 }
                 clientChargesPaidData.add(clientChargePaidData);
             }

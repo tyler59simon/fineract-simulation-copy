@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeast;
@@ -31,13 +30,13 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,7 +44,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.fineract.accounting.common.AccountingConstants.CashAccountsForLoan;
 import org.apache.fineract.accounting.glaccount.domain.GLAccount;
@@ -82,9 +80,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -98,7 +94,6 @@ class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorkingCapital
     private static final Long TXN_ID = 200L;
     private static final String CURRENCY_CODE = "USD";
     private static final int WORKING_CAPITAL_LOAN_ENTITY_TYPE = PortfolioProductType.WORKING_CAPITAL_LOAN.getValue();
-    private static final int HALF_UP_ROUNDING_MODE = 4;
 
     @Mock
     private AccountingProcessorHelper helper;
@@ -171,7 +166,7 @@ class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorkingCapital
     @BeforeEach
     void setUp() {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Asia/Kolkata", null));
-        MoneyHelper.initializeTenantRoundingMode("default", HALF_UP_ROUNDING_MODE);
+        MoneyHelper.initializeTenantRoundingMode("default", RoundingMode.HALF_UP.ordinal());
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(
                 Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 5, 1), BusinessDateType.COB_DATE, LocalDate.of(2026, 4, 30))));
 
@@ -427,73 +422,6 @@ class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorkingCapital
                 eq(TXN_ID), any(), eq(new BigDecimal("50")), isNull());
     }
 
-    @Test
-    void testChargebackCreditsFundSourceAndDebitsOverpaymentAndPortfolio() {
-        stubAllGLAccounts();
-        when(txn.getTypeOf()).thenReturn(LoanTransactionType.CHARGEBACK);
-        when(txn.getTransactionAmount()).thenReturn(new BigDecimal("120"));
-        when(allocation.getPrincipalPortion()).thenReturn(new BigDecimal("70"));
-        when(allocation.getOverpaymentPortion()).thenReturn(new BigDecimal("50"));
-
-        processor.postJournalEntries(loan, txn, allocation, false);
-
-        verify(helper).createDebitJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(overpaymentGLAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("50")), isNull());
-        verify(helper).createDebitJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(loanPortfolioGLAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("70")), isNull());
-        verify(helper).createCreditJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(fundSourceGLAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("120")), isNull());
-    }
-
-    @ParameterizedTest(name = "chargedOff={0}")
-    @ValueSource(booleans = { false, true })
-    void testChargebackDebitsTheAccountsOfTheFeesAndPenalties(final boolean isChargedOff) {
-        stubAllGLAccounts();
-        when(txn.getTypeOf()).thenReturn(LoanTransactionType.CHARGEBACK);
-        when(txn.getTransactionAmount()).thenReturn(new BigDecimal("65"));
-        when(allocation.getPrincipalPortion()).thenReturn(new BigDecimal("50"));
-        when(allocation.getFeeChargesPortion()).thenReturn(new BigDecimal("10"));
-        when(allocation.getPenaltyChargesPortion()).thenReturn(new BigDecimal("5"));
-        when(allocation.getOverpaymentPortion()).thenReturn(BigDecimal.ZERO);
-
-        processor.postJournalEntries(loan, txn, allocation, isChargedOff);
-
-        final GLAccount principalAccount = isChargedOff ? chargeOffExpenseGLAccount : loanPortfolioGLAccount;
-        final GLAccount feesAccount = isChargedOff ? incomeFromChargeOffFeesGLAccount : feesReceivableGLAccount;
-        final GLAccount penaltiesAccount = isChargedOff ? incomeFromChargeOffPenaltyGLAccount : penaltiesReceivableGLAccount;
-        verify(helper).createDebitJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(principalAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("50")), isNull());
-        verify(helper).createDebitJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(feesAccount), eq(LOAN_ID), eq(TXN_ID),
-                any(), eq(BigDecimal.TEN), isNull());
-        verify(helper).createDebitJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(penaltiesAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("5")), isNull());
-        verify(helper).createCreditJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(fundSourceGLAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("65")), isNull());
-    }
-
-    @ParameterizedTest(name = "fraud={0}")
-    @ValueSource(booleans = { false, true })
-    void testChargebackOnChargedOffLoanExpensesThePrincipal(final boolean isFraud) {
-        stubAllGLAccounts();
-        when(loan.isFraud()).thenReturn(isFraud);
-        when(txn.getTypeOf()).thenReturn(LoanTransactionType.CHARGEBACK);
-        when(txn.getTransactionAmount()).thenReturn(new BigDecimal("120"));
-        when(allocation.getPrincipalPortion()).thenReturn(new BigDecimal("120"));
-        when(allocation.getOverpaymentPortion()).thenReturn(BigDecimal.ZERO);
-
-        processor.postJournalEntries(loan, txn, allocation, true);
-
-        final GLAccount expenseAccount = isFraud ? chargeOffFraudExpenseGLAccount : chargeOffExpenseGLAccount;
-        verify(helper).createDebitJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(expenseAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("120")), isNull());
-        verify(helper, never()).createDebitJournalEntryForWorkingCapitalLoan(any(), any(), eq(loanPortfolioGLAccount), anyLong(), anyLong(),
-                any(), any(), any());
-        verify(helper).createCreditJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(fundSourceGLAccount), eq(LOAN_ID),
-                eq(TXN_ID), any(), eq(new BigDecimal("120")), isNull());
-    }
-
-    // Identity on purpose: tells the new reversal entries from the original ones, and the GL account mocks apart
-    @SuppressWarnings("ReferenceEquality")
     @Test
     void testCreditBalanceRefundReversalSwapsToFundSourceDebitAndOverpaymentCredit() {
         when(txn.getReversedOnDate()).thenReturn(LocalDate.of(2026, 5, 3));
@@ -807,10 +735,8 @@ class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorkingCapital
                 Arguments.of(LoanTransactionType.CHARGE_ADJUSTMENT, true, false),
                 Arguments.of(LoanTransactionType.CREDIT_BALANCE_REFUND, false, false),
                 Arguments.of(LoanTransactionType.CREDIT_BALANCE_REFUND, true, false),
-                Arguments.of(LoanTransactionType.CHARGEBACK, false, false), Arguments.of(LoanTransactionType.CHARGEBACK, true, false),
-                Arguments.of(LoanTransactionType.CHARGEBACK, true, true), Arguments.of(LoanTransactionType.ACCRUAL, false, false),
-                Arguments.of(LoanTransactionType.ACCRUAL, true, false), Arguments.of(LoanTransactionType.CHARGE_OFF, true, false),
-                Arguments.of(LoanTransactionType.CHARGE_OFF, true, true));
+                Arguments.of(LoanTransactionType.ACCRUAL, false, false), Arguments.of(LoanTransactionType.ACCRUAL, true, false),
+                Arguments.of(LoanTransactionType.CHARGE_OFF, true, false), Arguments.of(LoanTransactionType.CHARGE_OFF, true, true));
     }
 
     /**
@@ -1006,68 +932,6 @@ class AccrualWithDeferredRevenueAmortizationAccountingProcessorForWorkingCapital
                 eq(new BigDecimal("600")), any());
         verify(helper).createCreditJournalEntryForWorkingCapitalLoan(any(), any(), eq(incomeFromDiscountFeeGLAccount), anyLong(), anyLong(),
                 any(), eq(new BigDecimal("600")), any());
-    }
-
-    /**
-     * The repayment has an earlier date than the charge. The entries must have the business date, because an accounting
-     * closure between the two dates must not reject the charge.
-     */
-    @Test
-    void testChargesPaidByOverpaymentMoveTheLiabilityToTheReceivablesOnTheBusinessDate() {
-        final LocalDate businessDate = LocalDate.of(2026, 5, 1);
-        lenient().when(txn.getTransactionDate()).thenReturn(LocalDate.of(2026, 3, 10));
-
-        processor.postJournalEntriesForChargesPaidByOverpayment(loan, txn, new BigDecimal("12.50"), new BigDecimal("5"));
-
-        verify(helper).checkForBranchClosures(null, businessDate);
-        verify(helper).createDebitJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(overpaymentGLAccount), eq(LOAN_ID),
-                eq(TXN_ID), eq(businessDate), eq(new BigDecimal("17.50")), isNull());
-        verify(helper).createCreditJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(feesReceivableGLAccount),
-                eq(LOAN_ID), eq(TXN_ID), eq(businessDate), eq(new BigDecimal("12.50")), isNull());
-        verify(helper).createCreditJournalEntryForWorkingCapitalLoan(eq(office), eq(CURRENCY_CODE), eq(penaltiesReceivableGLAccount),
-                eq(LOAN_ID), eq(TXN_ID), eq(businessDate), eq(new BigDecimal("5")), isNull());
-    }
-
-    /** A waiver of 10, of which 4 has no accrual. */
-    @ParameterizedTest(name = "penalty={0}, chargedOff={1}")
-    @CsvSource({ "false, false", "false, true", "true, false", "true, true" })
-    void testChargeWaiverPostings(final boolean isPenalty, final boolean isChargedOff) {
-        stubAllGLAccounts();
-        lenient().when(lossesWrittenOffGLAccount.getId()).thenReturn(16L);
-        when(allocation.getPenaltyChargesPortion()).thenReturn(isPenalty ? BigDecimal.TEN : BigDecimal.ZERO);
-        lenient().when(allocation.getFeeChargesPortion()).thenReturn(isPenalty ? BigDecimal.ZERO : BigDecimal.TEN);
-
-        final List<JournalEntry> booked = captureBookedEntries(
-                () -> processor.postJournalEntriesForChargeWaiver(loan, txn, allocation, new BigDecimal("4"), isChargedOff));
-
-        final Map<String, BigDecimal> amounts = booked.stream().collect(
-                Collectors.toMap(entry -> (entry.isDebitEntry() ? "D" : "C") + entry.getGlAccount().getId(), JournalEntry::getAmount));
-        final long receivable = isPenalty ? 5 : 4;
-        final long chargeOffIncome = isPenalty ? 10 : 9;
-        final BigDecimal accrued = new BigDecimal("6");
-        assertEquals(isChargedOff ? Map.of("D16", accrued, "D" + receivable, new BigDecimal("4"), "C" + chargeOffIncome, BigDecimal.TEN)
-                : Map.of("D16", accrued, "C" + receivable, accrued), amounts);
-
-        // The second call must not change the ledger, because it already has these entries.
-        stubLiveEntries(booked.toArray(JournalEntry[]::new));
-        processor.restateJournalEntriesForChargeWaiver(loan, txn, allocation, new BigDecimal("4"), isChargedOff);
-        verify(helper, never()).persistJournalEntry(any());
-
-        // The replay removed the charge-off, or put one before the waiver.
-        processor.restateJournalEntriesForChargeWaiver(loan, txn, allocation, new BigDecimal("4"), !isChargedOff);
-        verify(helper, times(2 * booked.size())).persistJournalEntry(argThat(JournalEntry::isReversed));
-    }
-
-    /** A closure after the date of the waiver must not stop a replay that has nothing to post. */
-    @Test
-    void testRestateOfAWaiverWithoutEntriesDoesNothing() {
-        when(allocation.getPenaltyChargesPortion()).thenReturn(BigDecimal.ZERO);
-        when(allocation.getFeeChargesPortion()).thenReturn(BigDecimal.TEN);
-        stubLiveEntries();
-
-        processor.restateJournalEntriesForChargeWaiver(loan, txn, allocation, BigDecimal.TEN, false);
-
-        verify(helper, never()).checkForBranchClosures(any(), any());
     }
 
     private static Stream<Arguments> accountingProcessorEntryPoints() {

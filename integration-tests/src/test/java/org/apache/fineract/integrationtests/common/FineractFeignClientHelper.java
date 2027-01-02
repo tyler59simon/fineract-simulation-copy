@@ -20,6 +20,7 @@ package org.apache.fineract.integrationtests.common;
 
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.integrationtests.ConfigProperties;
 
@@ -37,7 +38,7 @@ public final class FineractFeignClientHelper {
     }
 
     public static FineractFeignClient createNewFineractFeignClient(String username, String password) {
-        return createNewFineractFeignClient(username, password, false);
+        return createNewFineractFeignClient(username, password, Function.identity()::apply);
     }
 
     public static FineractFeignClient createNewFineractFeignClient(String username, String password, boolean debugEnabled) {
@@ -57,7 +58,7 @@ public final class FineractFeignClientHelper {
             Consumer<FineractFeignClient.Builder> customizer) {
         String url = apiUrl();
         FineractFeignClient.Builder builder = FineractFeignClient.builder().baseUrl(url).credentials(username, password)
-                .tenantId(ConfigProperties.Backend.TENANT).disableSslVerification(true).readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                .disableSslVerification(true).readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         customizer.accept(builder);
         return builder.build();
     }
