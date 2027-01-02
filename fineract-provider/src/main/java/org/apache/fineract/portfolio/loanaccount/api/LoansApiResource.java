@@ -80,7 +80,6 @@ import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.data.UploadRequest;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.core.exception.UnrecognizedQueryParamException;
-import org.apache.fineract.infrastructure.core.jersey.serializer.legacy.JsonLocalDateArrayFormat;
 import org.apache.fineract.infrastructure.core.serialization.ApiRequestJsonSerializationSettings;
 import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
@@ -167,7 +166,6 @@ import org.apache.fineract.portfolio.loanaccount.repository.LoanCapitalizedIncom
 import org.apache.fineract.portfolio.loanaccount.rescheduleloan.domain.LoanTermVariationsRepository;
 import org.apache.fineract.portfolio.loanaccount.service.GLIMAccountInfoReadPlatformService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanChargeReadPlatformService;
-import org.apache.fineract.portfolio.loanaccount.service.LoanDisbursementDataReadService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanReadPlatformService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanSummaryDataProvider;
 import org.apache.fineract.portfolio.loanaccount.service.LoanSummaryProviderDelegate;
@@ -247,7 +245,7 @@ import org.springframework.util.CollectionUtils;
         + "recalculationCompoundingFrequencyDate\n"
         + "Specifies compounding frequency start date for interest recalculation. This date must be equal to disbursement date")
 @RequiredArgsConstructor
-public class LoansApiResource implements LoansApi {
+public class LoansApiResource {
 
     private static final Set<String> LOAN_DATA_PARAMETERS = new HashSet<>(Arrays.asList("id", "accountNo", "status", "externalId",
             "clientId", "group", "loanProductId", "loanProductName", "loanProductDescription", "isLoanProductLinkedToFloatingRate",
@@ -280,7 +278,6 @@ public class LoansApiResource implements LoansApi {
 
     private final PlatformSecurityContext context;
     private final LoanReadPlatformService loanReadPlatformService;
-    private final LoanDisbursementDataReadService loanDisbursementDataReadService;
     private final LoanProductReadPlatformService loanProductReadPlatformService;
     private final LoanDropdownReadPlatformService dropdownReadPlatformService;
     private final FundReadPlatformService fundReadPlatformService;
@@ -311,6 +308,7 @@ public class LoansApiResource implements LoansApi {
     private final DefaultToApiJsonSerializer<GlimRepaymentTemplate> glimTemplateToApiJsonSerializer;
     private final GLIMAccountInfoReadPlatformService glimAccountInfoReadPlatformService;
     private final LoanCollateralManagementReadService loanCollateralManagementReadService;
+    private final DefaultToApiJsonSerializer<LoanDelinquencyTagHistoryData> jsonSerializerTagHistory;
     private final DelinquencyReadPlatformService delinquencyReadPlatformService;
     private final SqlValidator sqlValidator;
     private final LoanSummaryBalancesRepository loanSummaryBalancesRepository;
@@ -481,7 +479,6 @@ public class LoansApiResource implements LoansApi {
     @AlternativeOperationId("retrieveLoan")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.GetLoansLoanIdResponse.class))) })
-    @Override
     public String retrieveLoan(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @DefaultValue("false") @QueryParam("staffInSelectedOfficeOnly") @Parameter(description = "staffInSelectedOfficeOnly") final boolean staffInSelectedOfficeOnly,
             @DefaultValue("all") @QueryParam("associations") @Parameter(in = ParameterIn.QUERY, name = "associations", description = "Loan object relations to be included in the response", required = false, examples = {
@@ -519,16 +516,14 @@ public class LoansApiResource implements LoansApi {
         sqlValidator.validate(accountNo);
         sqlValidator.validate(externalId);
         final SearchParameters searchParameters = SearchParameters.builder().accountNo(accountNo).sortOrder(sortOrder)
-                .externalId(externalId).offset(offset).limit(SearchParameters.pageLimit(limit)).orderBy(orderBy).status(status)
-                .clientId(clientId).build();
+                .externalId(externalId).offset(offset).limit(limit).orderBy(orderBy).status(status).clientId(clientId).build();
 
         final Page<LoanAccountData> loanBasicDetails = this.loanReadPlatformService.retrieveAll(searchParameters);
         final Set<String> associationParameters = ApiParameterHelper.extractAssociationsForResponseIfProvided(uriInfo.getQueryParameters());
         if (associationParameters.contains(DataTableApiConstant.summaryAssociateParamName)) {
 
             List<Long> loanIds = loanBasicDetails.getPageItems().stream().map(LoanAccountData::getId).toList();
-            Map<Long, List<DisbursementData>> disbursementDataByLoanIds = loanDisbursementDataReadService
-                    .retrieveLoanDisbursementDetails(loanIds);
+            Map<Long, List<DisbursementData>> disbursementDataByLoanIds = loanReadPlatformService.retrieveLoanDisbursementDetails(loanIds);
             Map<Long, List<LoanTransactionRepaymentPeriodData>> repaymentPeriodDataByLoanIds = loanCapitalizedIncomeBalanceRepository
                     .findRepaymentPeriodDataByLoanIds(loanIds);
             Map<Long, List<LoanTransactionBalanceWithLoanId>> loanTransactionBalancesByLoanIds = loanSummaryBalancesRepository
@@ -579,7 +574,6 @@ public class LoansApiResource implements LoansApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PostLoansRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PostLoansResponse.class))) })
-    @Override
     public String calculateLoanScheduleOrSubmitLoanApplication(
             @QueryParam("command") @Parameter(description = "command") final String commandParam, @Context final UriInfo uriInfo,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
@@ -610,7 +604,6 @@ public class LoansApiResource implements LoansApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PutLoansLoanIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PutLoansLoanIdResponse.class))) })
-    @Override
     public String modifyLoanApplication(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @QueryParam("command") @Parameter(description = "command") final String commandParam,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
@@ -650,7 +643,6 @@ public class LoansApiResource implements LoansApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PostLoansLoanIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PostLoansLoanIdResponse.class))) })
-    @Override
     public String stateTransitions(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
             @QueryParam("command") @Parameter(description = "command") final String commandParam,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
@@ -761,10 +753,9 @@ public class LoansApiResource implements LoansApi {
     @AlternativeOperationId("getDelinquencyTagHistory")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = DelinquencyApiResourceSwagger.GetDelinquencyTagHistoryResponse.class)))) })
-    @JsonLocalDateArrayFormat
-    public Collection<LoanDelinquencyTagHistoryData> getDelinquencyTagHistory(
-            @PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId) {
-        return getDelinquencyTagHistory(loanId, null);
+    public String getDelinquencyTagHistory(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
+            @Context final UriInfo uriInfo) {
+        return getDelinquencyTagHistory(loanId, null, uriInfo);
     }
 
     // External id related APIs
@@ -794,7 +785,6 @@ public class LoansApiResource implements LoansApi {
     @AlternativeOperationId("retrieveLoan_1")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.GetLoansLoanIdResponse.class))) })
-    @Override
     public String retrieveLoan(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @DefaultValue("false") @QueryParam("staffInSelectedOfficeOnly") @Parameter(description = "staffInSelectedOfficeOnly") final boolean staffInSelectedOfficeOnly,
@@ -815,7 +805,6 @@ public class LoansApiResource implements LoansApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PutLoansLoanIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PutLoansLoanIdResponse.class))) })
-    @Override
     public String modifyLoanApplication(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @QueryParam("command") @Parameter(description = "command") final String commandParam,
@@ -858,7 +847,6 @@ public class LoansApiResource implements LoansApi {
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PostLoansLoanIdRequest.class)))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = LoansApiResourceSwagger.PostLoansLoanIdResponse.class))) })
-    @Override
     public String stateTransitions(
             @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
             @QueryParam("command") @Parameter(description = "command") final String commandParam,
@@ -873,10 +861,10 @@ public class LoansApiResource implements LoansApi {
     @AlternativeOperationId("getDelinquencyTagHistory_1")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = DelinquencyApiResourceSwagger.GetDelinquencyTagHistoryResponse.class)))) })
-    @JsonLocalDateArrayFormat
-    public Collection<LoanDelinquencyTagHistoryData> getDelinquencyTagHistory(
-            @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId) {
-        return getDelinquencyTagHistory(null, loanExternalId);
+    public String getDelinquencyTagHistory(
+            @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
+            @Context final UriInfo uriInfo) {
+        return getDelinquencyTagHistory(null, loanExternalId, uriInfo);
     }
 
     @GET
@@ -886,10 +874,9 @@ public class LoansApiResource implements LoansApi {
     @AlternativeOperationId("getLoanDelinquencyActions")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = DelinquencyApiResourceSwagger.GetDelinquencyActionsResponse.class)))) })
-    @JsonLocalDateArrayFormat
-    public List<LoanDelinquencyActionData> getLoanDelinquencyActions(
-            @PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId) {
-        return getLoanDelinquencyActions(loanId, null);
+    public String getLoanDelinquencyActions(@PathParam("loanId") @Parameter(description = "loanId", required = true) final Long loanId,
+            @Context final UriInfo uriInfo) {
+        return getLoanDelinquencyActions(loanId, null, uriInfo);
     }
 
     @GET
@@ -899,10 +886,10 @@ public class LoansApiResource implements LoansApi {
     @AlternativeOperationId("getLoanDelinquencyActions_1")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = DelinquencyApiResourceSwagger.GetDelinquencyActionsResponse.class)))) })
-    @JsonLocalDateArrayFormat
-    public List<LoanDelinquencyActionData> getLoanDelinquencyActions(
-            @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId) {
-        return getLoanDelinquencyActions(null, loanExternalId);
+    public String getLoanDelinquencyActions(
+            @PathParam("loanExternalId") @Parameter(description = "loanExternalId", required = true) final String loanExternalId,
+            @Context final UriInfo uriInfo) {
+        return getLoanDelinquencyActions(null, loanExternalId, uriInfo);
     }
 
     @POST
@@ -1125,7 +1112,7 @@ public class LoansApiResource implements LoansApi {
             if (associationParameters.contains(DataTableApiConstant.multiDisburseDetailsAssociateParamName)
                     || associationParameters.contains(DataTableApiConstant.repaymentScheduleAssociateParamName)) {
                 mandatoryResponseParameters.add(DataTableApiConstant.multiDisburseDetailsAssociateParamName);
-                disbursementData = this.loanDisbursementDataReadService.retrieveLoanDisbursementDetails(resolvedLoanId);
+                disbursementData = this.loanReadPlatformService.retrieveLoanDisbursementDetails(resolvedLoanId);
             }
 
             if (associationParameters.contains(DataTableApiConstant.emiAmountVariationsAssociateParamName)
@@ -1420,21 +1407,24 @@ public class LoansApiResource implements LoansApi {
         return this.toApiJsonSerializer.serialize(result);
     }
 
-    private Collection<LoanDelinquencyTagHistoryData> getDelinquencyTagHistory(final Long loanId, final String loanExternalIdStr) {
+    private String getDelinquencyTagHistory(final Long loanId, final String loanExternalIdStr, final UriInfo uriInfo) {
         context.authenticatedUser().validateHasReadPermission("DELINQUENCY_TAGS");
         ExternalId loanExternalId = ExternalIdFactory.produce(loanExternalIdStr);
         Long resolvedLoanId = loanId == null ? loanReadPlatformService.getResolvedLoanId(loanExternalId) : loanId;
-        return this.delinquencyReadPlatformService.retrieveDelinquencyRangeHistory(resolvedLoanId);
+        final Collection<LoanDelinquencyTagHistoryData> loanDelinquencyTagHistoryData = this.delinquencyReadPlatformService
+                .retrieveDelinquencyRangeHistory(resolvedLoanId);
+        return this.jsonSerializerTagHistory.serialize(loanDelinquencyTagHistoryData);
     }
 
-    private List<LoanDelinquencyActionData> getLoanDelinquencyActions(final Long loanId, final String loanExternalIdStr) {
+    private String getLoanDelinquencyActions(final Long loanId, final String loanExternalIdStr, final UriInfo uriInfo) {
         context.authenticatedUser().validateHasReadPermission(RESOURCE_NAME_FOR_PERMISSIONS);
         ExternalId loanExternalId = ExternalIdFactory.produce(loanExternalIdStr);
         Long resolvedLoanId = loanId == null ? loanReadPlatformService.getResolvedLoanId(loanExternalId) : loanId;
 
         final Collection<LoanDelinquencyAction> delinquencyActions = this.delinquencyReadPlatformService
                 .retrieveLoanDelinquencyActions(resolvedLoanId);
-        return delinquencyActions.stream().map(LoanDelinquencyActionData::new).toList();
+        List<LoanDelinquencyActionData> result = delinquencyActions.stream().map(LoanDelinquencyActionData::new).toList();
+        return this.jsonSerializerTagHistory.serialize(result);
     }
 
     private String createLoanDelinquencyAction(Long loanId, ExternalId loanExternalId, String apiRequestBodyAsJson) {
