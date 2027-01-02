@@ -53,10 +53,10 @@ public interface WorkingCapitalLoanDelinquencyRangeScheduleRepository
             WHERE s.loan.id = :loanId
               AND (s.minPaymentCriteriaMet IS NULL OR s.minPaymentCriteriaMet = FALSE)
               AND s.expectedAmount IS NOT NULL
-              AND s.expectedAmount > COALESCE(s.paidAmount, 0) + :remainingBalance
+              AND s.expectedAmount > COALESCE(s.paidAmount, 0) + :principalOutstanding
             ORDER BY s.periodNumber ASC""")
     List<WorkingCapitalLoanDelinquencyRangeSchedule> findOpenPeriodsExceedingRemainingBalanceCap(@Param("loanId") Long loanId,
-            @Param("remainingBalance") BigDecimal remainingBalance);
+            @Param("principalOutstanding") BigDecimal principalOutstanding);
 
     Optional<WorkingCapitalLoanDelinquencyRangeSchedule> findByLoanIdAndFromDateLessThanEqualAndToDateGreaterThanEqual(Long loanId,
             LocalDate date, LocalDate date2);
@@ -91,15 +91,14 @@ public interface WorkingCapitalLoanDelinquencyRangeScheduleRepository
 
     boolean existsByLoanId(Long loanId);
 
-    /** Whether a chargeback after the maturity date started a period of the loan. */
-    boolean existsByLoanIdAndPreviousToDateBeforeChargebackIsNotNull(Long loanId);
-
     @Modifying(flushAutomatically = true)
     @Query("delete from WorkingCapitalLoanDelinquencyRangeSchedule s where s.loan.id = :loanId")
     void deleteByLoanId(@Param("loanId") Long loanId);
 
     List<WorkingCapitalLoanDelinquencyRangeSchedule> findByLoanIdAndToDateLessThanEqualAndMinPaymentCriteriaMetIsNull(Long loanId,
             LocalDate businessDate);
+
+    List<WorkingCapitalLoanDelinquencyRangeSchedule> findByLoanIdAndToDateIsBeforeOrderByPeriodNumberAsc(Long loanId, LocalDate toDate);
 
     /**
      * Still-open past periods that already carry a positive classified {@code delinquentDays} value, earliest first.

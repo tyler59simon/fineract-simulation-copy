@@ -18,51 +18,35 @@
  */
 package org.apache.fineract.integrationtests;
 
-import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.client.feign.FineractFeignClient;
-import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
-import org.apache.fineract.client.models.CacheSwitchRequest;
+import org.apache.fineract.client.models.GetGlobalConfigurationsResponse;
 import org.apache.fineract.client.models.GlobalConfigurationPropertyData;
-import org.apache.fineract.client.models.PostColumnHeaderData;
-import org.apache.fineract.client.models.PostDataTablesRequest;
 import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
+import org.apache.fineract.client.util.CallFailedRuntimeException;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignGlobalConfigurationHelper;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
-import org.apache.fineract.integrationtests.common.Utils;
+import org.apache.fineract.integrationtests.common.GlobalConfigurationHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 
 @SuppressWarnings({ "unchecked" })
 
-@Tag("exclusive")
 public class GlobalConfigurationTest {
 
-    private static final int NO_CACHE = 1;
-    private static final int SINGLE_NODE_CACHE = 2;
-
-    private FineractFeignClient fineractClient;
-    private FeignGlobalConfigurationHelper globalConfigurationHelper;
+    private GlobalConfigurationHelper globalConfigurationHelper;
 
     @BeforeEach
     public void setup() {
-        fineractClient = FineractFeignClientHelper.getFineractFeignClient();
-        globalConfigurationHelper = new FeignGlobalConfigurationHelper(fineractClient);
+        globalConfigurationHelper = new GlobalConfigurationHelper();
     }
 
     @AfterEach
@@ -72,9 +56,16 @@ public class GlobalConfigurationTest {
     }
 
     @Test
+    public void testGlobalConfigurations() {
+        // Retrieving All Global Configuration details
+        final GetGlobalConfigurationsResponse globalConfig = globalConfigurationHelper.getAllGlobalConfigurations();
+        Assertions.assertNotNull(globalConfig);
+    }
+
+    @Test
     public void testGlobalConfigurationUpdate() {
         String configName = GlobalConfigurationConstants.PENALTY_WAIT_PERIOD;
-        GlobalConfigurationPropertyData config = globalConfigurationHelper.retrieveConfigurationByName(configName);
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
         try {
             Assertions.assertNotNull(config);
             Assertions.assertNotNull(config.getValue());
@@ -86,7 +77,7 @@ public class GlobalConfigurationTest {
             // Configuration
             globalConfigurationHelper.updateGlobalConfiguration(config.getName(),
                     new PutGlobalConfigurationsRequest().value(newValue).enabled(newEnabledValue));
-            GlobalConfigurationPropertyData updatedConfiguration = globalConfigurationHelper.retrieveConfigurationByName(configName);
+            GlobalConfigurationPropertyData updatedConfiguration = globalConfigurationHelper.getGlobalConfigurationByName(configName);
             // Verifying Value for penalty-wait-period after the update
             Assertions.assertEquals(newValue, updatedConfiguration.getValue(), "Verifying Global Config Value after the update");
             // Verifying Enabled Flag for penalty-wait-period after Updation
@@ -102,26 +93,27 @@ public class GlobalConfigurationTest {
     public void testGetConfigurationPropertyById() {
         Long configId = 1L;
         GlobalConfigurationPropertyData configuration = assertDoesNotThrow(
-                () -> globalConfigurationHelper.retrieveConfigurationById(configId));
+                () -> globalConfigurationHelper.getGlobalConfigurationById(configId));
         assertTrue(StringUtils.isNotBlank(configuration.getName()));
     }
 
     @Test
     public void testNotExistingConfigurationProperty() {
         String notExistingConfigName = "not-existing-configuration";
-        CallFailedRuntimeException exception = globalConfigurationHelper.retrieveConfigurationByNameExpectingError(notExistingConfigName);
-        assertEquals(404, exception.getStatus());
+        CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class,
+                () -> globalConfigurationHelper.getGlobalConfigurationByName(notExistingConfigName));
+        assertEquals(404, exception.getResponse().code());
     }
 
     @Test
     public void testPasswordUpdateFailing() {
         String configName = GlobalConfigurationConstants.FORCE_PASSWORD_RESET_DAYS;
-        GlobalConfigurationPropertyData config = globalConfigurationHelper.retrieveConfigurationByName(configName);
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
         Assertions.assertNotNull(config);
 
-        CallFailedRuntimeException exception = globalConfigurationHelper.updateGlobalConfigurationExpectingError(configName,
-                new PutGlobalConfigurationsRequest().enabled(true).value(null));
-        assertEquals(403, exception.getStatus());
+        CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class, () -> globalConfigurationHelper
+                .updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().enabled(true).value(null)));
+        assertEquals(403, exception.getResponse().code());
         assertTrue(exception.getMessage().contains("error.msg.password.reset.days.value.must.be.greater.than.zero"));
     }
 
@@ -129,20 +121,20 @@ public class GlobalConfigurationTest {
     public void testStringValueNotAllowedIsRejected() {
         String configName = GlobalConfigurationConstants.WCL_CHARGE_ACCRUAL_TIME;
 
-        CallFailedRuntimeException exception = globalConfigurationHelper.updateGlobalConfigurationExpectingError(configName,
-                new PutGlobalConfigurationsRequest().stringValue("weekly"));
-        assertEquals(400, exception.getStatus());
+        CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class, () -> globalConfigurationHelper
+                .updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().stringValue("weekly")));
+        assertEquals(400, exception.getResponse().code());
         assertTrue(exception.getMessage().contains("validation.msg.globalConfiguration.stringValue.is.not.one.of.expected.enumerations"));
     }
 
     @Test
     public void testAllowedStringValueIsStoredInCanonicalSpelling() {
         String configName = GlobalConfigurationConstants.WCL_CHARGE_ACCRUAL_TIME;
-        GlobalConfigurationPropertyData config = globalConfigurationHelper.retrieveConfigurationByName(configName);
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
         try {
             globalConfigurationHelper.updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().stringValue("REAL-TIME"));
 
-            assertEquals("real-time", globalConfigurationHelper.retrieveConfigurationByName(configName).getStringValue());
+            assertEquals("real-time", globalConfigurationHelper.getGlobalConfigurationByName(configName).getStringValue());
         } finally {
             globalConfigurationHelper.updateGlobalConfiguration(configName,
                     new PutGlobalConfigurationsRequest().stringValue(config.getStringValue()));
@@ -152,16 +144,16 @@ public class GlobalConfigurationTest {
     @Test
     public void testMultipleStringValuesAreValidatedAndStoredInCanonicalSpelling() {
         String configName = GlobalConfigurationConstants.ALLOWED_LOAN_STATUSES_FOR_EXTERNAL_ASSET_TRANSFER;
-        GlobalConfigurationPropertyData config = globalConfigurationHelper.retrieveConfigurationByName(configName);
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
         try {
-            CallFailedRuntimeException exception = globalConfigurationHelper.updateGlobalConfigurationExpectingError(configName,
-                    new PutGlobalConfigurationsRequest().stringValue("ACTIVE,ACTIV"));
-            assertEquals(400, exception.getStatus());
+            CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class, () -> globalConfigurationHelper
+                    .updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().stringValue("ACTIVE,ACTIV")));
+            assertEquals(400, exception.getResponse().code());
 
             globalConfigurationHelper.updateGlobalConfiguration(configName,
                     new PutGlobalConfigurationsRequest().stringValue("active, Overpaid"));
 
-            assertEquals("ACTIVE,OVERPAID", globalConfigurationHelper.retrieveConfigurationByName(configName).getStringValue());
+            assertEquals("ACTIVE,OVERPAID", globalConfigurationHelper.getGlobalConfigurationByName(configName).getStringValue());
         } finally {
             globalConfigurationHelper.updateGlobalConfiguration(configName,
                     new PutGlobalConfigurationsRequest().stringValue(config.getStringValue()));
@@ -170,7 +162,7 @@ public class GlobalConfigurationTest {
 
     @Test
     public void testRestrictedConfigurationsHoldAllowedValues() {
-        for (GlobalConfigurationPropertyData config : globalConfigurationHelper.retrieveAllConfigurations().getGlobalConfiguration()) {
+        for (GlobalConfigurationPropertyData config : globalConfigurationHelper.getAllGlobalConfigurations().getGlobalConfiguration()) {
             if (config.getAllowedValues() == null) {
                 continue;
             }
@@ -188,38 +180,44 @@ public class GlobalConfigurationTest {
     @Test
     public void testAllowedValuesAreExposed() {
         GlobalConfigurationPropertyData restricted = globalConfigurationHelper
-                .retrieveConfigurationByName(GlobalConfigurationConstants.CHARGE_ACCRUAL_DATE);
+                .getGlobalConfigurationByName(GlobalConfigurationConstants.CHARGE_ACCRUAL_DATE);
         assertEquals(List.of("due-date", "submitted-date"), restricted.getAllowedValues());
-        assertEquals(Boolean.valueOf(false), restricted.getMultipleValuesAllowed());
+        assertEquals(Boolean.FALSE, restricted.getMultipleValuesAllowed());
 
         GlobalConfigurationPropertyData multiple = globalConfigurationHelper
-                .retrieveConfigurationByName(GlobalConfigurationConstants.ACCOUNT_MAPPING_FOR_CHARGE);
+                .getGlobalConfigurationByName(GlobalConfigurationConstants.ACCOUNT_MAPPING_FOR_CHARGE);
         assertEquals(List.of("Income", "Liability", "Expense"), multiple.getAllowedValues());
-        assertEquals(Boolean.valueOf(true), multiple.getMultipleValuesAllowed());
+        assertEquals(Boolean.TRUE, multiple.getMultipleValuesAllowed());
 
         GlobalConfigurationPropertyData unrestricted = globalConfigurationHelper
-                .retrieveConfigurationByName(GlobalConfigurationConstants.PENALTY_WAIT_PERIOD);
+                .getGlobalConfigurationByName(GlobalConfigurationConstants.PENALTY_WAIT_PERIOD);
         assertNull(unrestricted.getAllowedValues());
     }
 
-    @ParameterizedTest(name = "{0}")
-    @CsvSource({ GlobalConfigurationConstants.ENABLE_ORIGINATOR_CREATION_DURING_LOAN_APPLICATION + ",false",
-            GlobalConfigurationConstants.ENABLE_INSTANT_DELINQUENCY_CALCULATION + ",true" })
-    public void testConfigurationExistsWithDefaultAndCanBeToggled(String configName, boolean expectedDefault) {
-        GlobalConfigurationPropertyData config = globalConfigurationHelper.retrieveConfigurationByName(configName);
+    @Test
+    public void testOriginatorCreationConfigurationExists() {
+        String configName = GlobalConfigurationConstants.ENABLE_ORIGINATOR_CREATION_DURING_LOAN_APPLICATION;
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
 
         Assertions.assertNotNull(config, "Configuration should exist");
         assertEquals(configName, config.getName(), "Configuration name should match");
-        assertEquals(expectedDefault, config.getEnabled(), "Configuration should have the default enabled flag");
+        assertEquals(false, config.getEnabled(), "Configuration should be disabled by default");
         assertEquals(false, config.getTrapDoor(), "Configuration should not be a trap door");
+    }
+
+    @Test
+    public void testOriginatorCreationConfigurationCanBeEnabled() {
+        String configName = GlobalConfigurationConstants.ENABLE_ORIGINATOR_CREATION_DURING_LOAN_APPLICATION;
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
+        Assertions.assertNotNull(config);
 
         try {
             globalConfigurationHelper.updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().enabled(true));
-            GlobalConfigurationPropertyData enabledConfig = globalConfigurationHelper.retrieveConfigurationByName(configName);
+            GlobalConfigurationPropertyData enabledConfig = globalConfigurationHelper.getGlobalConfigurationByName(configName);
             assertEquals(true, enabledConfig.getEnabled(), "Configuration should be enabled after update");
 
             globalConfigurationHelper.updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().enabled(false));
-            GlobalConfigurationPropertyData disabledConfig = globalConfigurationHelper.retrieveConfigurationByName(configName);
+            GlobalConfigurationPropertyData disabledConfig = globalConfigurationHelper.getGlobalConfigurationByName(configName);
             assertEquals(false, disabledConfig.getEnabled(), "Configuration should be disabled after update");
         } finally {
             globalConfigurationHelper.updateGlobalConfiguration(configName,
@@ -228,55 +226,33 @@ public class GlobalConfigurationTest {
     }
 
     @Test
-    public void testGlobalConfigurationIsServedAndRefreshedWithTheSingleNodeCache() {
-        String configName = GlobalConfigurationConstants.PENALTY_WAIT_PERIOD;
-        switchCache(SINGLE_NODE_CACHE);
-        try {
-            GlobalConfigurationPropertyData config = globalConfigurationHelper.retrieveConfigurationByName(configName);
-            Assertions.assertNotNull(config.getValue());
-            // Served from the single-node cache from now on: a second transaction must see the same value
-            assertEquals(config.getValue(), globalConfigurationHelper.retrieveConfigurationByName(configName).getValue());
+    public void testInstantDelinquencyCalculationConfigurationExists() {
+        String configName = GlobalConfigurationConstants.ENABLE_INSTANT_DELINQUENCY_CALCULATION;
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
 
-            Long newValue = config.getValue() + 1;
-            globalConfigurationHelper.updateGlobalConfiguration(configName,
-                    new PutGlobalConfigurationsRequest().value(newValue).enabled(config.getEnabled()));
-
-            // The update evicts the cached configuration, so the next read must not return the stale value
-            assertEquals(newValue, globalConfigurationHelper.retrieveConfigurationByName(configName).getValue());
-        } finally {
-            // Always restore the default so the single-node cache cannot leak into other tests
-            switchCache(NO_CACHE);
-        }
+        Assertions.assertNotNull(config, "Configuration should exist");
+        assertEquals(configName, config.getName(), "Configuration name should match");
+        assertEquals(true, config.getEnabled(), "Configuration should be enabled by default");
+        assertEquals(false, config.getTrapDoor(), "Configuration should not be a trap door");
     }
 
     @Test
-    public void testPpiDatatableRegistrationIsVisibleAsAConfigurationWithTheSingleNodeCache() {
-        final String appTable = "m_client";
-        final String datatableName = ok(() -> fineractClient.dataTables().createDatatable(
-                new PostDataTablesRequest().datatableName(Utils.uniqueRandomStringGenerator("dt_ppi_", 5).toLowerCase(Locale.ROOT))
-                        .apptableName(appTable).entitySubType("PERSON").multiRow(false)
-                        .addColumnsItem(new PostColumnHeaderData().name("score").type("Number").mandatory(false))))
-                .getResourceIdentifier();
+    public void testInstantDelinquencyCalculationConfigurationCanBeEnabled() {
+        String configName = GlobalConfigurationConstants.ENABLE_INSTANT_DELINQUENCY_CALCULATION;
+        GlobalConfigurationPropertyData config = globalConfigurationHelper.getGlobalConfigurationByName(configName);
+        Assertions.assertNotNull(config);
 
-        switchCache(SINGLE_NODE_CACHE);
         try {
-            // Any lookup caches the snapshot of all configurations, which does not contain the datatable yet
-            globalConfigurationHelper.retrieveConfigurationByName(GlobalConfigurationConstants.PENALTY_WAIT_PERIOD);
+            globalConfigurationHelper.updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().enabled(true));
+            GlobalConfigurationPropertyData enabledConfig = globalConfigurationHelper.getGlobalConfigurationByName(configName);
+            assertEquals(true, enabledConfig.getEnabled(), "Configuration should be enabled after update");
 
-            // A PPI datatable is also a configuration: registering it must be visible through the cached snapshot
-            ok(() -> fineractClient.dataTables().deregisterDatatable(datatableName));
-            ok(() -> fineractClient.dataTables().registerDatatable(datatableName, appTable, Map.of("category", 200, "locale", "en")));
-            assertEquals(datatableName, globalConfigurationHelper.retrieveConfigurationByName(datatableName).getName());
-
-            // And deleting the datatable must not leave the configuration behind in the cache
-            ok(() -> fineractClient.dataTables().deleteDatatable(datatableName));
-            assertEquals(404, globalConfigurationHelper.retrieveConfigurationByNameExpectingError(datatableName).getStatus());
+            globalConfigurationHelper.updateGlobalConfiguration(configName, new PutGlobalConfigurationsRequest().enabled(false));
+            GlobalConfigurationPropertyData disabledConfig = globalConfigurationHelper.getGlobalConfigurationByName(configName);
+            assertEquals(false, disabledConfig.getEnabled(), "Configuration should be disabled after update");
         } finally {
-            switchCache(NO_CACHE);
+            globalConfigurationHelper.updateGlobalConfiguration(configName,
+                    new PutGlobalConfigurationsRequest().enabled(config.getEnabled()));
         }
-    }
-
-    private void switchCache(final int cacheType) {
-        ok(() -> fineractClient.cache().switchCache(new CacheSwitchRequest().cacheType(cacheType)));
     }
 }

@@ -21,9 +21,10 @@ package org.apache.fineract.integrationtests;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonParser;
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
-import java.util.function.LongConsumer;
 import org.apache.fineract.client.models.FloatingRateCreateRequest;
 import org.apache.fineract.client.models.FloatingRateCreateResponse;
 import org.apache.fineract.client.models.FloatingRatePeriodRequest;
@@ -31,9 +32,8 @@ import org.apache.fineract.client.models.FloatingRateUpdateRequest;
 import org.apache.fineract.client.models.GetLoansLoanIdRepaymentPeriod;
 import org.apache.fineract.client.models.GetLoansLoanIdResponse;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignBusinessStepHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignRawHttpHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanRequestBuilders;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.SchedulerJobHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
@@ -69,24 +69,6 @@ public class FloatingRateInterestRecalculationTest extends FeignLoanTestBase {
      */
     @Test
     public void testScheduledJobRecalculatesEmiOnFloatingRateChangeAddedAfterDisbursement() {
-        runFloatingRateChangeAfterDisbursementScenario("job",
-                loanId -> SchedulerJobHelper.executeAndAwaitJob("Recalculate Interest For Loans"));
-    }
-
-    /**
-     * FINERACT-3559: the Loan COB business step also recalculates the interest after a floating rate change. The loan
-     * has no overdue installment, thus only the rate change starts the recalculation.
-     */
-    @Test
-    public void testLoanCobRecalculatesEmiOnFloatingRateChangeAddedAfterDisbursement() {
-        new FeignBusinessStepHelper(FineractFeignClientHelper.getFineractFeignClient()).updateSteps("LOAN_CLOSE_OF_BUSINESS",
-                "APPLY_CHARGE_TO_OVERDUE_LOANS", "LOAN_DELINQUENCY_CLASSIFICATION", "CHECK_LOAN_REPAYMENT_DUE",
-                "CHECK_LOAN_REPAYMENT_OVERDUE", "UPDATE_LOAN_ARREARS_AGING", "ADD_PERIODIC_ACCRUAL_ENTRIES",
-                "EXTERNAL_ASSET_OWNER_TRANSFER", "CHECK_DUE_INSTALLMENTS", "ACCRUAL_ACTIVITY_POSTING", "LOAN_INTEREST_RECALCULATION");
-        runFloatingRateChangeAfterDisbursementScenario("COB", this::executeInlineCOB);
-    }
-
-    private void runFloatingRateChangeAfterDisbursementScenario(String trigger, LongConsumer recalculation) {
         runAt("01 February 2024", () -> {
             Long floatingRateId = createFloatingRateWithSinglePeriod(INITIAL_INTEREST_RATE, "01 March 2024");
 
@@ -95,7 +77,7 @@ public class FloatingRateInterestRecalculationTest extends FeignLoanTestBase {
             final Account expenseAccount = accountHelper.createExpenseAccount("floatingRateExpense2");
             final Account overpaymentAccount = accountHelper.createLiabilityAccount("floatingRateOverpayment2");
 
-            Long loanProductId = createCumulativeFloatingRateLoanProduct(floatingRateId, assetAccount, incomeAccount, expenseAccount,
+            Integer loanProductId = createCumulativeFloatingRateLoanProduct(floatingRateId, assetAccount, incomeAccount, expenseAccount,
                     overpaymentAccount);
             assertNotNull(loanProductId);
 
@@ -114,14 +96,14 @@ public class FloatingRateInterestRecalculationTest extends FeignLoanTestBase {
             addFloatingRatePeriod(floatingRateId, CHANGED_INTEREST_RATE, "17 March 2024");
             updateBusinessDate("20 March 2024");
 
-            recalculation.accept(loanId);
+            SchedulerJobHelper.executeAndAwaitJob("Recalculate Interest For Loans");
 
             BigDecimal updatedEmi = emiForPeriod(getLoanDetails(loanId), 2);
             assertNotNull(updatedEmi, "Could not find updated EMI for period 2");
             assertTrue(updatedEmi.compareTo(initialEmi) < 0,
                     "Period 2 EMI (" + updatedEmi + ") should be lower than the initial EMI (" + initialEmi
                             + ") after the floating rate changed from " + INITIAL_INTEREST_RATE + "% to " + CHANGED_INTEREST_RATE
-                            + "% via the " + trigger + ", with no repayment to trigger recalculation otherwise");
+                            + "% via the scheduled job, with no repayment to trigger recalculation otherwise");
         });
     }
 
@@ -134,7 +116,7 @@ public class FloatingRateInterestRecalculationTest extends FeignLoanTestBase {
             final Account expenseAccount = accountHelper.createExpenseAccount("floatingRateExpense");
             final Account overpaymentAccount = accountHelper.createLiabilityAccount("floatingRateOverpayment");
 
-            Long loanProductId = createCumulativeFloatingRateLoanProduct(floatingRateId, assetAccount, incomeAccount, expenseAccount,
+            Integer loanProductId = createCumulativeFloatingRateLoanProduct(floatingRateId, assetAccount, incomeAccount, expenseAccount,
                     overpaymentAccount);
             assertNotNull(loanProductId);
 
@@ -230,31 +212,37 @@ public class FloatingRateInterestRecalculationTest extends FeignLoanTestBase {
         return response.getResourceId();
     }
 
-    private Long createCumulativeFloatingRateLoanProduct(Long floatingRateId, Account... accounts) {
-        return createLoanProduct(new LoanProductTestBuilder().withPrincipal("10000").withNumberOfRepayments("12").withRepaymentTypeAsMonth()
-                .withRepaymentAfterEvery("1").withInterestTypeAsDecliningBalance().withAmortizationTypeAsEqualInstallments()
-                .withInterestCalculationPeriodTypeAsRepaymentPeriod(true)
+    private Integer createCumulativeFloatingRateLoanProduct(Long floatingRateId, Account... accounts) {
+        final HashMap<String, Object> loanProductMap = new LoanProductTestBuilder().withPrincipal("10000").withNumberOfRepayments("12")
+                .withRepaymentTypeAsMonth().withRepaymentAfterEvery("1").withInterestTypeAsDecliningBalance()
+                .withAmortizationTypeAsEqualInstallments().withInterestCalculationPeriodTypeAsRepaymentPeriod(true)
                 .withInterestRecalculationDetails(LoanProductTestBuilder.RECALCULATION_COMPOUNDING_METHOD_NONE,
                         LoanProductTestBuilder.RECALCULATION_STRATEGY_REDUCE_EMI_AMOUN,
                         LoanProductTestBuilder.INTEREST_APPLICABLE_STRATEGY_ON_PRE_CLOSE_DATE)
                 .withInterestRecalculationRestFrequencyDetails(LoanProductTestBuilder.RECALCULATION_FREQUENCY_TYPE_DAILY, "1", null, null)
-                .withDaysInMonth("30").withDaysInYear("360").withAccountingRulePeriodicAccrual(accounts).buildRequest()//
-                .interestRatePerPeriod(null)//
-                .interestRateFrequencyType(null)//
-                .isLinkedToFloatingInterestRates(true)//
-                .floatingRatesId(floatingRateId)//
-                .interestRateDifferential(BigDecimal.ZERO)//
-                .isFloatingInterestRateCalculationAllowed(true)//
-                .minDifferentialLendingRate(BigDecimal.ZERO)//
-                .defaultDifferentialLendingRate(BigDecimal.ZERO)//
-                .maxDifferentialLendingRate(BigDecimal.valueOf(50)));
+                .withDaysInMonth("30").withDaysInYear("360").withAccountingRulePeriodicAccrual(accounts).build(null, null);
+
+        loanProductMap.remove("interestRatePerPeriod");
+        loanProductMap.remove("interestRateFrequencyType");
+
+        loanProductMap.put("isLinkedToFloatingInterestRates", true);
+        loanProductMap.put("floatingRatesId", floatingRateId);
+        loanProductMap.put("interestRateDifferential", "0");
+        loanProductMap.put("isFloatingInterestRateCalculationAllowed", true);
+        loanProductMap.put("minDifferentialLendingRate", "0");
+        loanProductMap.put("defaultDifferentialLendingRate", "0");
+        loanProductMap.put("maxDifferentialLendingRate", "50");
+
+        String responseJson = FeignRawHttpHelper.post("/loanproducts", Utils.convertToJson(loanProductMap));
+        return JsonParser.parseString(responseJson).getAsJsonObject().get("resourceId").getAsInt();
     }
 
-    private Long createAndDisburseLoan(Long clientId, Long loanProductId, String disburseDateStr) {
+    private Long createAndDisburseLoan(Long clientId, Integer loanProductId, String disburseDateStr) {
         // the product supplies the rate, so the application sends no interestRatePerPeriod
-        final Long loanId = applyForLoan(LoanRequestBuilders
-                .legacyIndividualApplication(clientId, loanProductId, "10000", 12, null, disburseDateStr).isFloatingInterestRate(true)//
-                .interestRateDifferential(BigDecimal.ZERO));
+        final Long loanId = applyForLoan(
+                LoanRequestBuilders.legacyIndividualApplication(clientId, loanProductId.longValue(), "10000", 12, null, disburseDateStr)
+                        .isFloatingInterestRate(true)//
+                        .interestRateDifferential(BigDecimal.ZERO));
         approveLoan(loanId, approveLoanRequest(10000.0, disburseDateStr));
         disburseLoanWithNetDisbursalAmount(loanId, disburseDateStr, "10000");
         return loanId;

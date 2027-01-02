@@ -28,19 +28,34 @@ import org.apache.fineract.client.models.GetLoanProductsProductIdResponse;
 import org.apache.fineract.client.models.PutLoanProductsProductIdRequest;
 import org.apache.fineract.client.models.PutLoanProductsProductIdResponse;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignDelinquencyHelper;
 import org.apache.fineract.integrationtests.common.CommonConstants;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.loans.LoanProductTestBuilder;
+import org.apache.fineract.integrationtests.common.products.DelinquencyBucketsHelper;
 import org.junit.jupiter.api.Test;
 
 public class LoanProductWithDownPaymentConfigurationTest extends FeignLoanTestBase {
 
-    private final FeignDelinquencyHelper delinquencyHelper = new FeignDelinquencyHelper(FineractFeignClientHelper.getFineractFeignClient());
+    @Test
+    public void loanProductCreationWithDownPaymentConfigurationTest() {
+        final Long delinquencyBucketId = DelinquencyBucketsHelper.createDefaultBucket();
+
+        Boolean enableDownPayment = true;
+        BigDecimal disbursedAmountPercentageForDownPayment = BigDecimal.valueOf(25);
+        Boolean enableAutoRepaymentForDownPayment = false;
+
+        Long loanProductId = createLoanProductWithDownPaymentConfiguration(delinquencyBucketId, enableDownPayment, "25",
+                enableAutoRepaymentForDownPayment);
+
+        final GetLoanProductsProductIdResponse product = retrieveLoanProduct(loanProductId);
+        assertNotNull(product);
+        assertEquals(enableDownPayment, product.getEnableDownPayment());
+        assertEquals(0, product.getDisbursedAmountPercentageForDownPayment().compareTo(disbursedAmountPercentageForDownPayment));
+        assertEquals(enableAutoRepaymentForDownPayment, product.getEnableAutoRepaymentForDownPayment());
+    }
 
     @Test
     public void loanProductUpdateWithEnableDownPaymentConfigurationTest() {
-        final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+        final Long delinquencyBucketId = DelinquencyBucketsHelper.createDefaultBucket();
 
         GetLoanProductsProductIdResponse product = createLoanProductWithoutDownPayment(delinquencyBucketId);
         assertNotNull(product);
@@ -57,7 +72,7 @@ public class LoanProductWithDownPaymentConfigurationTest extends FeignLoanTestBa
 
     @Test
     public void loanProductEnableDownPaymentConfigurationValidationTests() {
-        final Long delinquencyBucketId = delinquencyHelper.createDefaultBucket();
+        final Long delinquencyBucketId = DelinquencyBucketsHelper.createDefaultBucket();
         Boolean enableDownPayment = true;
 
         ArrayList<HashMap<String, Object>> loanProductErrorData = getLoanProductError(
@@ -106,5 +121,12 @@ public class LoanProductWithDownPaymentConfigurationTest extends FeignLoanTestBa
     private GetLoanProductsProductIdResponse createLoanProductWithoutDownPayment(final Long delinquencyBucketId) {
         Long loanProductId = createLoanProduct(new LoanProductTestBuilder().buildRequest(null, delinquencyBucketId));
         return retrieveLoanProduct(loanProductId);
+    }
+
+    private Long createLoanProductWithDownPaymentConfiguration(final Long delinquencyBucketId, Boolean enableDownPayment,
+            String disbursedAmountPercentageForDownPayment, Boolean enableAutoRepaymentForDownPayment) {
+        return createLoanProduct(new LoanProductTestBuilder()
+                .withEnableDownPayment(enableDownPayment, disbursedAmountPercentageForDownPayment, enableAutoRepaymentForDownPayment)
+                .buildRequest(null, delinquencyBucketId));
     }
 }
