@@ -56,8 +56,9 @@ public class StayedLockedLoansTasklet implements Tasklet {
         List<COBIdAndExternalIdAndAccountNo> stayedLockedLoanAccounts = retrieveIdService
                 .findAllStayedLockedByCobBusinessDate(cobBusinessDate);
         List<LoanAccountStayedLockedData> loanAccounts = new ArrayList<>();
-        stayedLockedLoanAccounts.forEach(loanAccount -> loanAccounts
-                .add(new LoanAccountStayedLockedData(loanAccount.getId(), loanAccount.getExternalId(), loanAccount.getAccountNo())));
+        stayedLockedLoanAccounts.forEach(loanAccount -> {
+            loanAccounts.add(new LoanAccountStayedLockedData(loanAccount.getId(), loanAccount.getExternalId(), loanAccount.getAccountNo()));
+        });
         return new LoanAccountsStayedLockedData(loanAccounts);
     }
 }
