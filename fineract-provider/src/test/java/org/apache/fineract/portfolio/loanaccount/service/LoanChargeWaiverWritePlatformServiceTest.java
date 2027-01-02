@@ -71,8 +71,6 @@ class LoanChargeWaiverWritePlatformServiceTest {
     @Mock
     private LoanTransactionRepository loanTransactionRepository;
     @Mock
-    private LoanUtilService loanUtilService;
-    @Mock
     private LoanChargeValidator loanChargeValidator;
     @Mock
     private ReprocessLoanTransactionsService reprocessLoanTransactionsService;
