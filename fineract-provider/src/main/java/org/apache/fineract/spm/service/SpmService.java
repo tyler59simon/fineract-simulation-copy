@@ -133,6 +133,7 @@ public class SpmService {
         if (realCause.getMessage().contains("key")) {
             throw new PlatformDataIntegrityException("error.msg.survey.duplicate.key", "Survey with key already exists", "name", key);
         }
-        throw ErrorHandler.getMappable(dve, "error.msg.survey.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.survey.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }
