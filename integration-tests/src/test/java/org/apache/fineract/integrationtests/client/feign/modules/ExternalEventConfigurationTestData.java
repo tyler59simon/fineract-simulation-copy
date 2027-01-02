@@ -88,7 +88,6 @@ public final class ExternalEventConfigurationTestData {
             "LoanTransactionMakeRepaymentPreBusinessEvent", //
             "WorkingCapitalLoanRepaymentTransactionBusinessEvent", //
             "WorkingCapitalLoanCreditBalanceRefundTransactionBusinessEvent", //
-            "WorkingCapitalLoanChargebackTransactionBusinessEvent", //
             "LoanTransactionMerchantIssuedRefundPostBusinessEvent", //
             "LoanTransactionMerchantIssuedRefundPreBusinessEvent", //
             "LoanTransactionPayoutRefundPostBusinessEvent", //
