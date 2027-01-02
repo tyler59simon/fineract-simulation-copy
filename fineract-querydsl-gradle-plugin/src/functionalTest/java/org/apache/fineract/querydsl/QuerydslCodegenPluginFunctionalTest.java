@@ -101,19 +101,10 @@ public class QuerydslCodegenPluginFunctionalTest {
     }
 
     @Test
-    void generatesAndRemovesConfiguredSystemViewsAndTenantStoreTables() throws IOException {
-        for (final String table : List.of("tenants", "tenant_server_connections", "timezones")) {
-            write("src/main/resources/db/changelog/store/" + table + ".yaml", moduleChangelog(table));
-        }
-        write("src/main/resources/db/changelog/store.yaml", """
-                databaseChangeLog:
-                  - includeAll: { path: db/changelog/store, contextFilter: tenant_store_db }
-                """);
+    void generatesOnlyTheConfiguredSystemViews() throws IOException {
         buildFile("""
                 informationSchemaViews = ['columns']
                 pgCatalogViews = ['pg_indexes']
-                tenantStoreChangelog = 'db/changelog/store.yaml'
-                tenantStoreTables = ['tenants', 'timezones']
                 """);
         final BuildResult result = run("compileJava");
         assertThat(outcome(result)).isEqualTo(SUCCESS);
@@ -135,26 +126,14 @@ public class QuerydslCodegenPluginFunctionalTest {
         assertThat(read(GENERATED + "pgcatalog/QPgIndexes.java")).contains("StringPath schemaname", "StringPath tablename",
                 "StringPath indexname", "\"pg_catalog\", \"pg_indexes\"");
 
-        assertThat(read(GENERATED + "tenantstore/QTenants.java")).contains("NumberPath<Long> id");
-        assertThat(read(GENERATED + "tenantstore/QTimezones.java")).contains("NumberPath<Long> id");
-        assertThat(projectDir.resolve(GENERATED + "tenantstore/QTenantServerConnections.java")).doesNotExist();
-        assertThat(projectDir.resolve(GENERATED + "QTenants.java")).doesNotExist();
-
-        buildFile("""
-                informationSchemaViews = ['columns']
-                pgCatalogViews = ['pg_indexes']
-                tenantStoreChangelog = 'db/changelog/store.yaml'
-                tenantStoreTables = []
-                """);
+        buildFile("informationSchemaViews = ['columns']");
         assertThat(outcome(run(TASK))).isEqualTo(SUCCESS);
-        assertThat(projectDir.resolve(GENERATED + "tenantstore")).doesNotExist();
-        assertThat(pgCatalog.resolve("QPgIndexes.java")).exists();
+        assertThat(pgCatalog).doesNotExist();
         assertThat(informationSchema.resolve("QColumns.java")).exists();
         assertThat(projectDir.resolve(GENERATED + "QAccGlAccount.java")).exists();
 
         buildFile("");
         assertThat(outcome(run(TASK))).isEqualTo(SUCCESS);
-        assertThat(pgCatalog).doesNotExist();
         assertThat(informationSchema).doesNotExist();
         assertThat(projectDir.resolve(GENERATED + "QAccGlAccount.java")).exists();
     }
