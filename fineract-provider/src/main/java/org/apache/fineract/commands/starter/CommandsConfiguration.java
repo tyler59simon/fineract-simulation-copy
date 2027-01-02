@@ -18,14 +18,15 @@
  */
 package org.apache.fineract.commands.starter;
 
-import com.querydsl.sql.SQLQueryFactory;
 import org.apache.fineract.commands.service.AuditReadPlatformService;
 import org.apache.fineract.commands.service.AuditReadPlatformServiceImpl;
 import org.apache.fineract.infrastructure.core.data.PaginationParametersDataValidator;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.core.service.PaginationHelper;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.service.SqlValidator;
+import org.apache.fineract.infrastructure.security.utils.ColumnValidator;
 import org.apache.fineract.organisation.office.service.OfficeReadPlatformService;
 import org.apache.fineract.organisation.staff.service.StaffReadService;
 import org.apache.fineract.portfolio.client.service.ClientReadPlatformService;
@@ -47,13 +48,15 @@ public class CommandsConfiguration {
             FromJsonHelper fromApiJsonHelper, AppUserReadPlatformService appUserReadPlatformService,
             OfficeReadPlatformService officeReadPlatformService, ClientReadPlatformService clientReadPlatformService,
             LoanProductReadPlatformService loanProductReadPlatformService, StaffReadService staffReadPlatformService,
-            DatabaseSpecificSQLGenerator sqlGenerator, PaginationParametersDataValidator paginationParametersDataValidator,
+            PaginationHelper paginationHelper, DatabaseSpecificSQLGenerator sqlGenerator,
+            PaginationParametersDataValidator paginationParametersDataValidator,
             SavingsProductReadPlatformService savingsProductReadPlatformService,
-            DepositProductReadPlatformService depositProductReadPlatformService, SqlValidator sqlValidator, SQLQueryFactory queryFactory) {
+            DepositProductReadPlatformService depositProductReadPlatformService, ColumnValidator columnValidator,
+            SqlValidator sqlValidator) {
         return new AuditReadPlatformServiceImpl(jdbcTemplate, context, fromApiJsonHelper, appUserReadPlatformService,
                 officeReadPlatformService, clientReadPlatformService, loanProductReadPlatformService, staffReadPlatformService,
-                sqlGenerator, paginationParametersDataValidator, savingsProductReadPlatformService, depositProductReadPlatformService,
-                sqlValidator, queryFactory);
+                paginationHelper, sqlGenerator, paginationParametersDataValidator, savingsProductReadPlatformService,
+                depositProductReadPlatformService, columnValidator, sqlValidator);
     }
 
 }
