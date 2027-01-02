@@ -29,6 +29,7 @@ import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.portfolio.loanaccount.data.CumulativeIncomeFromIncomePosting;
 import org.apache.fineract.portfolio.loanaccount.data.LoanScheduleDelinquencyData;
 import org.apache.fineract.portfolio.loanaccount.data.LoanTransactionOwnerTaggingData;
+import org.apache.fineract.portfolio.loanaccount.data.TransactionPortionsForForeclosure;
 import org.apache.fineract.portfolio.loanaccount.data.UnpaidChargeData;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -79,13 +80,14 @@ public interface LoanTransactionRepository extends JpaRepository<LoanTransaction
     Optional<LoanTransactionOwnerTaggingData> findOwnerTaggingDataById(@Param("id") Long id);
 
     @Query("""
-                SELECT lt
+                SELECT COALESCE(SUM(lt.unrecognizedIncomePortion), 0)
                 FROM LoanTransaction lt
                 WHERE lt.loan = :loan
                 AND lt.typeOf = org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.WAIVE_INTEREST
                 AND lt.reversed = false
+                AND lt.dateOf <= :toDate
             """)
-    List<LoanTransaction> findNonReversedInterestWaiversByLoan(@Param("loan") Loan loan);
+    BigDecimal findTotalUnrecognizedIncomeFromInterestWaiverByLoanAndDate(@Param("loan") Loan loan, @Param("toDate") LocalDate toDate);
 
     // (0 - x) instead of -x: avoids EclipseLink concurrent unary-negation race in ArgumentListFunctionExpression
     @Query("""
@@ -133,10 +135,7 @@ public interface LoanTransactionRepository extends JpaRepository<LoanTransaction
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.REJECT_TRANSFER,
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.WITHDRAW_TRANSFER,
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION_ADJUSTMENT,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION_ADJUSTMENT
+                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION_ADJUSTMENT
             )
             """)
     Optional<LocalDate> findLastTransactionDateForReprocessing(@Param("loan") Loan loan);
@@ -155,6 +154,25 @@ public interface LoanTransactionRepository extends JpaRepository<LoanTransaction
             AND lt.reversed = true
             """)
     List<Long> findReversedTransactionIdsByLoan(@Param("loan") Loan loan);
+
+    @Query("""
+            SELECT new org.apache.fineract.portfolio.loanaccount.data.TransactionPortionsForForeclosure(
+                lt.typeOf,
+                lt.interestPortion,
+                lt.feeChargesPortion,
+                lt.penaltyChargesPortion)
+            FROM LoanTransaction lt
+            WHERE lt.loan = :loan
+                AND lt.reversed = false
+                AND lt.dateOf <= :tillDate
+                AND lt.typeOf NOT IN (
+                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DISBURSEMENT,
+                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.REPAYMENT_AT_DISBURSEMENT
+            )
+            ORDER BY lt.dateOf
+            """)
+    List<TransactionPortionsForForeclosure> findTransactionDataForForeclosureIncome(@Param("loan") Loan loan,
+            @Param("tillDate") LocalDate tillDate);
 
     @Query("""
             SELECT lt
@@ -399,10 +417,7 @@ public interface LoanTransactionRepository extends JpaRepository<LoanTransaction
                         org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.REJECT_TRANSFER,
                         org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.WITHDRAW_TRANSFER,
                         org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION,
-                        org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION_ADJUSTMENT,
-                        org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE,
-                        org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION,
-                        org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION_ADJUSTMENT
+                        org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION_ADJUSTMENT
                 )
             ORDER BY lt.dateOf, lt.createdDate, lt.id
             """)
@@ -423,7 +438,6 @@ public interface LoanTransactionRepository extends JpaRepository<LoanTransaction
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DOWN_PAYMENT,
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.INTEREST_PAYMENT_WAIVER,
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.INTEREST_REFUND,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.FEE_REFUND,
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_ADJUSTMENT
                 )
             """)
@@ -460,10 +474,7 @@ public interface LoanTransactionRepository extends JpaRepository<LoanTransaction
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION,
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CONTRACT_TERMINATION,
                     org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.LOAN_WITHDRAWAL,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION_ADJUSTMENT,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION,
-                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.DEFERRED_CHARGE_AMORTIZATION_ADJUSTMENT
+                    org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType.CAPITALIZED_INCOME_AMORTIZATION_ADJUSTMENT
                 )
             ORDER BY lt.dateOf, lt.createdDate, lt.id
             """)

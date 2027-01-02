@@ -32,7 +32,6 @@ import org.apache.fineract.portfolio.loanproduct.calc.data.EqualAmortizationValu
 import org.apache.fineract.portfolio.loanproduct.calc.data.LoanReAgeParameterData;
 import org.apache.fineract.portfolio.loanproduct.calc.data.OutstandingDetails;
 import org.apache.fineract.portfolio.loanproduct.calc.data.PeriodDueDetails;
-import org.apache.fineract.portfolio.loanproduct.calc.data.PlannedRepaymentPeriodData;
 import org.apache.fineract.portfolio.loanproduct.calc.data.ProcessedTransactionData;
 import org.apache.fineract.portfolio.loanproduct.calc.data.ProgressiveLoanInterestScheduleModel;
 import org.apache.fineract.portfolio.loanproduct.calc.data.RepaymentPeriod;
@@ -168,20 +167,6 @@ public interface EMICalculator {
 
     void calculateRateFactorForRepaymentPeriod(RepaymentPeriod repaymentPeriod, ProgressiveLoanInterestScheduleModel scheduleModel);
 
-    /**
-     * Year fraction of the interval {@code [fromDate, toDate)} using the same days-in-month, days-in-year and interest
-     * calculation period settings as the loan interest calculation. Independent of the nominal interest rate, so a 0%
-     * loan still yields a positive fraction.
-     */
-    BigDecimal calculateYearFraction(@NotNull ProgressiveLoanInterestScheduleModel scheduleModel, @NotNull LocalDate fromDate,
-            @NotNull LocalDate toDate);
-
-    BigDecimal calculateYearFraction(@NotNull ProgressiveLoanInterestScheduleModel scheduleModel, @NotNull RepaymentPeriod repaymentPeriod,
-            @NotNull LocalDate fromDate, @NotNull LocalDate toDate);
-
-    List<PlannedRepaymentPeriodData> getPlannedRepaymentPeriods(@NotNull ProgressiveLoanInterestScheduleModel scheduleModel,
-            @NotNull LocalDate fromDate);
-
     Money getSumOfDueInterestsOnDate(ProgressiveLoanInterestScheduleModel scheduleModel, LocalDate subjectDate);
 
     /**
@@ -190,18 +175,8 @@ public interface EMICalculator {
      */
     void applyInterestPause(ProgressiveLoanInterestScheduleModel scheduleModel, LocalDate fromDate, LocalDate endDate);
 
-    /**
-     * Re-ages the model with the default interest handling.
-     *
-     * @param amountsNotInModel
-     *            outstanding principal and interest that the model does not hold, such as a chargeback posted after
-     *            maturity, which only an additional installment carries. They are credited on the re-age date and the
-     *            EMI of the re-aged periods is adjusted so they amortize them together with the outstanding amounts of
-     *            the model.
-     */
     void updateModelRepaymentPeriodsDuringReAge(ProgressiveLoanInterestScheduleModel ctx, LocalDate loanTransaction,
-            LocalDate reAgeFirstDueDate, LocalDate transactionDate, LoanApplicationTerms loanApplicationTerms,
-            OutstandingDetails amountsNotInModel, MathContext mc);
+            LocalDate reAgeFirstDueDate, LocalDate transactionDate, LoanApplicationTerms loanApplicationTerms, MathContext mc);
 
     boolean recalculateModelOverdueAmountsTillDate(ProgressiveLoanInterestScheduleModel ctx, LocalDate targetDate, boolean prepayAttempt);
 
@@ -214,17 +189,9 @@ public interface EMICalculator {
     OutstandingDetails precalculateReAgeEqualAmortizationAmount(ProgressiveLoanInterestScheduleModel interestSchedule,
             LocalDate transactionDate, LoanReAgeParameterData reageParameter);
 
-    /**
-     * Re-ages the model with an equal amortization interest handling.
-     *
-     * @param amountsNotInModel
-     *            outstanding principal and interest that the model does not hold, such as a chargeback posted after
-     *            maturity, which only an additional installment carries. They are amortized by the re-aged periods
-     *            together with the outstanding amounts of the model.
-     */
     void reAgeEqualAmortization(ProgressiveLoanInterestScheduleModel interestSchedule, LocalDate transactionDate,
             LoanReAgeParameterData reageParameter, Money feesPenaltiesOutstanding,
-            EqualAmortizationValues feesPenaltiesEqualAmortizationValues, OutstandingDetails amountsNotInModel);
+            EqualAmortizationValues feesPenaltiesEqualAmortizationValues);
 
     EqualAmortizationValues calculateEqualAmortizationValues(Money totalOutstanding, Integer numberOfInstallments,
             Integer installmentAmountInMultiplesOf, MonetaryCurrency currency);

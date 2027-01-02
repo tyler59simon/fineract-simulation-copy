@@ -56,8 +56,6 @@ import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.common.domain.PeriodFrequencyType;
-import org.apache.fineract.portfolio.paymentdetail.PaymentDetailConstants;
-import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
 import org.apache.fineract.portfolio.savings.DepositAccountType;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountRepositoryWrapper;
@@ -102,29 +100,13 @@ public class ShareAccountDataSerializer {
     private static final Set<String> activateParameters = new HashSet<>(Arrays.asList(ShareAccountApiConstants.locale_paramname,
             ShareAccountApiConstants.dateformat_paramname, ShareAccountApiConstants.activatedate_paramname));
 
+    private static final Set<String> closeParameters = new HashSet<>(
+            Arrays.asList(ShareAccountApiConstants.locale_paramname, ShareAccountApiConstants.dateformat_paramname,
+                    ShareAccountApiConstants.closeddate_paramname, ShareAccountApiConstants.note_paramname));
+
     private static final Set<String> addtionalSharesParameters = new HashSet<>(Arrays.asList(ShareAccountApiConstants.locale_paramname,
             ShareAccountApiConstants.requesteddate_paramname, ShareAccountApiConstants.requestedshares_paramname,
             ShareAccountApiConstants.purchasedprice_paramname, ShareAccountApiConstants.dateformat_paramname));
-
-    private static final Set<String> paymentDetailStringParameters = new HashSet<>(
-            Arrays.asList(PaymentDetailConstants.accountNumberParamName, PaymentDetailConstants.checkNumberParamName,
-                    PaymentDetailConstants.routingCodeParamName, PaymentDetailConstants.receiptNumberParamName,
-                    PaymentDetailConstants.bankNumberParamName));
-
-    private static final Set<String> createParameters = withPaymentDetailParameters(ShareAccountApiConstants.supportedParameters);
-
-    private static final Set<String> purchaseAndRedeemSharesParameters = withPaymentDetailParameters(addtionalSharesParameters);
-
-    private static final Set<String> closeParameters = withPaymentDetailParameters(
-            new HashSet<>(Arrays.asList(ShareAccountApiConstants.locale_paramname, ShareAccountApiConstants.dateformat_paramname,
-                    ShareAccountApiConstants.closeddate_paramname, ShareAccountApiConstants.note_paramname)));
-
-    private static Set<String> withPaymentDetailParameters(final Set<String> parameters) {
-        final Set<String> withPaymentDetail = new HashSet<>(parameters);
-        withPaymentDetail.add(PaymentDetailConstants.paymentTypeParamName);
-        withPaymentDetail.addAll(paymentDetailStringParameters);
-        return withPaymentDetail;
-    }
 
     @Autowired
     public ShareAccountDataSerializer(final PlatformSecurityContext platformSecurityContext, final FromJsonHelper fromApiJsonHelper,
@@ -146,7 +128,7 @@ public class ShareAccountDataSerializer {
             throw new InvalidJsonException();
         }
         final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
-        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), createParameters);
+        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), ShareAccountApiConstants.supportedParameters);
 
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
@@ -202,8 +184,6 @@ public class ShareAccountDataSerializer {
 
         Integer lockinPeriod = this.fromApiJsonHelper.extractIntegerNamed(ShareAccountApiConstants.lockinperiod_paramname, element, locale);
         PeriodFrequencyType lockPeriodEnum = extractPeriodType(ShareAccountApiConstants.lockperiodfrequencytype_paramname, element);
-
-        validatePaymentDetails(baseDataValidator, element);
 
         if (!dataValidationErrors.isEmpty()) {
             throw new PlatformApiDataValidationException(dataValidationErrors);
@@ -341,7 +321,6 @@ public class ShareAccountDataSerializer {
         }
 
         LocalDate existingApplicationDate = null;
-        PaymentDetail existingPaymentDetail = null;
         List<ShareAccountTransaction> purchaseTransactionsList = new ArrayList<>();
         Set<ShareAccountCharge> chargesList = new HashSet<>();
 
@@ -355,10 +334,8 @@ public class ShareAccountDataSerializer {
                     transaction.setActive(false);
                     if (!transaction.isChargeTransaction()) {
                         existingApplicationDate = transaction.getPurchasedDate();
-                        existingPaymentDetail = transaction.getPaymentDetail();
                         ShareAccountTransaction newtransaction = new ShareAccountTransaction(transaction.getPurchasedDate(),
                                 transaction.getTotalShares(), transaction.getPurchasePrice());
-                        newtransaction.setPaymentDetail(existingPaymentDetail);
                         purchaseTransactionsList.add(newtransaction);
                     }
                 }
@@ -381,37 +358,30 @@ public class ShareAccountDataSerializer {
 
         if (this.fromApiJsonHelper.parameterExists(ShareAccountApiConstants.requestedshares_paramname, element)) {
             Long requestedShares = this.fromApiJsonHelper.extractLongNamed(ShareAccountApiConstants.requestedshares_paramname, element);
-            baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(requestedShares).notNull()
-                    .longGreaterThanZero();
-            // A share count sent as JSON null is already rejected above, and everything below unboxes it - the
-            // transaction's amount is shareValue.multiply(BigDecimal.valueOf(totalShares)) - so the request answered
-            // HTTP 500 instead. The create path guards the same two product checks the same way.
-            if (requestedShares != null) {
-                LocalDate applicationDate = null;
-                purchaseTransactionsList.clear();
-                if (this.fromApiJsonHelper.parameterExists(ShareAccountApiConstants.applicationdate_param, element)) {
-                    applicationDate = this.fromApiJsonHelper.extractLocalDateNamed(ShareAccountApiConstants.applicationdate_param, element);
-                    baseDataValidator.reset().parameter(ShareAccountApiConstants.applicationdate_param).value(applicationDate).notNull();
-                } else {
-                    applicationDate = existingApplicationDate;
-                }
-                BigDecimal unitPrice = shareProduct.deriveMarketPrice(applicationDate);
-                ShareAccountTransaction transaction = new ShareAccountTransaction(applicationDate, requestedShares, unitPrice);
-                transaction.setPaymentDetail(existingPaymentDetail);
-                purchaseTransactionsList.add(transaction);
-                actualChanges.put(ShareAccountApiConstants.requestedshares_paramname, "Transaction");
+            baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(requestedShares).notNull();
+            LocalDate applicationDate = null;
+            purchaseTransactionsList.clear();
+            if (this.fromApiJsonHelper.parameterExists(ShareAccountApiConstants.applicationdate_param, element)) {
+                applicationDate = this.fromApiJsonHelper.extractLocalDateNamed(ShareAccountApiConstants.applicationdate_param, element);
+                baseDataValidator.reset().parameter(ShareAccountApiConstants.applicationdate_param).value(applicationDate).notNull();
+            } else {
+                applicationDate = existingApplicationDate;
+            }
+            BigDecimal unitPrice = shareProduct.deriveMarketPrice(applicationDate);
+            ShareAccountTransaction transaction = new ShareAccountTransaction(applicationDate, requestedShares, unitPrice);
+            purchaseTransactionsList.add(transaction);
+            actualChanges.put(ShareAccountApiConstants.requestedshares_paramname, "Transaction");
 
-                if (shareProduct.getMinimumClientShares() != null && requestedShares < shareProduct.getMinimumClientShares()) {
-                    baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(requestedShares)
-                            .failWithCode("client.can.not.purchase.shares.lessthan.product.definition",
-                                    "Client can not purchase shares less than product definition");
-                }
+            if (shareProduct.getMinimumClientShares() != null && requestedShares < shareProduct.getMinimumClientShares()) {
+                baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(requestedShares).failWithCode(
+                        "client.can.not.purchase.shares.lessthan.product.definition",
+                        "Client can not purchase shares less than product definition");
+            }
 
-                if (shareProduct.getMaximumClientShares() != null && requestedShares > shareProduct.getMaximumClientShares()) {
-                    baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(requestedShares)
-                            .failWithCode("client.can.not.purchase.shares.morethan.product.definition",
-                                    "Client can not purchase shares more than product definition");
-                }
+            if (shareProduct.getMaximumClientShares() != null && requestedShares > shareProduct.getMaximumClientShares()) {
+                baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(requestedShares).failWithCode(
+                        "client.can.not.purchase.shares.morethan.product.definition",
+                        "Client can not purchase shares more than product definition");
             }
         }
 
@@ -584,12 +554,9 @@ public class ShareAccountDataSerializer {
         if (!account.status().equals(ShareAccountStatusType.APPROVED.getValue())) {
             baseDataValidator.failWithCodeNoParameterAddedToErrorCode("is.not.in.approved.status");
         }
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
         account.undoApprove();
         updateTotalChargeDerivedForUndoApproval(account);
-        actualChanges.put(ShareAccountApiConstants.charges_paramname, true);
+        actualChanges.put(ShareAccountApiConstants.charges_paramname, Boolean.TRUE);
         return actualChanges;
     }
 
@@ -624,18 +591,10 @@ public class ShareAccountDataSerializer {
     @SuppressWarnings("unused")
     public Map<String, Object> validateAndReject(JsonCommand jsonCommand, ShareAccount account) {
         Map<String, Object> actualChanges = new HashMap<>();
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
-        if (!account.status().equals(ShareAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.getValue())) {
-            baseDataValidator.failWithCodeNoParameterAddedToErrorCode("is.not.pending.for.approval");
-        }
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
         AppUser rejectedUser = this.platformSecurityContext.authenticatedUser();
         LocalDate rejectedDate = DateUtils.getBusinessLocalDate();
         account.reject(rejectedDate, rejectedUser);
-        actualChanges.put(ShareAccountApiConstants.charges_paramname, true);
+        actualChanges.put(ShareAccountApiConstants.charges_paramname, Boolean.TRUE);
         return actualChanges;
     }
 
@@ -700,7 +659,6 @@ public class ShareAccountDataSerializer {
                     if (jsonObject.has("chargeId")) {
                         final Long id = jsonObject.get("chargeId").getAsLong();
                         BigDecimal amount = jsonObject.get("amount").getAsBigDecimal();
-                        validateChargeAmountNotNegative(amount);
                         final Charge charge = this.chargeRepository.findOneWithNotFoundDetection(id);
                         if (!currencyCode.equals(charge.getCurrencyCode())) {
                             final String errorMessage = "Charge and Share Account must have the same currency.";
@@ -732,7 +690,7 @@ public class ShareAccountDataSerializer {
             throw new InvalidJsonException();
         }
         final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
-        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), purchaseAndRedeemSharesParameters);
+        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), addtionalSharesParameters);
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
         JsonElement element = jsonCommand.parsedJson();
@@ -742,8 +700,7 @@ public class ShareAccountDataSerializer {
         LocalDate requestedDate = this.fromApiJsonHelper.extractLocalDateNamed(ShareAccountApiConstants.requesteddate_paramname, element);
         baseDataValidator.reset().parameter(ShareAccountApiConstants.requesteddate_paramname).value(requestedDate).notNull();
         final Long sharesRequested = this.fromApiJsonHelper.extractLongNamed(ShareAccountApiConstants.requestedshares_paramname, element);
-        baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(sharesRequested).notNull()
-                .longGreaterThanZero();
+        baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(sharesRequested).notNull();
         ShareProduct shareProduct = account.getShareProduct();
         if (sharesRequested != null) {
             Long totalSharesAfterapproval = account.getTotalApprovedShares() + sharesRequested;
@@ -760,7 +717,6 @@ public class ShareAccountDataSerializer {
             baseDataValidator.reset().parameter(ShareAccountApiConstants.requesteddate_paramname).value(requestedDate)
                     .failWithCodeNoParameterAddedToErrorCode("purchase.transaction.date.cannot.be.before.existing.transactions");
         }
-        validatePaymentDetails(baseDataValidator, element);
 
         if (!dataValidationErrors.isEmpty()) {
             throw new PlatformApiDataValidationException(dataValidationErrors);
@@ -815,10 +771,6 @@ public class ShareAccountDataSerializer {
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
         JsonElement element = jsonCommand.parsedJson();
-        if (!account.status().equals(ShareAccountStatusType.ACTIVE.getValue())) {
-            baseDataValidator.failWithCodeNoParameterAddedToErrorCode("is.not.in.active.state");
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
         final ArrayList<Long> purchasedShares = new ArrayList<>();
         if (this.fromApiJsonHelper.parameterExists(ShareAccountApiConstants.requestedshares_paramname, element)) {
             JsonArray array = this.fromApiJsonHelper.extractJsonArrayNamed(ShareAccountApiConstants.requestedshares_paramname, element);
@@ -826,7 +778,7 @@ public class ShareAccountDataSerializer {
             for (JsonElement arrayElement : array) {
                 final Long purchasedSharesId = this.fromApiJsonHelper.extractLongNamed(ShareAccountApiConstants.id_paramname, arrayElement);
                 baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(purchasedSharesId).notBlank();
-                ShareAccountTransaction transaction = retrievePendingPurchase(account, purchasedSharesId, baseDataValidator);
+                ShareAccountTransaction transaction = account.retrievePurchasedShares(purchasedSharesId);
                 if (transaction != null) {
                     validateTotalSubsribedShares(account, transaction, baseDataValidator);
                     totalShares += transaction.getTotalShares().longValue();
@@ -835,12 +787,12 @@ public class ShareAccountDataSerializer {
                 }
                 purchasedShares.add(purchasedSharesId);
             }
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
             if (totalShares > 0) {
                 account.updateApprovedShares(Long.valueOf(totalShares));
             }
+        }
+        if (!dataValidationErrors.isEmpty()) {
+            throw new PlatformApiDataValidationException(dataValidationErrors);
         }
         actualChanges.put(ShareAccountApiConstants.requestedshares_paramname, purchasedShares);
         return actualChanges;
@@ -862,24 +814,6 @@ public class ShareAccountDataSerializer {
         }
     }
 
-    /**
-     * Finds a share purchase that waits for approval. Any other id is a validation error, so that a purchase cannot be
-     * approved or rejected a second time.
-     */
-    private ShareAccountTransaction retrievePendingPurchase(final ShareAccount account, final Long purchasedSharesId,
-            final DataValidatorBuilder baseDataValidator) {
-        if (purchasedSharesId == null) {
-            return null;
-        }
-        final ShareAccountTransaction transaction = account.retrievePurchasedShares(purchasedSharesId);
-        if (transaction == null || !transaction.isActive() || !transaction.isPendingForApprovalTransaction()) {
-            baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(purchasedSharesId)
-                    .failWithCode("is.not.pending.for.approval");
-            return null;
-        }
-        return transaction;
-    }
-
     public Map<String, Object> validateAndRejectAddtionalShares(JsonCommand jsonCommand, ShareAccount account) {
         Map<String, Object> actualChanges = new HashMap<>();
         if (StringUtils.isBlank(jsonCommand.json())) {
@@ -887,30 +821,20 @@ public class ShareAccountDataSerializer {
         }
         final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
         this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), addtionalSharesParameters);
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
         JsonElement element = jsonCommand.parsedJson();
-        if (!account.status().equals(ShareAccountStatusType.ACTIVE.getValue())) {
-            baseDataValidator.failWithCodeNoParameterAddedToErrorCode("is.not.in.active.state");
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
         final ArrayList<Long> purchasedShares = new ArrayList<>();
         if (this.fromApiJsonHelper.parameterExists(ShareAccountApiConstants.requestedshares_paramname, element)) {
             long totalShares = 0;
             JsonArray array = this.fromApiJsonHelper.extractJsonArrayNamed(ShareAccountApiConstants.requestedshares_paramname, element);
             for (JsonElement arrayElement : array) {
                 final Long purchasedSharesId = this.fromApiJsonHelper.extractLongNamed(ShareAccountApiConstants.id_paramname, arrayElement);
-                baseDataValidator.reset().parameter(ShareAccountApiConstants.requestedshares_paramname).value(purchasedSharesId).notBlank();
-                ShareAccountTransaction shares = retrievePendingPurchase(account, purchasedSharesId, baseDataValidator);
+                ShareAccountTransaction shares = account.retrievePurchasedShares(purchasedSharesId);
                 if (shares != null) {
                     shares.reject();
                     updateTotalChargeDerivedForAdditonalSharesReject(account, shares);
                     totalShares += shares.getTotalShares().longValue();
                 }
                 purchasedShares.add(purchasedSharesId);
-            }
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
             }
             if (totalShares > 0) {
                 account.removePendingShares(Long.valueOf(totalShares));
@@ -943,13 +867,10 @@ public class ShareAccountDataSerializer {
             throw new InvalidJsonException();
         }
         final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
-        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), purchaseAndRedeemSharesParameters);
+        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, jsonCommand.json(), addtionalSharesParameters);
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
         JsonElement element = jsonCommand.parsedJson();
-        if (!account.status().equals(ShareAccountStatusType.ACTIVE.getValue())) {
-            baseDataValidator.failWithCodeNoParameterAddedToErrorCode("is.not.in.active.state");
-        }
         LocalDate requestedDate = this.fromApiJsonHelper.extractLocalDateNamed(ShareAccountApiConstants.requesteddate_paramname, element);
         baseDataValidator.reset().parameter(ShareAccountApiConstants.requesteddate_paramname).value(requestedDate).notNull();
         final Long sharesRequested = this.fromApiJsonHelper.extractLongNamed(ShareAccountApiConstants.requestedshares_paramname, element);
@@ -962,7 +883,6 @@ public class ShareAccountDataSerializer {
             baseDataValidator.reset().parameter(ShareAccountApiConstants.requesteddate_paramname).value(requestedDate)
                     .failWithCodeNoParameterAddedToErrorCode("redeem.transaction.date.cannot.be.before.existing.transactions");
         }
-        validatePaymentDetails(baseDataValidator, element);
         if (!dataValidationErrors.isEmpty()) {
             throw new PlatformApiDataValidationException(dataValidationErrors);
         }
@@ -974,23 +894,6 @@ public class ShareAccountDataSerializer {
 
         handleRedeemSharesChargeTransactions(account, transaction);
         return actualChanges;
-    }
-
-    private void validatePaymentDetails(final DataValidatorBuilder baseDataValidator, final JsonElement element) {
-        final Long paymentTypeId = this.fromApiJsonHelper.extractLongNamed(PaymentDetailConstants.paymentTypeParamName, element);
-        baseDataValidator.reset().parameter(PaymentDetailConstants.paymentTypeParamName).value(paymentTypeId).ignoreIfNull()
-                .longGreaterThanZero();
-        boolean hasPaymentDetailValues = false;
-        for (final String parameterName : paymentDetailStringParameters) {
-            final String value = this.fromApiJsonHelper.extractStringNamed(parameterName, element);
-            baseDataValidator.reset().parameter(parameterName).value(value).ignoreIfNull().notExceedingLengthOf(50);
-            if (StringUtils.isNotBlank(value)) {
-                hasPaymentDetailValues = true;
-            }
-        }
-        if (hasPaymentDetailValues) {
-            baseDataValidator.reset().parameter(PaymentDetailConstants.paymentTypeParamName).value(paymentTypeId).notNull();
-        }
     }
 
     private void validateRedeemRequest(final ShareAccount account, ShareAccountTransaction redeemTransaction,
@@ -1019,13 +922,13 @@ public class ShareAccountDataSerializer {
         for (ShareAccountTransaction transaction : transactions) {
             if (transaction.isActive() && !transaction.isChargeTransaction()) {
                 LocalDate purchaseDate = transaction.getPurchasedDate();
-                if (transaction.isPurchasTransaction()) {
-                    LocalDate lockinDate = deriveLockinPeriodDuration(lockinPeriod, periodType, purchaseDate);
-                    if (!DateUtils.isAfter(lockinDate, redeemDate)) {
+                LocalDate lockinDate = deriveLockinPeriodDuration(lockinPeriod, periodType, purchaseDate);
+                if (!DateUtils.isAfter(lockinDate, redeemDate)) {
+                    if (transaction.isPurchasTransaction()) {
                         totalSharesCanBeRedeemed += transaction.getTotalShares();
+                    } else if (transaction.isRedeemTransaction()) {
+                        totalSharesCanBeRedeemed -= transaction.getTotalShares();
                     }
-                } else if (transaction.isRedeemTransaction() && !DateUtils.isAfter(purchaseDate, redeemDate)) {
-                    totalSharesCanBeRedeemed -= transaction.getTotalShares();
                 }
 
                 if (!DateUtils.isAfter(purchaseDate, redeemDate)) {
@@ -1060,8 +963,6 @@ public class ShareAccountDataSerializer {
         if (periodType != null) {
             switch (periodType) {
                 case INVALID: // It never comes in to this state.
-                    // SEMI_MONTHLY is a loan repayment frequency and is never a share account lock-in period.
-                case SEMI_MONTHLY:
                 break;
                 case DAYS:
                     lockinDate = purchaseDate.plusDays(lockinPeriod);
@@ -1117,12 +1018,8 @@ public class ShareAccountDataSerializer {
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount");
         JsonElement element = jsonCommand.parsedJson();
-        if (!account.status().equals(ShareAccountStatusType.ACTIVE.getValue())) {
-            baseDataValidator.failWithCodeNoParameterAddedToErrorCode("is.not.in.active.state");
-        }
         LocalDate closedDate = this.fromApiJsonHelper.extractLocalDateNamed(ShareAccountApiConstants.closeddate_paramname, element);
         baseDataValidator.reset().parameter(ShareAccountApiConstants.approveddate_paramname).value(closedDate).notNull();
-        validatePaymentDetails(baseDataValidator, element);
         if (!dataValidationErrors.isEmpty()) {
             throw new PlatformApiDataValidationException(dataValidationErrors);
         }
@@ -1147,14 +1044,6 @@ public class ShareAccountDataSerializer {
         handleRedeemSharesChargeTransactions(account, transaction);
         actualChanges.put(ShareAccountApiConstants.requestedshares_paramname, transaction);
         return actualChanges;
-    }
-
-    private static void validateChargeAmountNotNegative(final BigDecimal amount) {
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        new DataValidatorBuilder(dataValidationErrors).resource("sharesaccount").parameter("amount").value(amount).zeroOrPositiveAmount();
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
     }
 
     private void validateChargeAmountNotZero(BigDecimal amount) {

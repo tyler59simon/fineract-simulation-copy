@@ -24,7 +24,7 @@ import org.apache.fineract.organisation.monetary.data.CurrencyConfigurationData;
 @RequiredArgsConstructor
 public class OrganisationCurrencyReadPlatformServiceImpl implements OrganisationCurrencyReadPlatformService {
 
-    protected final CurrencyReadPlatformService currencyReadPlatformService;
+    private final CurrencyReadPlatformService currencyReadPlatformService;
 
     @Override
     public CurrencyConfigurationData retrieveCurrencyConfiguration() {

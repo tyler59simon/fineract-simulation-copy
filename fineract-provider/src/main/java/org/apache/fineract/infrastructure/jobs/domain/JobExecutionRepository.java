@@ -33,14 +33,13 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseTypeResolver;
-import org.apache.fineract.infrastructure.jobs.service.RunningJobBusinessDateService;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
-public class JobExecutionRepository implements RunningJobBusinessDateService {
+public class JobExecutionRepository {
 
     private static final List<String> ACTIVE_STEP_STATUSES = List.of(STARTING.name(), STARTED.name(), STOPPING.name());
 
@@ -71,6 +70,34 @@ public class JobExecutionRepository implements RunningJobBusinessDateService {
                 List.of(COMPLETED.name(), FAILED.name(), UNKNOWN.name()), "threshold", threshold), String.class);
     }
 
+    public Long getStuckJobCountByJobName(String jobName) {
+        int threshold = fineractProperties.getJob().getStuckRetryThreshold();
+        return namedParameterJdbcTemplate.queryForObject("""
+                    SELECT COUNT(DISTINCT BJI.JOB_NAME) as STUCK_JOB_COUNT
+                    FROM BATCH_JOB_INSTANCE BJI
+                    INNER JOIN BATCH_JOB_EXECUTION BJE
+                    ON BJI.JOB_INSTANCE_ID = BJE.JOB_INSTANCE_ID
+                    WHERE
+                        BJE.STATUS IN (:statuses)
+                        AND
+                        BJI.JOB_NAME = :jobName
+                        AND
+                        BJE.JOB_INSTANCE_ID NOT IN (
+                            SELECT IBJE.JOB_INSTANCE_ID
+                            FROM BATCH_JOB_INSTANCE IBJI
+                            INNER JOIN BATCH_JOB_EXECUTION IBJE
+                            ON IBJI.JOB_INSTANCE_ID = IBJE.JOB_INSTANCE_ID
+                            WHERE
+                                IBJE.STATUS IN (:completedStatuses)
+                                AND
+                                IBJI.JOB_NAME = :jobName
+                        )
+                    GROUP BY BJI.JOB_INSTANCE_ID
+                    HAVING COUNT(BJI.JOB_INSTANCE_ID) <= :threshold
+                """, Map.of("statuses", List.of(STARTED.name()), "jobName", jobName, "completedStatuses",
+                List.of(COMPLETED.name(), FAILED.name(), UNKNOWN.name()), "threshold", threshold), Long.class);
+    }
+
     public List<Long> getStuckJobIdsByJobName(String jobName) {
         int threshold = fineractProperties.getJob().getStuckRetryThreshold();
         return namedParameterJdbcTemplate.queryForList("""
@@ -95,7 +122,6 @@ public class JobExecutionRepository implements RunningJobBusinessDateService {
                         )
                     GROUP BY BJI.JOB_INSTANCE_ID, BJE.JOB_EXECUTION_ID
                     HAVING COUNT(BJI.JOB_INSTANCE_ID) <= :threshold
-                    ORDER BY BJE.JOB_EXECUTION_ID
                 """, Map.of("statuses", List.of(STARTED.name()), "jobName", jobName, "completedStatuses",
                 List.of(COMPLETED.name(), FAILED.name(), UNKNOWN.name()), "threshold", threshold), Long.class);
     }
@@ -141,21 +167,7 @@ public class JobExecutionRepository implements RunningJobBusinessDateService {
                 "stepName", partitionerStepName, "activeStatuses", ACTIVE_STEP_STATUSES, "lastUpdatedBefore", lastUpdatedBefore));
     }
 
-    public int updateJobStatusToFailed(Long stuckJobId, String partitionerStepName) {
-        int updated = namedParameterJdbcTemplate.update("""
-                    UPDATE BATCH_JOB_EXECUTION
-                    SET
-                        STATUS = :status,
-                        START_TIME = null,
-                        END_TIME = null
-                    WHERE
-                        JOB_EXECUTION_ID = :jobExecutionId
-                        AND
-                        STATUS = :startedStatus
-                """, Map.of("status", FAILED.name(), "jobExecutionId", stuckJobId, "startedStatus", STARTED.name()));
-        if (updated == 0) {
-            return 0;
-        }
+    public void updateJobStatusToFailed(Long stuckJobId, String partitionerStepName) {
         namedParameterJdbcTemplate.update("""
                     UPDATE BATCH_STEP_EXECUTION
                     SET STATUS = :status
@@ -164,10 +176,17 @@ public class JobExecutionRepository implements RunningJobBusinessDateService {
                         AND
                         STEP_NAME = :stepName
                 """, Map.of("status", FAILED.name(), "jobExecutionId", stuckJobId, "stepName", partitionerStepName));
-        return updated;
+        namedParameterJdbcTemplate.update("""
+                    UPDATE BATCH_JOB_EXECUTION
+                    SET
+                        STATUS = :status,
+                        START_TIME = null,
+                        END_TIME = null
+                    WHERE
+                        JOB_EXECUTION_ID = :jobExecutionId
+                """, Map.of("status", FAILED.name(), "jobExecutionId", stuckJobId));
     }
 
-    @Override
     public LocalDate getBusinessDateOfRunningJobByExecutionParameter(String jobName, String jobCustomParamKeyName, String parameterKeyName,
             String parameterValue, String dateParameterName) {
         try {

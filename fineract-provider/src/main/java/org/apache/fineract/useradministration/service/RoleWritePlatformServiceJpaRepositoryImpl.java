@@ -21,7 +21,6 @@ package org.apache.fineract.useradministration.service;
 import jakarta.persistence.PersistenceException;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,7 +32,6 @@ import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.useradministration.command.PermissionsCommand;
-import org.apache.fineract.useradministration.domain.AppUser;
 import org.apache.fineract.useradministration.domain.Permission;
 import org.apache.fineract.useradministration.domain.PermissionRepository;
 import org.apache.fineract.useradministration.domain.Role;
@@ -52,9 +50,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatformService {
 
-    private static final String NAME_PARAM_NAME = "name";
-    private static final String DESCRIPTION_PARAM_NAME = "description";
-
     private final PlatformSecurityContext context;
     private final RoleRepository roleRepository;
     private final PermissionRepository permissionRepository;
@@ -70,8 +65,7 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
 
             this.roleCommandFromApiJsonDeserializer.validateForCreate(command.json());
 
-            final Role entity = new Role(command.stringValueOfParameterNamed(NAME_PARAM_NAME),
-                    command.stringValueOfParameterNamed(DESCRIPTION_PARAM_NAME));
+            final Role entity = Role.fromJson(command);
             this.roleRepository.saveAndFlush(entity);
 
             return new CommandProcessingResultBuilder() //
@@ -90,24 +84,6 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
                     .withCommandId(command.commandId()) //
                     .build();
         }
-    }
-
-    private static Map<String, Object> applyChanges(final Role role, final JsonCommand command) {
-        final Map<String, Object> actualChanges = new LinkedHashMap<>(7);
-
-        if (command.isChangeInStringParameterNamed(NAME_PARAM_NAME, role.getName())) {
-            final String newValue = command.stringValueOfParameterNamed(NAME_PARAM_NAME);
-            actualChanges.put(NAME_PARAM_NAME, newValue);
-            role.updateName(newValue);
-        }
-
-        if (command.isChangeInStringParameterNamed(DESCRIPTION_PARAM_NAME, role.getDescription())) {
-            final String newValue = command.stringValueOfParameterNamed(DESCRIPTION_PARAM_NAME);
-            actualChanges.put(DESCRIPTION_PARAM_NAME, newValue);
-            role.updateDescription(newValue);
-        }
-
-        return actualChanges;
     }
 
     /*
@@ -129,14 +105,14 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
     @Override
     public CommandProcessingResult updateRole(final Long roleId, final JsonCommand command) {
         try {
-            final AppUser currentUser = this.context.authenticatedUser();
+            this.context.authenticatedUser();
 
             this.roleCommandFromApiJsonDeserializer.validateForUpdate(command.json());
 
             final Role role = this.roleRepository.findById(roleId).orElseThrow(() -> new RoleNotFoundException(roleId));
-            PermissionDelegationValidator.validateMayManageRole(currentUser, role);
 
-            final Map<String, Object> changes = applyChanges(role, command);
+            String previousRoleName = role.getName();
+            final Map<String, Object> changes = role.update(command);
             if (!changes.isEmpty()) {
                 this.roleRepository.saveAndFlush(role);
             }
@@ -164,10 +140,9 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
     @Transactional
     @Override
     public CommandProcessingResult updateRolePermissions(final Long roleId, final JsonCommand command) {
-        final AppUser currentUser = this.context.authenticatedUser();
+        this.context.authenticatedUser();
 
         final Role role = this.roleRepository.findById(roleId).orElseThrow(() -> new RoleNotFoundException(roleId));
-        PermissionDelegationValidator.validateMayManageRole(currentUser, role);
 
         final Collection<Permission> allPermissions = this.permissionRepository.findAll();
 
@@ -180,9 +155,6 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
             final boolean isSelected = entry.getValue();
 
             final Permission permission = findPermissionByCode(allPermissions, entry.getKey());
-            if (isSelected && !role.hasPermissionTo(permission.getCode())) {
-                PermissionDelegationValidator.validateMayGrantPermission(currentUser, permission.getCode());
-            }
             final boolean changed = role.updatePermission(permission, isSelected);
             if (changed) {
                 changedPermissions.put(entry.getKey(), isSelected);
@@ -228,12 +200,14 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
     public CommandProcessingResult deleteRole(Long roleId) {
 
         try {
-            final AppUser currentUser = this.context.authenticatedUser();
-            // Checking the role present in DB or not using role_id
+            /**
+             * Checking the role present in DB or not using role_id
+             */
             final Role role = this.roleRepository.findById(roleId).orElseThrow(() -> new RoleNotFoundException(roleId));
-            PermissionDelegationValidator.validateMayManageRole(currentUser, role);
 
-            // Roles associated with users can't be deleted
+            /**
+             * Roles associated with users can't be deleted
+             */
             final Integer count = this.roleRepository.getCountOfRolesAssociatedWithUsers(roleId);
             if (count > 0) {
                 throw new RoleAssociatedException("error.msg.role.associated.with.users.deleted", roleId);
@@ -244,7 +218,8 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
                     .withEntityId(roleId) //
                     .build();
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue",
+                    "Unknown data integrity issue with resource: " + e.getMostSpecificCause());
         }
     }
 
@@ -255,19 +230,23 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
     @Override
     public CommandProcessingResult disableRole(Long roleId) {
         try {
-            final AppUser currentUser = this.context.authenticatedUser();
-            // Checking the role present in DB or not using role_id
+            /**
+             * Checking the role present in DB or not using role_id
+             */
             final Role role = this.roleRepository.findById(roleId).orElseThrow(() -> new RoleNotFoundException(roleId));
-            PermissionDelegationValidator.validateMayManageRole(currentUser, role);
             // if(role.isDisabled()){throw new RoleNotFoundException(roleId);}
 
-            // Roles associated with users can't be disable
+            /**
+             * Roles associated with users can't be disable
+             */
             final Integer count = this.roleRepository.getCountOfRolesAssociatedWithUsers(roleId);
             if (count > 0) {
                 throw new RoleAssociatedException("error.msg.role.associated.with.users.disabled", roleId);
             }
 
-            // Disabling the role
+            /**
+             * Disabling the role
+             */
             role.disableRole();
             this.roleRepository.saveAndFlush(role);
             return new CommandProcessingResultBuilder() //
@@ -275,7 +254,8 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
                     .build();
 
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue",
+                    "Unknown data integrity issue with resource: " + e.getMostSpecificCause());
         }
     }
 
@@ -286,10 +266,10 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
     @Override
     public CommandProcessingResult enableRole(Long roleId) {
         try {
-            final AppUser currentUser = this.context.authenticatedUser();
-            // Checking the role present in DB or not using role_id
+            /**
+             * Checking the role present in DB or not using role_id
+             */
             final Role role = this.roleRepository.findById(roleId).orElseThrow(() -> new RoleNotFoundException(roleId));
-            PermissionDelegationValidator.validateMayManageRole(currentUser, role);
             // if(!role.isEnabled()){throw new RoleNotFoundException(roleId);}
 
             role.enableRole();
@@ -299,7 +279,8 @@ public class RoleWritePlatformServiceJpaRepositoryImpl implements RoleWritePlatf
                     .build();
 
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+            throw ErrorHandler.getMappable(e, "error.msg.unknown.data.integrity.issue",
+                    "Unknown data integrity issue with resource: " + e.getMostSpecificCause());
         }
     }
 }

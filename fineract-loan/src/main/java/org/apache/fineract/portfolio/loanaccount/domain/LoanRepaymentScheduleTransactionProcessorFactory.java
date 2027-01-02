@@ -29,12 +29,12 @@ import org.springframework.beans.factory.annotation.Value;
 @RequiredArgsConstructor
 public class LoanRepaymentScheduleTransactionProcessorFactory {
 
-    protected final LoanRepaymentScheduleTransactionProcessor defaultLoanRepaymentScheduleTransactionProcessor;
+    private final LoanRepaymentScheduleTransactionProcessor defaultLoanRepaymentScheduleTransactionProcessor;
 
-    protected final List<LoanRepaymentScheduleTransactionProcessor> processors;
+    private final List<LoanRepaymentScheduleTransactionProcessor> processors;
 
     @Value("${fineract.loan.transactionprocessor.error-not-found-fail}")
-    protected Boolean errorNotFoundFail;
+    private Boolean errorNotFoundFail;
 
     public LoanRepaymentScheduleTransactionProcessor determineProcessor(final String transactionProcessingStrategy) {
 
