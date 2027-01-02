@@ -96,9 +96,6 @@ public final class SavingsAccountTransaction extends AbstractAuditableWithUTCDat
     @Column(name = "is_reversed", nullable = false)
     private boolean reversed;
 
-    @Column(name = "is_force_transaction", nullable = false)
-    private boolean forceTransaction;
-
     @Column(name = "external_id", length = 100, nullable = true, unique = true)
     private ExternalId externalId = ExternalId.empty();
 
@@ -314,15 +311,6 @@ public final class SavingsAccountTransaction extends AbstractAuditableWithUTCDat
                 isReversed, isManualTransaction, lienTransaction, refNo);
     }
 
-    public static SavingsAccountTransaction charge(final SavingsAccount savingsAccount, final Office office, final LocalDate date,
-            final Money amount, final String refNo) {
-        final boolean isReversed = false;
-        final boolean isManualTransaction = false;
-        final Boolean lienTransaction = false;
-        return new SavingsAccountTransaction(savingsAccount, office, SavingsAccountTransactionType.PAY_CHARGE.getValue(), date, amount,
-                isReversed, isManualTransaction, lienTransaction, refNo);
-    }
-
     public static SavingsAccountTransaction waiver(final SavingsAccount savingsAccount, final Office office, final LocalDate date,
             final Money amount) {
         final boolean isReversed = false;
@@ -394,12 +382,10 @@ public final class SavingsAccountTransaction extends AbstractAuditableWithUTCDat
     }
 
     public static SavingsAccountTransaction copyTransaction(SavingsAccountTransaction accountTransaction) {
-        final SavingsAccountTransaction copy = new SavingsAccountTransaction(accountTransaction.savingsAccount, accountTransaction.office,
-                accountTransaction.paymentDetail, accountTransaction.typeOf, accountTransaction.getTransactionDate(),
-                accountTransaction.getTransactionTime(), accountTransaction.amount, accountTransaction.reversed,
-                accountTransaction.isManualTransaction, accountTransaction.lienTransaction, accountTransaction.refNo);
-        copy.forceTransaction = accountTransaction.forceTransaction;
-        return copy;
+        return new SavingsAccountTransaction(accountTransaction.savingsAccount, accountTransaction.office, accountTransaction.paymentDetail,
+                accountTransaction.typeOf, accountTransaction.getTransactionDate(), accountTransaction.getTransactionTime(),
+                accountTransaction.amount, accountTransaction.reversed, accountTransaction.isManualTransaction,
+                accountTransaction.lienTransaction, accountTransaction.refNo);
     }
 
     public static SavingsAccountTransaction holdAmount(final SavingsAccount savingsAccount, final Office office,
@@ -604,14 +590,6 @@ public final class SavingsAccountTransaction extends AbstractAuditableWithUTCDat
 
     public boolean isWithdrawal() {
         return getTransactionType().isWithdrawal();
-    }
-
-    public boolean isForceTransaction() {
-        return this.forceTransaction;
-    }
-
-    public void markAsForceTransaction() {
-        this.forceTransaction = true;
     }
 
     public boolean isPostInterestCalculationRequired() {
@@ -930,11 +908,6 @@ public final class SavingsAccountTransaction extends AbstractAuditableWithUTCDat
     public boolean isFeeCharge() {
         final SavingsAccountChargePaidBy chargePaidBy = getSavingsAccountChargePaidBy();
         return isPayCharge() && chargePaidBy != null && chargePaidBy.isFeeCharge();
-    }
-
-    public boolean isOverdraftFeeChargeAndNotReversed() {
-        final SavingsAccountChargePaidBy chargePaidBy = getSavingsAccountChargePaidBy();
-        return isPayCharge() && isNotReversed() && chargePaidBy != null && chargePaidBy.getSavingsAccountCharge().isOverdraftFee();
     }
 
     public boolean isPenaltyCharge() {

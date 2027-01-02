@@ -19,13 +19,11 @@
 package org.apache.fineract.command.implementation;
 
 import static java.util.Objects.requireNonNull;
-import static org.apache.fineract.command.core.CommandState.PROCESSED;
 
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.command.core.Command;
-import org.apache.fineract.command.core.CommandContext;
 import org.apache.fineract.command.core.CommandDispatcher;
 import org.apache.fineract.command.core.CommandHandlerManager;
 import org.apache.fineract.command.core.CommandHookManager;
@@ -46,31 +44,16 @@ public class SynchronousCommandDispatcher implements CommandDispatcher {
         requireNonNull(command, "Command must not be null");
 
         return () -> {
-            // a fresh context for every call, so that the supplier can be called again without seeing what the
-            // previous call left in it
-            final var ctx = CommandContext.<REQ, RES>builder().command(command).build();
-
             try {
-                hookManager.before(ctx);
-
-                if (ctx.isSkipExecution()) {
-                    return ctx.getResponse();
-                }
-
-                ctx.setHandlerInvoked(true);
+                hookManager.before(command);
 
                 RES response = handlerManager.handle(command);
 
-                ctx.setResponse(response);
-                ctx.setState(PROCESSED);
+                hookManager.after(command, response);
 
-                hookManager.after(ctx);
-
-                return ctx.getResponse();
+                return response;
             } catch (Exception e) {
-                ctx.setError(e);
-
-                hookManager.error(ctx);
+                hookManager.error(command, e);
 
                 throw e;
             }

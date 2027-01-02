@@ -32,50 +32,27 @@ import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanTransactionIdResponse;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanTransactionsResponse;
 import org.apache.fineract.client.models.PostWorkingCapitalLoansRequest;
-import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
-import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.BusinessDateHelper;
-import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
-import org.apache.fineract.integrationtests.common.Utils;
+import org.apache.fineract.integrationtests.common.ClientHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanApplicationTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanDisbursementTestBuilder;
 import org.apache.fineract.integrationtests.common.workingcapitalloan.WorkingCapitalLoanHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloanproduct.WorkingCapitalLoanProductHelper;
 import org.apache.fineract.integrationtests.common.workingcapitalloanproduct.WorkingCapitalLoanProductTestBuilder;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class WorkingCapitalLoanTransactionPaymentTypeTest {
 
     private static final int PAYMENT_TYPE_ID = 1;
     private static final int INVALID_PAYMENT_TYPE_ID = 999999;
     private static final LocalDate DEFAULT_DATE = LocalDate.of(2026, 1, 1);
 
-    private final FeignClientHelper clientHelper = new FeignClientHelper(FineractFeignClientHelper.getFineractFeignClient());
     private final WorkingCapitalLoanHelper loanHelper = new WorkingCapitalLoanHelper();
     private final WorkingCapitalLoanProductHelper productHelper = new WorkingCapitalLoanProductHelper();
     private final List<Long> createdLoanIds = new ArrayList<>();
-    private Long createdClientId;
-    private Long productId;
-
-    @BeforeAll
-    void createSharedFixtures() {
-        createdClientId = clientHelper.createClient(ClientRequestBuilders.defaultClient()).getClientId();
-        productId = createProduct();
-    }
-
-    @AfterAll
-    void deleteSharedProduct() {
-        try {
-            productHelper.deleteWorkingCapitalLoanProductById(productId);
-        } catch (final CallFailedRuntimeException ignored) {
-            // best-effort cleanup
-        }
-    }
+    private final List<Long> createdProductIds = new ArrayList<>();
+    private final Long createdClientId = ClientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
 
     @AfterEach
     void cleanup() {
@@ -100,6 +77,17 @@ public class WorkingCapitalLoanTransactionPaymentTypeTest {
             }
         }
         createdLoanIds.clear();
+        for (final Long productId : createdProductIds) {
+            if (productId == null) {
+                continue;
+            }
+            try {
+                productHelper.deleteWorkingCapitalLoanProductById(productId);
+            } catch (final CallFailedRuntimeException ignored) {
+                // best-effort cleanup
+            }
+        }
+        createdProductIds.clear();
     }
 
     // -------------------------------------------------------------------------
@@ -107,16 +95,26 @@ public class WorkingCapitalLoanTransactionPaymentTypeTest {
     // -------------------------------------------------------------------------
 
     @Test
-    public void testRepaymentWithPaymentTypeIsReturnedInListAndOnPointGet() {
+    public void testRepaymentWithPaymentTypeIsStoredAndReturnedInList() {
+        final Long loanId = createDisbursedLoan(BigDecimal.valueOf(5000));
+
+        BusinessDateHelper.runAt(fmt(DEFAULT_DATE), () -> loanHelper.makeRepaymentByLoanId(loanId, WorkingCapitalLoanDisbursementTestBuilder
+                .buildRepaymentRequest(DEFAULT_DATE, BigDecimal.valueOf(100), null, null, PAYMENT_TYPE_ID, null)));
+
+        final GetWorkingCapitalLoanTransactionIdResponse repayment = findRepayment(loanId);
+        assertNotNull(repayment.getPaymentDetailData(), "paymentDetailData must not be null after repayment with payment type");
+        assertNotNull(repayment.getPaymentDetailData().getPaymentType(), "paymentType must be populated");
+        assertEquals(Long.valueOf(PAYMENT_TYPE_ID), repayment.getPaymentDetailData().getPaymentType().getId());
+    }
+
+    @Test
+    public void testRepaymentWithPaymentTypeIsReturnedOnPointGet() {
         final Long loanId = createDisbursedLoan(BigDecimal.valueOf(5000));
 
         BusinessDateHelper.runAt(fmt(DEFAULT_DATE), () -> loanHelper.makeRepaymentByLoanId(loanId, WorkingCapitalLoanDisbursementTestBuilder
                 .buildRepaymentRequest(DEFAULT_DATE, BigDecimal.valueOf(100), null, null, PAYMENT_TYPE_ID, null)));
 
         final GetWorkingCapitalLoanTransactionIdResponse repaymentFromList = findRepayment(loanId);
-        assertNotNull(repaymentFromList.getPaymentDetailData(), "paymentDetailData must not be null after repayment with payment type");
-        assertNotNull(repaymentFromList.getPaymentDetailData().getPaymentType(), "paymentType must be populated");
-        assertEquals(Long.valueOf(PAYMENT_TYPE_ID), repaymentFromList.getPaymentDetailData().getPaymentType().getId());
         final Long transactionId = repaymentFromList.getId();
 
         final GetWorkingCapitalLoanTransactionIdResponse repaymentFromGet = loanHelper.retrieveTransactionByLoanIdAndTransactionId(loanId,
@@ -231,6 +229,7 @@ public class WorkingCapitalLoanTransactionPaymentTypeTest {
     }
 
     private Long createDisbursedLoan(final BigDecimal principal, final LocalDate disbursementDate) {
+        final Long productId = createProduct();
         final PostWorkingCapitalLoansRequest submitRequest = new WorkingCapitalLoanApplicationTestBuilder().withClientId(createdClientId)
                 .withProductId(productId).withPrincipal(principal).withSubmittedOnDate(disbursementDate)
                 .withPeriodPaymentRate(WorkingCapitalLoanProductTestBuilder.DEFAULT_PERIOD_PAYMENT_RATE_PERCENT).buildSubmitRequest();
@@ -243,10 +242,12 @@ public class WorkingCapitalLoanTransactionPaymentTypeTest {
 
     private Long createProduct() {
         final String name = "WCL-PaymentType-" + UUID.randomUUID().toString().substring(0, 8);
-        final String shortName = Utils.uniqueRandomStringGenerator("", 8);
-        return productHelper
+        final String shortName = UUID.randomUUID().toString().replace("-", "").substring(0, 4);
+        final Long productId = productHelper
                 .createWorkingCapitalLoanProduct(new WorkingCapitalLoanProductTestBuilder().withName(name).withShortName(shortName).build())
                 .getResourceId();
+        createdProductIds.add(productId);
+        return productId;
     }
 
     private GetWorkingCapitalLoanTransactionIdResponse findRepayment(final Long loanId) {

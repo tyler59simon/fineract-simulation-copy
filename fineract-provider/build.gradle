@@ -36,7 +36,6 @@ swaggerBrake {
     outputFilePath = "${project.buildDir}/swagger-brake"
     deprecatedApiDeletionAllowed = true
     strictValidation = false
-    excludedPaths = ['/v1/internal']
 }
 
 // Resolved here: onlyIf runs at execution time, where project lookups are unsupported with the configuration cache.
@@ -102,27 +101,14 @@ resolve {
     outputFileName = 'fineract'
     outputFormat = 'JSONANDYAML'
     prettyPrint = false
-    // Compiled classes + dependencies only: main resources hold git.properties (commit id, host, user)
-    // and the published spec, which would change the cache key on every commit and every run.
-    classpath = files(sourceSets.main.output.classesDirs, configurations.named('runtimeClasspath'))
+    classpath = sourceSets.main.runtimeClasspath
     buildClasspath = classpath
-    // Own output directory: writing into build/resources/main/static (owned by processResources)
-    // makes Gradle disable caching for this task because of overlapping outputs.
-    outputDir = layout.buildDirectory.dir('generated/swagger')
-    openApiFile = layout.buildDirectory.file('tmp/swagger/fineract-input.yaml')
+    outputDir = file("${buildDir}/resources/main/static")
+    openApiFile = file("${buildDir}/tmp/swagger/fineract-input.yaml")
     readerClass = 'org.apache.fineract.infrastructure.openapi.FineractOperationIdReader'
     filterClass = 'org.apache.fineract.infrastructure.openapi.FineractOpenApiSpecFilter'
     sortOutput = true
     dependsOn(prepareInputYaml, classes)
-    // keeps `gradlew resolve` (CI API compatibility check, docs) publishing to build/resources/main/static
-    finalizedBy('copyOpenApiSpec')
-}
-
-// Publishes the generated spec where the runtime classpath, the API compatibility check and the
-// client generators expect it. Depend on this task rather than on resolve.
-tasks.register('copyOpenApiSpec', Copy) {
-    from(resolve)
-    into(layout.buildDirectory.dir('resources/main/static'))
 }
 
 configurations {
@@ -156,8 +142,8 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     // Spins up a real PostgreSQL for self-contained persistence tests (e.g. JpaJdbcSameTransactionVisibilityTest) that
     // need a real EclipseLink EntityManagerFactory against a real database. Skipped automatically when Docker is absent.
-    testImplementation 'org.testcontainers:postgresql:1.21.4'
-    testImplementation 'org.testcontainers:junit-jupiter:1.21.4'
+    testImplementation 'org.testcontainers:postgresql:1.20.4'
+    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
     testImplementation 'org.mockito:mockito-core'
     testImplementation 'org.mockito:mockito-junit-jupiter'
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
@@ -177,8 +163,6 @@ test {
     systemProperty 'fineract.modulith.report', System.getProperty('fineract.modulith.report', 'false')
     maxHeapSize = '2g'
     jvmArgs += ['-XX:MaxMetaspaceSize=1g']
-    // CI sets -PtestForks to run the test classes in several JVMs at the same time. Each one can use the memory above.
-    maxParallelForks = providers.gradleProperty('testForks').getOrElse('1').toInteger()
 }
 
 // Configuration for the modernizer plugin
@@ -321,8 +305,8 @@ tasks.register('setBlankPassword') {
 }
 
 tasks.named('sourcesJar') {
-    dependsOn(processResources, generateGitProperties, copyOpenApiSpec)
-    mustRunAfter(processResources, generateGitProperties, copyOpenApiSpec)
+    dependsOn(processResources, generateGitProperties, resolve)
+    mustRunAfter(processResources, generateGitProperties, resolve)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
     from(sourceSets.main.java.srcDirs) {
@@ -348,7 +332,7 @@ bootJar {
         attributes('Main-Class': 'org.springframework.boot.loader.launch.PropertiesLauncher', 'Implementation-Title': 'Apache Fineract', 'Implementation-Version': project.version)
     }
     archiveClassifier = ''
-    dependsOn copyOpenApiSpec, generateGitProperties
+    dependsOn resolve, generateGitProperties
 }
 
 tasks.withType(com.google.cloud.tools.jib.gradle.JibTask).configureEach {
@@ -428,8 +412,8 @@ cucumber {
     ]
 }
 
-tasks.jib.dependsOn(bootJar, copyOpenApiSpec, generateGitProperties)
-tasks.jibDockerBuild.dependsOn(bootJar, copyOpenApiSpec, generateGitProperties)
+tasks.jib.dependsOn(bootJar, resolve, generateGitProperties)
+tasks.jibDockerBuild.dependsOn(bootJar, resolve, generateGitProperties)
 
 // Configuration for git properties gradle plugin
 // https://github.com/n0mer/gradle-git-properties
@@ -448,18 +432,18 @@ processResources.dependsOn generateGitProperties
 jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
-jar.dependsOn copyOpenApiSpec
-test.dependsOn copyOpenApiSpec
-checkstyleMain.dependsOn copyOpenApiSpec
-checkstyleTest.dependsOn copyOpenApiSpec
+jar.dependsOn resolve
+test.dependsOn resolve
+checkstyleMain.dependsOn resolve
+checkstyleTest.dependsOn resolve
 rat.dependsOn prepareInputYaml
-spotbugsTest.dependsOn copyOpenApiSpec
-spotbugsMain.dependsOn copyOpenApiSpec
-compileTestJava.dependsOn ':fineract-client:processResources', ':fineract-avro-schemas:processResources', copyOpenApiSpec
-resolveMainClassName.dependsOn copyOpenApiSpec
+spotbugsTest.dependsOn resolve
+spotbugsMain.dependsOn resolve
+compileTestJava.dependsOn ':fineract-client:processResources', ':fineract-avro-schemas:processResources', resolve
+resolveMainClassName.dependsOn resolve
 
 javadoc {
-    dependsOn copyOpenApiSpec
+    dependsOn resolve
 }
 
 tasks.register('devRun', org.springframework.boot.gradle.tasks.run.BootRun) {
