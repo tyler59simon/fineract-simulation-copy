@@ -27,17 +27,12 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 
 /**
- * Supports authentication with either the permanent password or a non-expired temporary password. A temporary password
- * only lets the user choose a new password: logging in with it requires a password change before anything else.
+ * Supports authentication with either the permanent password or a non-expired temporary password.
  */
 public class TemporaryPasswordAwareAuthenticationProvider extends DaoAuthenticationProvider {
 
-    private final TemporaryPasswordLoginService temporaryPasswordLoginService;
-
-    public TemporaryPasswordAwareAuthenticationProvider(UserDetailsService userDetailsService,
-            TemporaryPasswordLoginService temporaryPasswordLoginService) {
+    public TemporaryPasswordAwareAuthenticationProvider(UserDetailsService userDetailsService) {
         super(userDetailsService);
-        this.temporaryPasswordLoginService = temporaryPasswordLoginService;
     }
 
     @Override
@@ -55,11 +50,6 @@ public class TemporaryPasswordAwareAuthenticationProvider extends DaoAuthenticat
 
         if (userDetails instanceof AppUser appUser && appUser.hasValidTemporaryPassword()
                 && getPasswordEncoder().matches(presentedPassword, appUser.getTemporaryPassword())) {
-            if (!appUser.isPasswordResetRequired()) {
-                temporaryPasswordLoginService.requirePasswordChange(appUser.getId());
-                // keep this request's user in step with the stored one, so the change is required straight away
-                appUser.updatePasswordResetRequired(true);
-            }
             return;
         }
 
