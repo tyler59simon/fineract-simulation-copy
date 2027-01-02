@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.organisation.provisioning.starter;
 
-import com.querydsl.sql.SQLQueryFactory;
 import org.apache.fineract.accounting.glaccount.domain.GLAccountRepository;
 import org.apache.fineract.accounting.glaccount.service.GLAccountReadPlatformService;
 import org.apache.fineract.accounting.provisioning.service.ProvisioningEntriesReadPlatformService;
@@ -49,17 +48,17 @@ public class OrganisationProvisioningConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ProvisioningCategoryReadPlatformService.class)
-    public ProvisioningCategoryReadPlatformService provisioningCategoryReadPlatformService(SQLQueryFactory queryFactory) {
-        return new ProvisioningCategoryReadPlatformServiceImpl(queryFactory);
+    public ProvisioningCategoryReadPlatformService provisioningCategoryReadPlatformService(JdbcTemplate jdbcTemplate) {
+        return new ProvisioningCategoryReadPlatformServiceImpl(jdbcTemplate);
     }
 
     @Bean
     @ConditionalOnMissingBean(ProvisioningCategoryWritePlatformService.class)
     public ProvisioningCategoryWritePlatformService provisioningCategoryWritePlatformService(
             ProvisioningCategoryRepository provisioningCategoryRepository,
-            ProvisioningCategoryDefinitionJsonDeserializer fromApiJsonDeserializer, SQLQueryFactory queryFactory) {
+            ProvisioningCategoryDefinitionJsonDeserializer fromApiJsonDeserializer, JdbcTemplate jdbcTemplate) {
         return new ProvisioningCategoryWritePlatformServiceJpaRepositoryImpl(provisioningCategoryRepository, fromApiJsonDeserializer,
-                queryFactory);
+                jdbcTemplate);
     }
 
     @Bean
@@ -76,9 +75,9 @@ public class OrganisationProvisioningConfiguration {
     public ProvisioningCriteriaReadPlatformService provisioningCriteriaReadPlatformService(JdbcTemplate jdbcTemplate,
             ProvisioningCategoryReadPlatformService provisioningCategoryReadPlatformService,
             LoanProductReadPlatformService loanProductReadPlatformService, GLAccountReadPlatformService glAccountReadPlatformService,
-            LoanProductReadPlatformService loanProductReaPlatformService, SQLQueryFactory queryFactory) {
+            LoanProductReadPlatformService loanProductReaPlatformService) {
         return new ProvisioningCriteriaReadPlatformServiceImpl(jdbcTemplate, provisioningCategoryReadPlatformService,
-                loanProductReadPlatformService, glAccountReadPlatformService, loanProductReaPlatformService, queryFactory);
+                loanProductReadPlatformService, glAccountReadPlatformService, loanProductReaPlatformService);
     }
 
     @Bean

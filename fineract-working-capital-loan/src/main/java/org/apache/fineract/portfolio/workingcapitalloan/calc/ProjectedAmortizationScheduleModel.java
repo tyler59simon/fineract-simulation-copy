@@ -59,7 +59,6 @@ import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCap
  * <li>{@link #regenerate} - recalculate with new amounts (at approval / disbursement)</li>
  * <li>{@link #applyPayment} - record payments by date; schedule rebuilds after each</li>
  * <li>{@link #applyRateChange} - record a mid-lifecycle rate change and rebuild</li>
- * <li>{@link #applyChargeback} - record principal charged back as a negative payment on its own date and rebuild</li>
  * <li>Discount fee adjustment - regenerate schedule with the new discount and re-apply actual payments only</li>
  * </ol>
  *
@@ -86,7 +85,7 @@ import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCap
 @Slf4j
 public final class ProjectedAmortizationScheduleModel {
 
-    private static final String MODEL_VERSION = "12";
+    private static final String MODEL_VERSION = "10";
 
     /**
      * Cap on Total Days: beyond this the schedule materialises an unreasonable number of rows and the EIR is
@@ -183,16 +182,8 @@ public final class ProjectedAmortizationScheduleModel {
     private final List<PrincipalAdjustment> principalAdjustments;
 
     /**
-     * Principal charged back, each on its own date: negative payments, kept apart from {@link #actualPayments} so the
-     * row of a day can show the repayment and the chargeback side by side. {@code null} on models written before
-     * chargebacks were kept.
-     */
-    @Getter(AccessLevel.NONE)
-    private final List<Chargeback> chargebacks;
-
-    /**
      * Derived, and deliberately not persisted. The payment list is a pure function of the fields above - the amounts,
-     * the rate, the dates, the recorded payments, the rate changes, the principal adjustments, the chargebacks and
+     * the rate, the dates, the recorded payments, the rate changes, the principal adjustments and
      * {@link #calculatedTillDate} - so storing it buys nothing and costs a great deal: a slow-amortizing product (10000
      * at 1% of a 10000 volume is a 35716-period schedule) serialized to 15MB, which COB then re-read and rewrote for
      * every loan on every business date it caught up through. Rebuilding on load is roughly fifteen times cheaper than
@@ -264,7 +255,6 @@ public final class ProjectedAmortizationScheduleModel {
         this.actualPayments = new ArrayList<>();
         this.rateChanges = new ArrayList<>();
         this.principalAdjustments = new ArrayList<>();
-        this.chargebacks = new ArrayList<>();
         this.contractualTerm = originalPaymentNumber;
         this.calculatedTillDate = expectedDisbursementDate != null ? expectedDisbursementDate : currentBusinessDate;
         rebuildPayments();
@@ -302,7 +292,6 @@ public final class ProjectedAmortizationScheduleModel {
         this.actualPayments = new ArrayList<>();
         this.rateChanges = new ArrayList<>();
         this.principalAdjustments = new ArrayList<>();
-        this.chargebacks = new ArrayList<>();
         this.projectedPayments = List.of();
         this.contractualTerm = 0;
         this.rateChangeSolves = Map.of();
@@ -392,14 +381,14 @@ public final class ProjectedAmortizationScheduleModel {
         Objects.requireNonNull(adjustmentDate, "adjustmentDate");
         Objects.requireNonNull(amount, "amount");
         principalAdjustments.add(new PrincipalAdjustment(calculateAllocationDate(adjustmentDate, currentFirstPeriodDayOffset()), //
-                money(amount), adjustmentDate));
+                money(amount)));
         rebuildPayments();
     }
 
     /**
      * Removes a principal adjustment recorded by {@link #applyPrincipalAdjustment(LocalDate, BigDecimal)} and rebuilds
-     * the payment list. Matches on the day of the refund and its amount. When no adjustment has that day, the latest
-     * adjustment of the same amount is taken.
+     * the payment list. The date is clamped the same way, so the same arguments find the same adjustment; when the
+     * clamp has moved since (the first period offset changed), the latest adjustment of the same amount is taken.
      */
     public void undoPrincipalAdjustment(final LocalDate adjustmentDate, final BigDecimal amount) {
         Objects.requireNonNull(adjustmentDate, "adjustmentDate");
@@ -407,66 +396,14 @@ public final class ProjectedAmortizationScheduleModel {
         if (amount.signum() == 0) {
             return;
         }
+        final LocalDate allocationDate = calculateAllocationDate(adjustmentDate, currentFirstPeriodDayOffset());
         final PrincipalAdjustment adjustment = principalAdjustments.stream()
-                .filter(a -> a.effectiveDate().equals(adjustmentDate) && a.amount().getAmount().compareTo(amount) == 0).findFirst()
+                .filter(a -> a.date().equals(allocationDate) && a.amount().getAmount().compareTo(amount) == 0).findFirst()
                 .or(() -> principalAdjustments.reversed().stream().filter(a -> a.amount().getAmount().compareTo(amount) == 0).findFirst())
                 .orElseThrow(() -> new IllegalStateException(
                         "principal adjustment not found: date=" + adjustmentDate + " with amount=" + amount));
         principalAdjustments.remove(adjustment);
         rebuildPayments();
-    }
-
-    public List<Chargeback> chargebacks() {
-        return chargebacks != null ? List.copyOf(chargebacks) : List.of();
-    }
-
-    /**
-     * Records principal charged back on {@code chargebackDate} as a negative payment on that date, and rebuilds.
-     *
-     * <p>
-     * Nothing before the date changes: the charged-back repayment stays where it was, and the rows before the date keep
-     * what they show. On the date itself the money collected goes down by {@code amount} and the actual balance goes up
-     * by it; the fee is read off the plan after the day's payments and again after its chargebacks, and the difference
-     * is the chargeback amortization of the day. The expected payment of the day goes up by {@code amount}, so a
-     * borrower who pays it on the day is back on the plan.
-     *
-     * <p>
-     * Only the principal portion of a chargeback belongs here, less any principal the overpayment paid back at once.
-     * The date is placed the way {@link #applyPayment} places a payment date, and it moves {@code calculatedTillDate}
-     * forward the same way.
-     */
-    public void applyChargeback(final LocalDate chargebackDate, final BigDecimal amount) {
-        Objects.requireNonNull(chargebackDate, "chargebackDate");
-        Objects.requireNonNull(amount, "amount");
-        if (amount.signum() <= 0) {
-            return;
-        }
-        updateCalculatedTillDate(chargebackDate);
-        final LocalDate allocationDate = calculateAllocationDate(chargebackDate, currentFirstPeriodDayOffset());
-        chargebacks.add(new Chargeback(allocationDate, money(amount), chargebackDate));
-        rebuildPayments();
-    }
-
-    /**
-     * Removes a chargeback recorded by {@link #applyChargeback(LocalDate, BigDecimal)} and rebuilds. Matches on the day
-     * the chargeback was posted and its amount.
-     */
-    public void undoChargeback(final LocalDate chargebackDate, final BigDecimal amount) {
-        Objects.requireNonNull(chargebackDate, "chargebackDate");
-        Objects.requireNonNull(amount, "amount");
-        if (amount.signum() <= 0) {
-            return;
-        }
-        final Chargeback chargeback = chargebacks.stream()
-                .filter(c -> chargebackDate.equals(c.chargebackDate()) && c.amount().getAmount().compareTo(amount) == 0).findFirst()
-                .orElseThrow(() -> new IllegalStateException("chargeback not found: date=" + chargebackDate + " with amount=" + amount));
-        chargebacks.remove(chargeback);
-        rebuildPayments();
-    }
-
-    /** Snapshot of the chargebacks already applied; restated together with {@link #snapshotActualPayments()}. */
-    public List<Chargeback> snapshotChargebacks() {
-        return chargebacks();
     }
 
     /** Snapshot of repayments already applied; used when restating the schedule after a discount fee adjustment. */
@@ -482,29 +419,14 @@ public final class ProjectedAmortizationScheduleModel {
         return List.copyOf(principalAdjustments);
     }
 
-    /**
-     * Sum of {@code actualAmortizationAmount} and {@code chargebackAmortizationAmount} across all applied payment
-     * periods (paymentNo &gt; 0).
-     */
+    /** Sum of {@code actualAmortizationAmount} across all applied payment periods (paymentNo &gt; 0). */
     public BigDecimal totalActualAmortization() {
         materializeDerivedPayments();
         if (projectedPayments == null) {
             return BigDecimal.ZERO;
         }
-        return projectedPayments.stream().filter(p -> p.paymentNo() > 0).map(ProjectedAmortizationScheduleModel::netActualAmortization)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    /** What a period really earned: its payment amortization plus its (negative) chargeback amortization. */
-    private static BigDecimal netActualAmortization(final ProjectedPayment payment) {
-        BigDecimal amortization = BigDecimal.ZERO;
-        if (payment.actualAmortizationAmount() != null) {
-            amortization = amortization.add(payment.actualAmortizationAmount().getAmount());
-        }
-        if (payment.chargebackAmortizationAmount() != null) {
-            amortization = amortization.add(payment.chargebackAmortizationAmount().getAmount());
-        }
-        return amortization;
+        return projectedPayments.stream().filter(p -> p.paymentNo() > 0 && p.actualAmortizationAmount() != null)
+                .map(p -> p.actualAmortizationAmount().getAmount()).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -522,9 +444,7 @@ public final class ProjectedAmortizationScheduleModel {
         // day
         // between the two needs the rebuild as well: the row date alone would leave that fee out until the due date.
         final boolean paidAheadOfItsInstalment = actualPayments.stream()
-                .anyMatch(payment -> !payment.effectiveDate().isAfter(asOfDate) && payment.date().isAfter(asOfDate))
-                || chargebacks().stream()
-                        .anyMatch(chargeback -> !chargeback.effectiveDate().isAfter(asOfDate) && chargeback.date().isAfter(asOfDate));
+                .anyMatch(payment -> !payment.effectiveDate().isAfter(asOfDate) && payment.date().isAfter(asOfDate));
         if ((asOfDiscount == null || asOfDiscount.compareTo(discountFeeAmount.getAmount()) == 0) && !paidAheadOfItsInstalment) {
             return totalActualAmortizationUpTo(asOfDate);
         }
@@ -538,22 +458,22 @@ public final class ProjectedAmortizationScheduleModel {
     }
 
     /**
-     * Sum of {@code actualAmortizationAmount} and {@code chargebackAmortizationAmount} across the applied payment
-     * periods dated on or before {@code asOfDate}.
+     * Sum of {@code actualAmortizationAmount} across the applied payment periods dated on or before {@code asOfDate}.
      */
     private BigDecimal totalActualAmortizationUpTo(final LocalDate asOfDate) {
         materializeDerivedPayments();
         if (projectedPayments == null) {
             return BigDecimal.ZERO;
         }
-        return projectedPayments.stream().filter(p -> p.paymentNo() > 0 && !p.date().isAfter(asOfDate))
-                .map(ProjectedAmortizationScheduleModel::netActualAmortization).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return projectedPayments.stream()
+                .filter(p -> p.paymentNo() > 0 && p.actualAmortizationAmount() != null && !p.date().isAfter(asOfDate))
+                .map(p -> p.actualAmortizationAmount().getAmount()).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
      * The model as it stood at the end of {@code asOfDate}: the discount in force then, and only the payments, rate
-     * changes, principal adjustments and chargebacks dated on or before it. {@code calculatedTillDate} is pinned to
-     * that day too, so the days after it are not billed as elapsed.
+     * changes and principal adjustments dated on or before it. {@code calculatedTillDate} is pinned to that day too, so
+     * the days after it are not billed as elapsed.
      */
     private ProjectedAmortizationScheduleModel asOfModel(final BigDecimal asOfDiscount, final LocalDate asOfDate) {
         final LocalDate reachedDate = calculatedTillDate != null && calculatedTillDate.isBefore(asOfDate) ? calculatedTillDate : asOfDate;
@@ -584,11 +504,6 @@ public final class ProjectedAmortizationScheduleModel {
         for (final ActualPayment payment : actualPayments) {
             if (!payment.effectiveDate().isAfter(reachedDate)) {
                 asOfModel.actualPayments.add(payment);
-            }
-        }
-        for (final Chargeback chargeback : chargebacks()) {
-            if (!chargeback.effectiveDate().isAfter(reachedDate)) {
-                asOfModel.chargebacks.add(chargeback);
             }
         }
         asOfModel.updateCalculatedTillDate(reachedDate);
@@ -965,7 +880,6 @@ public final class ProjectedAmortizationScheduleModel {
                 currentDate);
         newModel.actualPayments.addAll(actualPayments);
         newModel.copyPrincipalAdjustmentsFrom(this);
-        newModel.chargebacks.addAll(chargebacks());
         newModel.rebuildPayments();
         return newModel;
     }
@@ -1064,7 +978,7 @@ public final class ProjectedAmortizationScheduleModel {
         // catch-up machinery would bill them as missed and the NPV would be taken from the wrong days.
         final LocalDate reachedDate = currentDate != null && rateChangeDate.isAfter(currentDate) ? currentDate : rateChangeDate;
         updateCalculatedTillDate(reachedDate);
-        // Moving the date reached lengthens the schedule, and both the clamp and the payoff check below are measured
+        // Moving the date reached lengthens the schedule, and both the clamp and the balance check below are measured
         // against it, so the old schedule must not be the one they read.
         invalidateDerivedPayments();
 
@@ -1078,10 +992,10 @@ public final class ProjectedAmortizationScheduleModel {
         // second would overwrite the first: a change the loan still reports as in force, silently absent from the
         // schedule it was meant to re-rate. Kept raw, the walk resolves a date before the first instalment onto the
         // first day instead, where a later change supersedes an earlier one as it does on any other day.
-        //
-        // Not clamped after a payoff either. The change re-prices nothing then, but a chargeback can make principal
-        // owed again after it, and the instalments from that day on use the new rate.
-        final LocalDate effectiveDate = isPaidOffBefore(rateChangeDate) ? rateChangeDate : clampToLastScheduledDay(rateChangeDate);
+        final LocalDate effectiveDate = clampToLastScheduledDay(rateChangeDate);
+        if (owedOn(effectiveDate).signum() <= 0) {
+            throw new IllegalArgumentException("balance at a rate change must be positive");
+        }
 
         // Appending only. Dropping the later changes to make room - which is what this used to do - left a backdated
         // call returning normally having silently deleted them, and the schedule wrong with no signal. The service
@@ -1099,12 +1013,22 @@ public final class ProjectedAmortizationScheduleModel {
         rebuildPayments();
     }
 
-    /** Whether the last row before {@code date} is a known row on which the loan owes nothing. */
-    private boolean isPaidOffBefore(final LocalDate date) {
+    /**
+     * What the loan still owes going into {@code date}: the balance the day before it closed on, or the whole net
+     * disbursement when the date is the first instalment. Read off the finished schedule rather than re-walked, so it
+     * is the same figure the schedule is showing.
+     */
+    private BigDecimal owedOn(final LocalDate date) {
         materializeDerivedPayments();
-        return projectedPayments.stream().filter(payment -> payment.paymentNo() > 0 && payment.date().isBefore(date))
-                .reduce((first, second) -> second).map(ProjectedPayment::actualBalance).filter(balance -> balance.getAmount().signum() <= 0)
-                .isPresent();
+        BigDecimal owed = netDisbursementAmount.getAmount();
+        for (final ProjectedPayment payment : projectedPayments) {
+            if (payment.paymentNo() <= 0 || !payment.date().isBefore(date)) {
+                continue;
+            }
+            final Money actual = payment.actualBalance();
+            owed = actual != null ? actual.getAmount() : payment.expectedBalance().getAmount();
+        }
+        return owed;
     }
 
     /**
@@ -1122,19 +1046,16 @@ public final class ProjectedAmortizationScheduleModel {
         // the flag still set would recurse. It also means every direct caller leaves the model fresh.
         this.derivedPaymentsStale = false;
         final Map<LocalDate, BigDecimal> paymentsByDate = aggregatePaymentsByDate();
-        final Map<LocalDate, BigDecimal> chargebacksByDate = aggregateChargebacksByDate();
         final AmortizationWalk amortizationWalk = switch (strategy()) {
-            case PAYMENT_AMOUNT ->
-                AmortizationWalk.forPaymentAmount(amortizationType(), netDisbursementAmount.getAmount(), discountFeeAmount.getAmount(),
-                        paymentAmount, npvDayCount, frequency(), expectedDisbursementDate, currentFirstPeriodDayOffset(),
-                        calculatedTillDate, paymentsByDate, chargebacksByDate, minimumScheduleDays(), currency, mc);
+            case PAYMENT_AMOUNT -> AmortizationWalk.forPaymentAmount(amortizationType(), netDisbursementAmount.getAmount(),
+                    discountFeeAmount.getAmount(), paymentAmount, npvDayCount, frequency(), expectedDisbursementDate,
+                    currentFirstPeriodDayOffset(), calculatedTillDate, paymentsByDate, minimumScheduleDays(), currency, mc);
             case ANNUAL_EIR -> new AmortizationWalk(amortizationType(), netDisbursementAmount.getAmount(), discountFeeAmount.getAmount(),
                     annualEir, npvDayCount, frequency(), expectedDisbursementDate, currentFirstPeriodDayOffset(), calculatedTillDate,
-                    paymentsByDate, chargebacksByDate, minimumScheduleDays(), currency, mc);
+                    paymentsByDate, minimumScheduleDays(), currency, mc);
             case TPV -> new AmortizationWalk(amortizationType(), netDisbursementAmount.getAmount(), discountFeeAmount.getAmount(),
                     totalPaymentVolume.getAmount(), periodPaymentRate, npvDayCount, frequency(), expectedDisbursementDate,
-                    currentFirstPeriodDayOffset(), calculatedTillDate, paymentsByDate, chargebacksByDate, rateChanges,
-                    minimumScheduleDays(), currency, mc);
+                    currentFirstPeriodDayOffset(), calculatedTillDate, paymentsByDate, rateChanges, minimumScheduleDays(), currency, mc);
         };
         final AmortizationWalk.Result walked = amortizationWalk.walk();
         this.contractualTerm = walked.contractualTerm();
@@ -1152,7 +1073,7 @@ public final class ProjectedAmortizationScheduleModel {
      * Every payment needs its own day, including one dated past the day the balance closed - a payment on a loan
      * already square is an overpayment, and the schedule has to account for it rather than end before the day it
      * arrived on. A principal adjustment needs its own day for the same reason, and a stronger one: the re-injected
-     * principal is owed again, so the projection has to bill it. So does a chargeback, for the same reason.
+     * principal is owed again, so the projection has to bill it.
      *
      * <p>
      * Days that merely elapsed are not a reason to run on. While the loan still owes something the walk reaches today
@@ -1172,22 +1093,7 @@ public final class ProjectedAmortizationScheduleModel {
                 minimum = Math.max(minimum, resolvePaymentIndex(adjustment.date(), offset) + 1);
             }
         }
-        for (final Chargeback chargeback : chargebacks()) {
-            minimum = Math.max(minimum, resolvePaymentIndex(chargeback.date(), offset) + 1);
-        }
         return minimum;
-    }
-
-    private Map<LocalDate, BigDecimal> aggregateChargebacksByDate() {
-        final List<Chargeback> recorded = chargebacks();
-        if (recorded.isEmpty()) {
-            return Map.of();
-        }
-        final Map<LocalDate, BigDecimal> result = new LinkedHashMap<>();
-        for (final Chargeback chargeback : recorded) {
-            result.merge(chargeback.date(), chargeback.amount().getAmount(), BigDecimal::add);
-        }
-        return result;
     }
 
     private Map<LocalDate, BigDecimal> aggregatePaymentsByDate() {
@@ -1230,15 +1136,11 @@ public final class ProjectedAmortizationScheduleModel {
 
         for (final AmortizationDay day : days) {
             final boolean known = day.hasPayment() || day.elapsed();
-            final BigDecimal chargedBack = day.chargebackAmount() == null ? BigDecimal.ZERO : day.chargebackAmount();
-            // The day's chargebacks are owed again on the day, so they raise what the day bills; the expected balance
-            // counts them as a negative payment and is left where the plan had it.
-            result.add(new ProjectedPayment(day.dayIndex(), day.date(), day.paymentsLeft(),
-                    money(day.billedInstalment().add(chargedBack, mc)), day.discountFactor(), money(day.npvValue()), money(day.balance()),
-                    known ? money(day.actualBalance()) : null, money(day.normExpected()),
-                    known ? money(day.paidAmount() == null ? BigDecimal.ZERO : day.paidAmount()) : null,
-                    known ? money(day.normActual()) : null, known ? money(chargedBack) : null, known ? money(day.normChargeback()) : null,
-                    day.hasPayment() ? money(day.normActual().add(day.normChargeback(), mc).subtract(day.normExpected(), mc)) : null,
+            result.add(new ProjectedPayment(day.dayIndex(), day.date(), day.paymentsLeft(), money(day.billedInstalment()),
+                    day.discountFactor(), money(day.npvValue()), money(day.balance()), known ? money(day.actualBalance()) : null,
+                    money(day.normExpected()), known ? money(day.paidAmount() == null ? BigDecimal.ZERO : day.paidAmount()) : null,
+                    known ? money(day.normActual()) : null,
+                    day.hasPayment() ? money(day.normActual().subtract(day.normExpected(), mc)) : null,
                     money(fee.subtract(day.aggNormExpected(), mc)), known ? money(fee.subtract(day.aggNormActual(), mc)) : null));
         }
 
@@ -1280,14 +1182,13 @@ public final class ProjectedAmortizationScheduleModel {
         return new ProjectedPayment(payment.paymentNo(), payment.date(), payment.paymentsLeft(), money(expectedPaymentAmount),
                 payment.discountFactor(), payment.npvValue(), payment.expectedBalance(), payment.actualBalance(),
                 payment.expectedAmortizationAmount(), payment.actualPaymentAmount(), payment.actualAmortizationAmount(),
-                payment.chargebackAmount(), payment.chargebackAmortizationAmount(), payment.incomeModification(),
-                payment.expectedDiscountFeeBalance(), payment.actualDiscountFeeBalance());
+                payment.incomeModification(), payment.expectedDiscountFeeBalance(), payment.actualDiscountFeeBalance());
     }
 
     private ProjectedPayment createDisbursementPayment() {
         final Money negDisbursement = netDisbursementAmount.negated(mc);
         return new ProjectedPayment(0, expectedDisbursementDate, 0L, negDisbursement, BigDecimal.ONE, negDisbursement,
-                netDisbursementAmount, netDisbursementAmount, null, null, null, null, null, null, discountFeeAmount, discountFeeAmount);
+                netDisbursementAmount, netDisbursementAmount, null, null, null, null, discountFeeAmount, discountFeeAmount);
     }
 
     private Money money(final BigDecimal amount) {
@@ -1317,26 +1218,8 @@ public final class ProjectedAmortizationScheduleModel {
     public record RateChangeSolve(LocalDate effectiveDate, Money periodPayment, int term, BigDecimal eir, BigDecimal calculatedAnnualEir) {
     }
 
-    /**
-     * Principal re-injected by an over-refunding credit balance refund: {@code date} is the period it is placed on,
-     * {@code refundDate} the day of the refund. Models written before the refund day was kept carry no
-     * {@code refundDate} and read it as the period date.
-     */
-    public record PrincipalAdjustment(LocalDate date, Money amount, LocalDate refundDate) {
-
-        public LocalDate effectiveDate() {
-            return refundDate != null ? refundDate : date;
-        }
-    }
-
-    /**
-     * Principal charged back: {@code date} is the period it is placed on, {@code chargebackDate} the day it was posted.
-     */
-    public record Chargeback(LocalDate date, Money amount, LocalDate chargebackDate) {
-
-        public LocalDate effectiveDate() {
-            return chargebackDate != null ? chargebackDate : date;
-        }
+    /** Principal re-injected on a date by an over-refunding credit balance refund. */
+    public record PrincipalAdjustment(LocalDate date, Money amount) {
     }
 
     public static String getModelVersion() {

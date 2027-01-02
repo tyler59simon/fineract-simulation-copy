@@ -24,7 +24,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.querydsl.sql.SQLQueryFactory;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -54,7 +53,7 @@ class CalendarReadPlatformServiceImplTest {
     @BeforeEach
     void setUp() {
         jdbcTemplate = mock(JdbcTemplate.class);
-        service = new CalendarReadPlatformServiceImpl(jdbcTemplate, mock(ConfigurationDomainService.class), mock(SQLQueryFactory.class));
+        service = new CalendarReadPlatformServiceImpl(jdbcTemplate, mock(ConfigurationDomainService.class));
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Asia/Kolkata", null));
     }
 
