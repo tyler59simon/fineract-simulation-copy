@@ -67,12 +67,6 @@ public class RepaymentPeriod {
     private Money paidInterest;
     @Setter
     private Money futureUnrecognizedInterest;
-    /**
-     * The part of the interest of this period that another period already contains and that is already paid there. The
-     * value is negative on a later period that contains such interest of an earlier period.
-     */
-    @Setter
-    private Money interestMovedToOtherPeriod;
 
     @JsonExclude
     @Getter
@@ -175,7 +169,6 @@ public class RepaymentPeriod {
         newRepaymentPeriod.setTotalDisbursedAmount(repaymentPeriod.getTotalDisbursedAmount());
         newRepaymentPeriod.setTotalCapitalizedIncomeAmount(repaymentPeriod.getTotalCapitalizedIncomeAmount());
         newRepaymentPeriod.setInterestMovedUpward(repaymentPeriod.isInterestMovedUpward());
-        newRepaymentPeriod.setInterestMovedToOtherPeriod(repaymentPeriod.getInterestMovedToOtherPeriod());
         newRepaymentPeriod.setInterestPaymentGrace(repaymentPeriod.isInterestPaymentGrace());
         newRepaymentPeriod.setPrincipalPaymentGrace(repaymentPeriod.isPrincipalPaymentGrace());
         newRepaymentPeriod.setCurrency(repaymentPeriod.getCurrency());
@@ -220,6 +213,8 @@ public class RepaymentPeriod {
 
     /**
      * This method gives back sum of (Rate Factor +1) from the interest periods
+     *
+     * @return
      */
     public BigDecimal getRateFactorPlus1() {
         if (rateFactorPlus1Calculation == null) {
@@ -234,13 +229,15 @@ public class RepaymentPeriod {
 
     /**
      * Gives back calculated due interest + credited interest
+     *
+     * @return
      */
     @NotNull
     public Money getCalculatedDueInterest() {
         if (calculatedDueInterestCalculation == null) {
             calculatedDueInterestCalculation = Memo.of(this::calculateCalculatedDueInterest,
                     () -> new Object[] { previous, interestPeriods, futureUnrecognizedInterest, isInterestMovedUpward,
-                            isInterestMovedDownward, totalDisbursedAmount, fixedInterest, reAged, interestMovedToOtherPeriod });
+                            isInterestMovedDownward, totalDisbursedAmount, fixedInterest, reAged });
         }
         return calculatedDueInterestCalculation.get();
     }
@@ -292,10 +289,9 @@ public class RepaymentPeriod {
     public Money calculateCalculatedDueInterest() {
         Money calculatedDueInterest = getZero();
         if (!isInterestMovedUpward() && !isInterestMovedDownward()) {
-            calculatedDueInterest = getInterestOfInterestPeriods().minus(getInterestMovedToOtherPeriod(), mc);
-        } else if (isInterestMovedUpward()) {
-            // The interest of an earlier period that is already paid here does not move
-            calculatedDueInterest = MathUtil.negativeToZero(getInterestMovedToOtherPeriod().negated(), mc);
+            calculatedDueInterest = Money.of(getEmi().getCurrencyData(),
+                    getInterestPeriods().stream().map(InterestPeriod::getCalculatedDueInterest).reduce(BigDecimal.ZERO, BigDecimal::add),
+                    mc);
         }
         calculatedDueInterest = calculatedDueInterest.add(getFixedInterest());
         calculatedDueInterest = calculatedDueInterest.add(getFutureUnrecognizedInterest(), getMc());
@@ -305,13 +301,10 @@ public class RepaymentPeriod {
         return MathUtil.negativeToZero(calculatedDueInterest, getMc());
     }
 
-    public Money getInterestOfInterestPeriods() {
-        return Money.of(getEmi().getCurrencyData(),
-                getInterestPeriods().stream().map(InterestPeriod::getCalculatedDueInterest).reduce(BigDecimal.ZERO, BigDecimal::add), mc);
-    }
-
     /**
      * Gives back due interest + credited interest OR paid interest
+     *
+     * @return
      */
     public Money getDueInterest() {
         if (isInterestPaymentGrace()) {
@@ -324,14 +317,15 @@ public class RepaymentPeriod {
                             : MathUtil.min(getCalculatedDueInterest(), getEmiPlusCreditedAmountsPlusFutureUnrecognizedInterest(), false),
                             getPaidInterest(), false),
                     () -> new Object[] { paidPrincipal, paidInterest, interestPeriods, futureUnrecognizedInterest, totalDisbursedAmount,
-                            fixedInterest, reAged, emi, interestPaymentGrace, isInterestMovedUpward, isInterestMovedDownward,
-                            interestMovedToOtherPeriod });
+                            fixedInterest, reAged, emi, interestPaymentGrace });
         }
         return dueInterestCalculation.get();
     }
 
     /**
      * Gives back an EMI amount which includes credited amounts and future unrecognized interest as well
+     *
+     * @return
      */
     public Money getEmiPlusCreditedAmountsPlusFutureUnrecognizedInterest() {
         return getEmi().plus(getTotalCreditedAmount(), mc).plus(getFutureUnrecognizedInterest(), getMc()); //
@@ -339,6 +333,8 @@ public class RepaymentPeriod {
 
     /**
      * Gives back principal due + charge back principal based on (EMI - Calculated Due Interest)
+     *
+     * @return
      */
     public Money getCalculatedDuePrincipal() {
         return MathUtil.negativeToZero(getEmiPlusCreditedAmountsPlusFutureUnrecognizedInterest().minus(getCalculatedDueInterest(), getMc()),
@@ -347,6 +343,8 @@ public class RepaymentPeriod {
 
     /**
      * Sum of credited principals
+     *
+     * @return
      */
     public Money getCreditedPrincipal() {
         return MathUtil.negativeToZero(getInterestPeriods().stream() //
@@ -356,6 +354,8 @@ public class RepaymentPeriod {
 
     /**
      * Sum of credited interests
+     *
+     * @return
      */
     public Money getCreditedInterest() {
         return MathUtil.negativeToZero(getInterestPeriods().stream() //
@@ -365,6 +365,8 @@ public class RepaymentPeriod {
 
     /**
      * Sum of capitalized income principals
+     *
+     * @return
      */
     public Money getCapitalizedIncomePrincipal() {
         return MathUtil.negativeToZero(getInterestPeriods().stream() //
@@ -374,6 +376,8 @@ public class RepaymentPeriod {
 
     /**
      * Gives back due principal + credited principal or paid principal
+     *
+     * @return
      */
     public Money getDuePrincipal() {
         // Due principal might be the maximum paid if there is pay-off or early repayment
@@ -384,6 +388,8 @@ public class RepaymentPeriod {
 
     /**
      * Gives back sum of all credited principal + credited interest
+     *
+     * @return
      */
     public Money getTotalCreditedAmount() {
         return getCreditedPrincipal().plus(getCreditedInterest(), getMc()).minus(getCreditedInterestMovedDueReAge(), getMc())
@@ -392,6 +398,8 @@ public class RepaymentPeriod {
 
     /**
      * Total paid amounts has everything: paid principal + paid interest + paid charge principal + paid charge interest
+     *
+     * @return
      */
     public Money getTotalPaidAmount() {
         return getPaidPrincipal().plus(getPaidInterest(), getMc());
@@ -404,6 +412,8 @@ public class RepaymentPeriod {
     /**
      * This method counts those interest amounts when there is no place in EMI. Which typically can happen if there is a
      * not full paid early repayment. In this case we can count in the next repayment period.
+     *
+     * @return
      */
     public Money getUnrecognizedInterest() {
         return MathUtil.negativeToZero(getCalculatedDueInterest().minus(getDueInterest(), getMc()), getMc());
@@ -462,10 +472,6 @@ public class RepaymentPeriod {
         return initialBalance.add(totalDisbursedAmount, getMc()).add(totalCapitalizedIncomeAmount, getMc());
     }
 
-    public Money getInterestMovedToOtherPeriod() {
-        return interestMovedToOtherPeriod == null ? getZero() : interestMovedToOtherPeriod;
-    }
-
     public Money getZero() {
         return Money.zero(getCurrency(), getMc());
     }
@@ -492,6 +498,8 @@ public class RepaymentPeriod {
 
     /**
      * Gives back getDueInterest minus paid interest
+     *
+     * @return
      */
     public Money getOutstandingInterest() {
         return MathUtil.negativeToZero(getDueInterest().minus(getPaidInterest()), getMc());
@@ -507,8 +515,6 @@ public class RepaymentPeriod {
     }
 
     /**
-     * Calculates the total disbursed and capitalized income amount, up to the given interest period.
-     *
      * @param tillPeriod
      *            can be null. if null it calculates total disbursement including last interest period.
      * @return disbursed and capitalized income amount till interest period.

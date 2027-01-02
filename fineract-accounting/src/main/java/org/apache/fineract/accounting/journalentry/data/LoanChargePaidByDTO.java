@@ -35,7 +35,6 @@ public class LoanChargePaidByDTO {
     private Long loanChargeId;
     private BigDecimal amount;
     private Integer installmentNumber;
-    private boolean amortized;
     private List<ChargeTaxDetailDTO> taxDetails = new ArrayList<>();
 
 }

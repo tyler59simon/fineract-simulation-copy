@@ -484,9 +484,7 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
             throw new GeneralPlatformDomainRuleException("error.msg.loan.is.already.charged.off",
                     "Loan: " + loanId + " is already charged-off", loanId);
         }
-        // Deferred-charge amortization after the charge-off date is reversed on Pre; it must not block the charge-off.
-        // Capitalized-income / buy-down-fee amortization still blocks — those paths do not reverse the same way.
-        if (DateUtils.isBefore(transactionDate, loan.getLastUserTransactionDateExcludingDeferredChargeAmortization())) {
+        if (DateUtils.isBefore(transactionDate, loan.getLastUserTransactionDate())) {
             throw new GeneralPlatformDomainRuleException("error.msg.loan.charge.off.is.before.than.the.last.user.transaction",
                     "Loan: " + loanId + " charge-off cannot be executed. User transaction was found after the charge-off transaction date!",
                     loanId);
@@ -503,7 +501,7 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
                     loanId);
         }
 
-        businessEventNotifierService.notifyPreBusinessEvent(new LoanChargeOffPreBusinessEvent(loan, transactionDate));
+        businessEventNotifierService.notifyPreBusinessEvent(new LoanChargeOffPreBusinessEvent(loan));
 
         if (command.hasParameter(LoanApiConstants.chargeOffReasonIdParamName)) {
             Long chargeOffReasonId = command.longValueOfParameterNamed(LoanApiConstants.chargeOffReasonIdParamName);
@@ -704,8 +702,6 @@ public class LoanClosureWritePlatformServiceImpl implements LoanClosureWritePlat
                 } else {
                     loanScheduleService.regenerateRepaymentSchedule(loan, scheduleGeneratorDTO);
                 }
-                // the regenerated schedule has no payments on it, so replay the existing transactions
-                reprocessLoanTransactionsService.reprocessTransactions(loan);
             }
         }
     }
