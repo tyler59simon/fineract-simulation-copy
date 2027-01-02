@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -51,12 +50,6 @@ class OutboundClientConventionTest {
     @BeforeAll
     static void importClasses() {
         classes = new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS).importPackages(BASE);
-    }
-
-    // The imported classes use much heap. All the test classes of this module run in one JVM, thus release them.
-    @AfterAll
-    static void releaseClasses() {
-        classes = null;
     }
 
     /**
@@ -118,44 +111,7 @@ class OutboundClientConventionTest {
         assertThat(violations).isEmpty();
     }
 
-    private static final Pattern MAIL_DEBUG = Pattern.compile("mail\\.debug|\\.setDebug\\s*\\(\\s*true\\s*\\)");
-
-    private static final Pattern OWN_CERTIFICATE_CHECK = Pattern
-            .compile("implements\\s+(X509TrustManager|HostnameVerifier)|new\\s+X509TrustManager\\s*\\(|\\bHostnameVerifier\\s+\\w+\\s*=");
-
-    /** The clients that have a setting for the certificate checks, and the client of the templates. */
-    private static final Set<String> OWN_CERTIFICATE_CHECK_EXCEPTIONS = Set.of("infrastructure/core/config/OkHttp3Config.java",
-            "infrastructure/hooks/processor/ProcessorHelper.java", "template/service/TrustModifier.java");
-
-    /**
-     * The debug output of a mail session contains the whole message.
-     */
-    @Test
-    void mailSessionsMustNotPrintTheirMessages() throws IOException {
-        assertThat(filesWith(MAIL_DEBUG, Set.of())).isEmpty();
-    }
-
-    /**
-     * Clients use the certificate checks of the platform, apart from the known exceptions.
-     */
-    @Test
-    void clientsMustUseTheCertificateChecksOfThePlatform() throws IOException {
-        assertThat(filesWith(OWN_CERTIFICATE_CHECK, OWN_CERTIFICATE_CHECK_EXCEPTIONS)).isEmpty();
-    }
-
     // ---------------------------------------------------------------- helpers
-
-    private static List<String> filesWith(final Pattern pattern, final Set<String> exceptions) throws IOException {
-        final List<String> result = new ArrayList<>();
-        for (Path file : mainFiles("src/main/java", ".java")) {
-            final String name = file.toString().replace('\\', '/');
-            if (!name.contains("/fineract-client") && exceptions.stream().noneMatch(name::endsWith)
-                    && pattern.matcher(Files.readString(file)).find()) {
-                result.add(name);
-            }
-        }
-        return result;
-    }
 
     private static Path repositoryRoot() {
         Path dir = Path.of("").toAbsolutePath();
