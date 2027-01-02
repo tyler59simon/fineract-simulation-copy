@@ -126,7 +126,6 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
         final PaymentDetail paymentDetail = this.paymentDetailWritePlatformService.createAndPersistPaymentDetail(command, changes);
         Long fromSavingsAccountId = null;
         Long transferDetailId = null;
-        Long transferTransactionId = null;
         boolean isInterestTransfer = false;
         boolean isAccountTransfer = true;
         Long fromLoanAccountId = null;
@@ -161,7 +160,6 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
                     fromSavingsAccount, toSavingsAccount, withdrawal, deposit);
             this.accountTransferDetailRepository.saveAndFlush(accountTransferDetails);
             transferDetailId = accountTransferDetails.getId();
-            transferTransactionId = getCreatedAccountTransferTransactionId(accountTransferDetails);
 
         } else if (isSavingsToLoanAccountTransfer(fromAccountType, toAccountType)) {
             //
@@ -193,7 +191,6 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
                     fromSavingsAccount, toLoanAccount, withdrawal, loanRepaymentTransaction);
             this.accountTransferDetailRepository.saveAndFlush(accountTransferDetails);
             transferDetailId = accountTransferDetails.getId();
-            transferTransactionId = getCreatedAccountTransferTransactionId(accountTransferDetails);
 
         } else if (isLoanToSavingsAccountTransfer(fromAccountType, toAccountType)) {
             // FIXME - kw - ADD overpaid loan to savings account transfer
@@ -219,12 +216,11 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
                     fromLoanAccount, toSavingsAccount, deposit, loanRefundTransaction);
             this.accountTransferDetailRepository.saveAndFlush(accountTransferDetails);
             transferDetailId = accountTransferDetails.getId();
-            transferTransactionId = getCreatedAccountTransferTransactionId(accountTransferDetails);
 
         }
 
         final CommandProcessingResultBuilder builder = new CommandProcessingResultBuilder() //
-                .withEntityId(transferDetailId).withSubEntityId(transferTransactionId);
+                .withEntityId(transferDetailId);
 
         if (PortfolioAccountType.SAVINGS.equals(fromAccountType)) {
             builder.withSavingsId(fromSavingsAccountId);
@@ -234,19 +230,6 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
         }
 
         return builder.with(changes).build();
-    }
-
-    private static Long getCreatedAccountTransferTransactionId(final AccountTransferDetails accountTransferDetails) {
-        final List<AccountTransferTransaction> transactions = accountTransferDetails.getAccountTransferTransactions();
-        if (transactions.size() != 1) {
-            throw new IllegalStateException("A new account transfer must contain exactly one account transfer transaction");
-        }
-
-        final Long transactionId = transactions.get(0).getId();
-        if (transactionId == null) {
-            throw new IllegalStateException("The account transfer transaction must be persisted before returning its id");
-        }
-        return transactionId;
     }
 
     @Override
@@ -271,21 +254,6 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
             List<List<Long>> partitions = Lists.partition(fromTransactionIds.stream().toList(),
                     fineractProperties.getQuery().getInClauseParameterSizeLimit());
             partitions.forEach(partition -> accountTransfers.addAll(this.accountTransferRepository.findByFromLoanTransactions(partition)));
-        }
-        if (!accountTransfers.isEmpty()) {
-            undoTransactions(accountTransfers);
-        }
-    }
-
-    @Override
-    @Transactional
-    public void reverseTransfersWithToAccountTransactions(final Collection<Long> toTransactionIds,
-            final PortfolioAccountType accountTypeId) {
-        List<AccountTransferTransaction> accountTransfers = new ArrayList<>();
-        if (PortfolioAccountType.LOAN.equals(accountTypeId)) {
-            List<List<Long>> partitions = Lists.partition(toTransactionIds.stream().toList(),
-                    fineractProperties.getQuery().getInClauseParameterSizeLimit());
-            partitions.forEach(partition -> accountTransfers.addAll(this.accountTransferRepository.findByToLoanTransactions(partition)));
         }
         if (!accountTransfers.isEmpty()) {
             undoTransactions(accountTransfers);
@@ -333,20 +301,29 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
         final boolean isAccountTransfer = true;
         final boolean isRegularTransaction = accountTransferDTO.isRegularTransaction();
         final boolean backdatedTxnsAllowedTill = false;
+        AccountTransferDetails accountTransferDetails = accountTransferDTO.getAccountTransferDetails();
         if (isSavingsToLoanAccountTransfer(accountTransferDTO.getFromAccountType(), accountTransferDTO.getToAccountType())) {
             //
             SavingsAccount fromSavingsAccount = null;
             Loan toLoanAccount = null;
-            if (accountTransferDTO.getFromSavingsAccount() == null) {
-                fromSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getFromAccountId(),
-                        backdatedTxnsAllowedTill);
+            if (accountTransferDetails == null) {
+                if (accountTransferDTO.getFromSavingsAccount() == null) {
+                    fromSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getFromAccountId(),
+                            backdatedTxnsAllowedTill);
+                } else {
+                    fromSavingsAccount = accountTransferDTO.getFromSavingsAccount();
+                    this.savingsAccountAssembler.setHelpers(fromSavingsAccount);
+                }
+                if (accountTransferDTO.getLoan() == null) {
+                    toLoanAccount = this.loanAccountAssembler.assembleFrom(accountTransferDTO.getToAccountId());
+                } else {
+                    toLoanAccount = accountTransferDTO.getLoan();
+                }
+
             } else {
-                fromSavingsAccount = (SavingsAccount) accountTransferDTO.getFromSavingsAccount();
-            }
-            if (accountTransferDTO.getLoan() == null) {
-                toLoanAccount = this.loanAccountAssembler.assembleFrom(accountTransferDTO.getToAccountId());
-            } else {
-                toLoanAccount = (Loan) accountTransferDTO.getLoan();
+                fromSavingsAccount = accountTransferDetails.fromSavingsAccount();
+                this.savingsAccountAssembler.setHelpers(fromSavingsAccount);
+                toLoanAccount = accountTransferDetails.toLoanAccount();
             }
 
             validateCurrencies(fromSavingsAccount.getCurrency().getCode(), toLoanAccount.getCurrency().getCode());
@@ -394,27 +371,38 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
                 toLoanAccount = loanTransaction.getLoan();
             }
 
-            final AccountTransferDetails accountTransferDetails = this.accountTransferAssembler
-                    .assembleSavingsToLoanTransfer(accountTransferDTO, fromSavingsAccount, toLoanAccount, withdrawal, loanTransaction);
+            accountTransferDetails = this.accountTransferAssembler.assembleSavingsToLoanTransfer(accountTransferDTO, fromSavingsAccount,
+                    toLoanAccount, withdrawal, loanTransaction);
             this.accountTransferDetailRepository.saveAndFlush(accountTransferDetails);
             transferTransactionId = accountTransferDetails.getId();
         } else if (isSavingsToSavingsAccountTransfer(accountTransferDTO.getFromAccountType(), accountTransferDTO.getToAccountType())) {
 
-            // one global lock order for both accounts, so that crossing transfers (A to B and B to A) do not
-            // deadlock
-            this.savingsAccountAssembler.lockInIdOrder(accountTransferDTO.getFromAccountId(), accountTransferDTO.getToAccountId());
+            if (accountTransferDetails == null) {
+                // one global lock order for both accounts, so that crossing transfers (A to B and B to A) do not
+                // deadlock
+                this.savingsAccountAssembler.lockInIdOrder(accountTransferDTO.getFromAccountId(), accountTransferDTO.getToAccountId());
+            }
             SavingsAccount fromSavingsAccount;
             SavingsAccount toSavingsAccount;
-            if (accountTransferDTO.getFromSavingsAccount() == null) {
-                fromSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getFromAccountId(),
-                        backdatedTxnsAllowedTill);
+            if (accountTransferDetails == null) {
+                if (accountTransferDTO.getFromSavingsAccount() == null) {
+                    fromSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getFromAccountId(),
+                            backdatedTxnsAllowedTill);
+                } else {
+                    fromSavingsAccount = accountTransferDTO.getFromSavingsAccount();
+                    this.savingsAccountAssembler.setHelpers(fromSavingsAccount);
+                }
+                if (accountTransferDTO.getToSavingsAccount() == null) {
+                    toSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getToAccountId(), false);
+                } else {
+                    toSavingsAccount = accountTransferDTO.getToSavingsAccount();
+                    this.savingsAccountAssembler.setHelpers(toSavingsAccount);
+                }
             } else {
-                fromSavingsAccount = (SavingsAccount) accountTransferDTO.getFromSavingsAccount();
-            }
-            if (accountTransferDTO.getToSavingsAccount() == null) {
-                toSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getToAccountId(), false);
-            } else {
-                toSavingsAccount = (SavingsAccount) accountTransferDTO.getToSavingsAccount();
+                fromSavingsAccount = accountTransferDetails.fromSavingsAccount();
+                this.savingsAccountAssembler.setHelpers(fromSavingsAccount);
+                toSavingsAccount = accountTransferDetails.toSavingsAccount();
+                this.savingsAccountAssembler.setHelpers(toSavingsAccount);
             }
 
             validateCurrencies(fromSavingsAccount.getCurrency().getCode(), toSavingsAccount.getCurrency().getCode());
@@ -439,8 +427,8 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
                     accountTransferDTO.getFmt(), transactionDate, accountTransferDTO.getTransactionAmount(),
                     accountTransferDTO.getPaymentDetail(), isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
 
-            final AccountTransferDetails accountTransferDetails = this.accountTransferAssembler
-                    .assembleSavingsToSavingsTransfer(accountTransferDTO, fromSavingsAccount, toSavingsAccount, withdrawal, deposit);
+            accountTransferDetails = this.accountTransferAssembler.assembleSavingsToSavingsTransfer(accountTransferDTO, fromSavingsAccount,
+                    toSavingsAccount, withdrawal, deposit);
             this.accountTransferDetailRepository.saveAndFlush(accountTransferDetails);
             transferTransactionId = accountTransferDetails.getId();
 
@@ -448,12 +436,18 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
 
             Loan fromLoanAccount = null;
             SavingsAccount toSavingsAccount = null;
-            if (accountTransferDTO.getLoan() == null) {
-                fromLoanAccount = this.loanAccountAssembler.assembleFrom(accountTransferDTO.getFromAccountId());
+            if (accountTransferDetails == null) {
+                if (accountTransferDTO.getLoan() == null) {
+                    fromLoanAccount = this.loanAccountAssembler.assembleFrom(accountTransferDTO.getFromAccountId());
+                } else {
+                    fromLoanAccount = accountTransferDTO.getLoan();
+                }
+                toSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getToAccountId(), backdatedTxnsAllowedTill);
             } else {
-                fromLoanAccount = (Loan) accountTransferDTO.getLoan();
+                fromLoanAccount = accountTransferDetails.fromLoanAccount();
+                toSavingsAccount = accountTransferDetails.toSavingsAccount();
+                this.savingsAccountAssembler.setHelpers(toSavingsAccount);
             }
-            toSavingsAccount = this.savingsAccountAssembler.assembleFrom(accountTransferDTO.getToAccountId(), backdatedTxnsAllowedTill);
 
             validateCurrencies(fromLoanAccount.getCurrency().getCode(), toSavingsAccount.getCurrency().getCode());
 
@@ -477,8 +471,8 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
             final SavingsAccountTransaction deposit = this.savingsAccountDomainService.handleDeposit(toSavingsAccount,
                     accountTransferDTO.getFmt(), accountTransferDTO.getTransactionDate(), accountTransferDTO.getTransactionAmount(),
                     accountTransferDTO.getPaymentDetail(), isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
-            final AccountTransferDetails accountTransferDetails = this.accountTransferAssembler
-                    .assembleLoanToSavingsTransfer(accountTransferDTO, fromLoanAccount, toSavingsAccount, deposit, loanTransaction);
+            accountTransferDetails = this.accountTransferAssembler.assembleLoanToSavingsTransfer(accountTransferDTO, fromLoanAccount,
+                    toSavingsAccount, deposit, loanTransaction);
             this.accountTransferDetailRepository.saveAndFlush(accountTransferDetails);
             transferTransactionId = accountTransferDetails.getId();
 
@@ -499,19 +493,19 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
     }
 
     @Override
-    public Long repayLoanWithTopup(AccountTransferDTO accountTransferDTO) {
+    public AccountTransferDetails repayLoanWithTopup(AccountTransferDTO accountTransferDTO) {
         final boolean isAccountTransfer = true;
         Loan fromLoanAccount = null;
         if (accountTransferDTO.getFromLoan() == null) {
             fromLoanAccount = this.loanAccountAssembler.assembleFrom(accountTransferDTO.getFromAccountId());
         } else {
-            fromLoanAccount = (Loan) accountTransferDTO.getFromLoan();
+            fromLoanAccount = accountTransferDTO.getFromLoan();
         }
         Loan toLoanAccount = null;
         if (accountTransferDTO.getToLoan() == null) {
             toLoanAccount = this.loanAccountAssembler.assembleFrom(accountTransferDTO.getToAccountId());
         } else {
-            toLoanAccount = (Loan) accountTransferDTO.getToLoan();
+            toLoanAccount = accountTransferDTO.getToLoan();
         }
 
         validateCurrencies(fromLoanAccount.getCurrency().getCode(), toLoanAccount.getCurrency().getCode());
@@ -533,7 +527,7 @@ public class AccountTransfersWritePlatformServiceImpl implements AccountTransfer
                 fromLoanAccount, toLoanAccount, disburseTransaction, repayTransaction);
         this.accountTransferDetailRepository.saveAndFlush(accountTransferDetails);
 
-        return accountTransferDetails.getId();
+        return accountTransferDetails;
     }
 
     @Override

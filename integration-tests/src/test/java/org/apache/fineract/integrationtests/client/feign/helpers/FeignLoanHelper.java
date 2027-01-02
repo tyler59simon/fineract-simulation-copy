@@ -82,6 +82,8 @@ import org.apache.fineract.integrationtests.common.Utils;
 
 public class FeignLoanHelper {
 
+    private static final String CREATE_LOAN_PRODUCT_URL = "/fineract-provider/api/v1/loanproducts?" + Utils.TENANT_IDENTIFIER;
+
     private final FineractFeignClient fineractClient;
     private final LoanProductTemplateApi loanProductTemplateApi;
 
@@ -126,7 +128,7 @@ public class FeignLoanHelper {
     public PostLoanProductsResponse createSimpleLoanProduct() {
         PostLoanProductsRequest request = new PostLoanProductsRequest()//
                 .name("Simple Loan Product " + System.currentTimeMillis())//
-                .shortName(Utils.uniqueRandomStringGenerator("", 8))//
+                .shortName(Utils.uniqueRandomStringGenerator("", 4))//
                 .currencyCode("USD")//
                 .digitsAfterDecimal(2)//
                 .inMultiplesOf(1)//
@@ -151,10 +153,6 @@ public class FeignLoanHelper {
 
     public PostLoanProductsResponse createLoanProduct(PostLoanProductsRequest request) {
         return ok(() -> fineractClient.loanProducts().createLoanProduct(request));
-    }
-
-    public CallFailedRuntimeException createLoanProductExpectingError(PostLoanProductsRequest request) {
-        return fail(() -> fineractClient.loanProducts().createLoanProduct(request));
     }
 
     @SuppressWarnings("unchecked")
@@ -193,10 +191,6 @@ public class FeignLoanHelper {
 
     public PutLoanProductsProductIdResponse updateLoanProduct(Long productId, PutLoanProductsProductIdRequest request) {
         return ok(() -> fineractClient.loanProducts().updateLoanProduct(productId, request));
-    }
-
-    public CallFailedRuntimeException updateLoanProductExpectingError(Long productId, PutLoanProductsProductIdRequest request) {
-        return fail(() -> fineractClient.loanProducts().updateLoanProduct(productId, request));
     }
 
     public GetLoanProductsProductIdResponse retrieveLoanProductByExternalId(String externalProductId) {
@@ -772,10 +766,6 @@ public class FeignLoanHelper {
      */
     public GetPostDatedChecks getPostDatedCheck(Long loanId, Integer installmentId) {
         return ok(() -> fineractClient.repaymentWithPostDatedChecks().getPostDatedCheck(installmentId, loanId));
-    }
-
-    public List<GetPostDatedChecks> getPostDatedChecks(Long loanId) {
-        return ok(() -> fineractClient.repaymentWithPostDatedChecks().getPostDatedChecks(loanId));
     }
 
 }

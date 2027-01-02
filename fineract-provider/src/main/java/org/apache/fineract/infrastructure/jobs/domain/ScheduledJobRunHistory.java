@@ -23,7 +23,9 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import java.time.Instant;
+import jakarta.persistence.Temporal;
+import jakarta.persistence.TemporalType;
+import java.util.Date;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -46,10 +48,12 @@ public class ScheduledJobRunHistory extends AbstractPersistableCustom<Long> {
     private Long version;
 
     @Column(name = "start_time")
-    private Instant startTime;
+    @Temporal(TemporalType.TIMESTAMP)
+    private Date startTime;
 
     @Column(name = "end_time")
-    private Instant endTime;
+    @Temporal(TemporalType.TIMESTAMP)
+    private Date endTime;
 
     @Column(name = "status")
     private String status;
@@ -63,8 +67,8 @@ public class ScheduledJobRunHistory extends AbstractPersistableCustom<Long> {
     @Column(name = "error_log")
     private String errorLog;
 
-    public ScheduledJobRunHistory(final ScheduledJobDetail scheduledJobDetail, final Long version, final Instant startTime,
-            final Instant endTime, final String status, final String errorMessage, final String triggerType, final String errorLog) {
+    public ScheduledJobRunHistory(final ScheduledJobDetail scheduledJobDetail, final Long version, final Date startTime, final Date endTime,
+            final String status, final String errorMessage, final String triggerType, final String errorLog) {
         this.scheduledJobDetail = scheduledJobDetail;
         this.version = version;
         this.startTime = startTime;

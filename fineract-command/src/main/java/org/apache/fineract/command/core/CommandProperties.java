@@ -18,8 +18,6 @@
  */
 package org.apache.fineract.command.core;
 
-import static org.apache.fineract.command.core.CommandConstants.COMMAND_PROPERTIES_PREFIX;
-
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.HashMap;
@@ -36,7 +34,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @NoArgsConstructor
 @AllArgsConstructor
 @FieldNameConstants
-@ConfigurationProperties(prefix = COMMAND_PROPERTIES_PREFIX)
+@ConfigurationProperties(prefix = "fineract.command")
 public final class CommandProperties implements Serializable {
 
     @Serial
@@ -48,17 +46,6 @@ public final class CommandProperties implements Serializable {
     @Builder.Default
     private Map<String, Boolean> hooks = new HashMap<>();
 
-    /**
-     * The core hooks are on unless switched off. These defaults are kept in step with {@code matchIfMissing} on the
-     * corresponding {@code @ConditionalOnProperty}; changing one without the other makes this class describe behaviour
-     * the application does not have.
-     */
     @Builder.Default
-    private Boolean hookServletHeadersEnabled = true;
-
-    @Builder.Default
-    private Boolean hookTimestampEnabled = true;
-
-    @Builder.Default
-    private Boolean hookUsernameEnabled = true;
+    private String idemPotencyKeyHeaderName = "Idempotency-Key";
 }

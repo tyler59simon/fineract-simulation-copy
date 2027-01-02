@@ -23,19 +23,15 @@ import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.cucumber.datatable.DataTable;
-import io.cucumber.java.After;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
-import org.apache.fineract.client.models.ChargeCreateRequest;
-import org.apache.fineract.client.models.ChargeData;
-import org.apache.fineract.client.models.ChargeUpdateRequest;
+import org.apache.fineract.client.models.ChargeRequest;
 import org.apache.fineract.client.models.GetLoanProductsResponse;
 import org.apache.fineract.test.data.ChargeCalculationType;
 import org.apache.fineract.test.data.ChargePaymentMode;
@@ -49,12 +45,10 @@ import org.apache.fineract.test.helper.Utils;
 import org.apache.fineract.test.stepdef.AbstractStepDef;
 import org.springframework.beans.factory.annotation.Autowired;
 
-@Slf4j
 public class ChargeStepDef extends AbstractStepDef {
 
     private static final String CURRENCY_CODE = "EUR";
     private static final String LOCALE_EN = "en";
-    private static final String REMEMBERED_CHARGE_PREFIX = "rememberedCharge:";
 
     @Autowired
     private FineractFeignClient fineractClient;
@@ -90,7 +84,7 @@ public class ChargeStepDef extends AbstractStepDef {
         if (exists) {
             return;
         }
-        final ChargeCreateRequest request = new ChargeCreateRequest() //
+        final ChargeRequest request = new ChargeRequest() //
                 .chargeAppliesTo(ChargeProductAppliesTo.LOAN.value) //
                 .chargeTimeType(ChargeTimeType.DOWN_PAYMENT.value) //
                 .chargeCalculationType(calculationType.value) //
@@ -104,44 +98,9 @@ public class ChargeStepDef extends AbstractStepDef {
         ok(() -> fineractClient.charges().createCharge(request));
     }
 
-    @When("Admin remembers charge {string} for restoration")
-    public void rememberChargeForRestoration(final String chargeType) {
-        final ChargeProductType chargeProductType = ChargeProductType.valueOf(chargeType);
-        final Long chargeId = chargeProductResolver.resolve(chargeProductType);
-        final ChargeData charge = ok(() -> fineractClient.charges().retrieveOneCharge(chargeId, (Boolean) null));
-        assertThat(charge).as("Charge %s before modification", chargeId).isNotNull();
-        assertThat(charge.getId()).as("Charge ID before modification").isEqualTo(chargeId);
-        assertThat(charge.getAmount()).as("Charge %s amount before modification", chargeId).isNotNull();
-        assertThat(charge.getChargeCalculationType()).as("Charge %s calculation type before modification", chargeId).isNotNull();
-        assertThat(charge.getChargeCalculationType().getId()).as("Charge %s calculation type ID before modification", chargeId).isNotNull();
-        assertThat(testContext().get().containsKey(REMEMBERED_CHARGE_PREFIX + chargeId))
-                .as("Charge %s has already been remembered for restoration", chargeId).isFalse();
-        testContext().set(REMEMBERED_CHARGE_PREFIX + chargeId, charge);
-    }
-
-    @After(value = "@ProgressiveLoanBackdatedPeriodicAccrual", order = Integer.MAX_VALUE - 1)
-    public void restoreRememberedCharges() {
-        final List<ChargeData> charges = testContext().get().entrySet().stream()
-                .filter(entry -> entry.getKey().startsWith(REMEMBERED_CHARGE_PREFIX)).map(entry -> (ChargeData) entry.getValue()).toList();
-        final IllegalStateException cleanupFailure = new IllegalStateException("Unable to restore remembered charges");
-        charges.forEach((final ChargeData charge) -> {
-            try {
-                final ChargeUpdateRequest request = new ChargeUpdateRequest().amount(charge.getAmount().doubleValue())
-                        .chargeCalculationType(Math.toIntExact(charge.getChargeCalculationType().getId())).locale(LOCALE_EN);
-                ok(() -> fineractClient.charges().updateCharge(charge.getId(), request));
-            } catch (final RuntimeException | AssertionError exception) {
-                log.error("Failed to restore remembered charge {}", charge.getId(), exception);
-                cleanupFailure.addSuppressed(new IllegalStateException("Charge " + charge.getId(), exception));
-            }
-        });
-        if (cleanupFailure.getSuppressed().length > 0) {
-            throw cleanupFailure;
-        }
-    }
-
     @When("Admin updates charge {string} with {string} calculation type and {double} % of transaction amount")
     public void updateCharge(String chargeType, String chargeCalculationType, double amount) {
-        ChargeUpdateRequest disbursementChargeUpdateRequest = new ChargeUpdateRequest();
+        ChargeRequest disbursementChargeUpdateRequest = new ChargeRequest();
         ChargeCalculationType chargeProductTypeValue = ChargeCalculationType.valueOf(chargeCalculationType);
         disbursementChargeUpdateRequest.chargeCalculationType(chargeProductTypeValue.value).amount(amount).locale("en");
 
@@ -153,7 +112,7 @@ public class ChargeStepDef extends AbstractStepDef {
 
     @When("Admin updates charge {string} with {string} calculation type and {double} EUR amount")
     public void updateChargeWithFlatAmount(String chargeType, String chargeCalculationType, double flatAmount) {
-        ChargeUpdateRequest disbursementChargeUpdateRequest = new ChargeUpdateRequest();
+        ChargeRequest disbursementChargeUpdateRequest = new ChargeRequest();
         ChargeCalculationType chargeProductTypeValue = ChargeCalculationType.valueOf(chargeCalculationType);
         disbursementChargeUpdateRequest.chargeCalculationType(chargeProductTypeValue.value).amount(flatAmount).locale("en");
 
@@ -167,7 +126,7 @@ public class ChargeStepDef extends AbstractStepDef {
     public void createLoanChargeWithInvalidParamsFails(String chargeTimeTypeName, String chargeCalcTypeName, DataTable table) {
         final ChargeTimeType timeType = ChargeTimeType.valueOf(chargeTimeTypeName);
         final ChargeCalculationType calcType = ChargeCalculationType.valueOf(chargeCalcTypeName);
-        final ChargeCreateRequest request = new ChargeCreateRequest() //
+        final ChargeRequest request = new ChargeRequest() //
                 .chargeAppliesTo(ChargeProductAppliesTo.LOAN.value) //
                 .chargeTimeType(timeType.value) //
                 .chargeCalculationType(calcType.value) //
@@ -188,7 +147,7 @@ public class ChargeStepDef extends AbstractStepDef {
         final ChargeProductAppliesTo appliesTo = ChargeProductAppliesTo.valueOf(appliesToName);
         final ChargeTimeType timeType = ChargeTimeType.valueOf(chargeTimeTypeName);
         final ChargeCalculationType calcType = ChargeCalculationType.valueOf(chargeCalcTypeName);
-        final ChargeCreateRequest request = new ChargeCreateRequest() //
+        final ChargeRequest request = new ChargeRequest() //
                 .chargeAppliesTo(appliesTo.value) //
                 .chargeTimeType(timeType.value) //
                 .chargeCalculationType(calcType.value) //
@@ -207,7 +166,7 @@ public class ChargeStepDef extends AbstractStepDef {
 
     @Then("Changing a charge attached to a loan product without down payment to {string} chargeTimeType results an error with the following data:")
     public void changeChargeTimeTypeOfChargeOnProductWithoutDownPaymentFails(final String chargeTimeTypeName, final DataTable table) {
-        final ChargeCreateRequest chargeRequest = new ChargeCreateRequest() //
+        final ChargeRequest chargeRequest = new ChargeRequest() //
                 .chargeAppliesTo(ChargeProductAppliesTo.LOAN.value) //
                 .chargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.value) //
                 .chargeCalculationType(ChargeCalculationType.FLAT.value) //
@@ -222,12 +181,12 @@ public class ChargeStepDef extends AbstractStepDef {
         ok(() -> fineractClient.loanProducts()
                 .createLoanProduct(loanProductsRequestFactory.defaultLoanProductsRequestLP2WithoutDownPayment(chargeId)));
 
-        final ChargeUpdateRequest updateRequest = new ChargeUpdateRequest().chargeTimeType(ChargeTimeType.valueOf(chargeTimeTypeName).value)
+        final ChargeRequest updateRequest = new ChargeRequest().chargeTimeType(ChargeTimeType.valueOf(chargeTimeTypeName).value)
                 .locale(LOCALE_EN);
         assertCallFails(() -> fineractClient.charges().updateCharge(chargeId, updateRequest), table);
     }
 
-    private void assertChargeCreateFails(final ChargeCreateRequest request, final DataTable table) {
+    private void assertChargeCreateFails(final ChargeRequest request, final DataTable table) {
         assertCallFails(() -> fineractClient.charges().createCharge(request), table);
     }
 
