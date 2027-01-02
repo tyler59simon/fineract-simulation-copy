@@ -18,10 +18,6 @@
  */
 package org.apache.fineract.portfolio.calendar.service;
 
-import static org.apache.fineract.query.QMCalendarInstance.mCalendarInstance;
-
-import com.querydsl.core.types.dsl.Wildcard;
-import com.querydsl.sql.SQLQueryFactory;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -37,15 +33,12 @@ import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.portfolio.calendar.data.CalendarData;
 import org.apache.fineract.portfolio.calendar.domain.CalendarEntityType;
-import org.apache.fineract.portfolio.calendar.domain.CalendarFrequencyType;
 import org.apache.fineract.portfolio.calendar.domain.CalendarType;
-import org.apache.fineract.portfolio.calendar.domain.CalendarWeekDaysType;
 import org.apache.fineract.portfolio.calendar.exception.CalendarNotFoundException;
-import org.apache.fineract.portfolio.common.domain.NthDayType;
+import org.apache.fineract.portfolio.meeting.data.MeetingData;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 @RequiredArgsConstructor
@@ -53,11 +46,10 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
 
     private final JdbcTemplate jdbcTemplate;
     private final ConfigurationDomainService configurationDomainService;
-    private final SQLQueryFactory queryFactory;
 
     private static final class CalendarDataMapper implements RowMapper<CalendarData> {
 
-        private String schema() {
+        public String schema() {
             return " select c.id as id, ci.id as calendarInstanceId, ci.entity_id as entityId, ci.entity_type_enum as entityTypeId, c.title as title, "
                     + " c.description as description, c.location as location, c.start_date as startDate, c.end_date as endDate, "
                     + " c.duration as duration, c.calendar_type_enum as typeId, c.repeating as repeating, "
@@ -87,15 +79,11 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
             final EnumOptionData type = CalendarEnumerations.calendarType(typeId);
             final boolean repeating = rs.getBoolean("repeating");
             final String recurrence = rs.getString("recurrence");
-            // A non-repeating calendar has no recurrence rule and CalendarUtils cannot parse a null one:
-            // fall back to the INVALID/0 defaults (same guard as the humanReadable computation below).
-            final EnumOptionData frequency = CalendarEnumerations
-                    .calendarFrequencyType(recurrence != null ? CalendarUtils.getFrequency(recurrence) : CalendarFrequencyType.INVALID);
-            final Integer interval = recurrence != null ? Integer.valueOf(CalendarUtils.getInterval(recurrence)) : 0;
-            final EnumOptionData repeatsOnDay = CalendarEnumerations
-                    .calendarWeekDaysType(recurrence != null ? CalendarUtils.getRepeatsOnDay(recurrence) : CalendarWeekDaysType.INVALID);
-            final EnumOptionData repeatsOnNthDayOfMonth = CalendarEnumerations.calendarFrequencyNthDayType(
-                    recurrence != null ? CalendarUtils.getRepeatsOnNthDayOfMonth(recurrence) : NthDayType.INVALID);
+            final EnumOptionData frequency = CalendarEnumerations.calendarFrequencyType(CalendarUtils.getFrequency(recurrence));
+            final Integer interval = Integer.valueOf(CalendarUtils.getInterval(recurrence));
+            final EnumOptionData repeatsOnDay = CalendarEnumerations.calendarWeekDaysType(CalendarUtils.getRepeatsOnDay(recurrence));
+            final EnumOptionData repeatsOnNthDayOfMonth = CalendarEnumerations
+                    .calendarFrequencyNthDayType(CalendarUtils.getRepeatsOnNthDayOfMonth(recurrence));
             final Integer remindById = rs.getInt("remindById");
             EnumOptionData remindBy = null;
             if (remindById != null && remindById != 0) {
@@ -107,7 +95,7 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
             if (startDate != null && recurrence != null) {
                 humanReadable = CalendarUtils.getRRuleReadable(startDate, recurrence);
             }
-            Integer monthOnDay = recurrence != null ? CalendarUtils.getMonthOnDay(recurrence) : null;
+            Integer monthOnDay = CalendarUtils.getMonthOnDay(recurrence);
             final OffsetDateTime createdDateLocal = JdbcSupport.getOffsetDateTime(rs, "createdDate");
             final OffsetDateTime createdDateUtc = JdbcSupport.getOffsetDateTime(rs, "createdDateUtc");
             final OffsetDateTime lastModifiedDateLocal = JdbcSupport.getOffsetDateTime(rs, "updatedDate");
@@ -220,26 +208,16 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
     public Collection<LocalDate> generateRecurringDates(final CalendarData calendarData, final boolean withHistory,
             final LocalDate tillDate) {
         final LocalDate fromDate = null;
-        // A non-repeating calendar, or a history row from before it became repeating, has no recurring dates
-        final Collection<LocalDate> recurringDates = new ArrayList<>();
-        addRecurringDates(recurringDates, calendarData, fromDate, tillDate);
+        Collection<LocalDate> recurringDates = generateRecurringDate(calendarData, fromDate, tillDate, -1);
 
         if (withHistory) {
             final Collection<CalendarData> calendarHistorys = this.retrieveCalendarsFromHistory(calendarData.getId());
             for (CalendarData calendarHistory : calendarHistorys) {
-                addRecurringDates(recurringDates, calendarHistory, fromDate, tillDate);
+                recurringDates.addAll(generateRecurringDate(calendarHistory, fromDate, tillDate, -1));
             }
         }
 
         return recurringDates;
-    }
-
-    private void addRecurringDates(final Collection<LocalDate> recurringDates, final CalendarData calendarData, final LocalDate fromDate,
-            final LocalDate tillDate) {
-        final Collection<LocalDate> dates = generateRecurringDate(calendarData, fromDate, tillDate, -1);
-        if (dates != null) {
-            recurringDates.addAll(dates);
-        }
     }
 
     @Override
@@ -280,17 +258,15 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Boolean isCalendarAssociatedWithEntity(final Long entityId, final Long calendarId, final Long entityTypeId) {
-        // a calendar that is not saved yet has no id, and eq(null) throws
-        if (calendarId == null) {
+        String query = "Select COUNT(*) from m_calendar_instance ci where ci.entity_id = ? and ci.calendar_id = ? and "
+                + " ci.entity_type_enum = ?";
+        try {
+            int calendarInstaneId = this.jdbcTemplate.queryForObject(query, Integer.class, entityId, calendarId, entityTypeId);
+            return calendarInstaneId > 0;
+        } catch (final EmptyResultDataAccessException e) {
             return false;
         }
-        final Long calendarInstanceCount = this.queryFactory
-                .select(Wildcard.count).from(mCalendarInstance).where(mCalendarInstance.entityId.eq(entityId),
-                        mCalendarInstance.calendarId.eq(calendarId), mCalendarInstance.entityTypeEnum.eq(entityTypeId.intValue()))
-                .fetchOne();
-        return calendarInstanceCount != null && calendarInstanceCount > 0;
     }
 
     private LocalDate getSeedDate(LocalDate date) {
@@ -333,8 +309,9 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
     }
 
     @Override
-    public LocalDate generateNextEligibleMeetingDateForCollection(final CalendarData calendarData, final LocalDate lastMeetingDate) {
+    public LocalDate generateNextEligibleMeetingDateForCollection(final CalendarData calendarData, final MeetingData lastMeetingData) {
 
+        final LocalDate lastMeetingDate = (lastMeetingData == null) ? null : lastMeetingData.getMeetingDate();
         // get applicable calendar based on meeting date
         CalendarData applicableCalendarData = calendarData;
         LocalDate nextEligibleMeetingDate = null;
@@ -469,7 +446,7 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
 
     private static final class CalendarDataFromHistoryMapper implements RowMapper<CalendarData> {
 
-        private String schema() {
+        public String schema() {
             return " select c.calendar_id as id, c.title as title, c.description as description, c.location as location, c.start_date as startDate, "
                     + " c.end_date as endDate, c.duration as duration, c.calendar_type_enum as typeId, c.repeating as repeating, "
                     + " c.recurrence as recurrence, c.remind_by_enum as remindById, c.first_reminder as firstReminder, c.second_reminder as secondReminder "
@@ -493,15 +470,11 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
             final EnumOptionData type = CalendarEnumerations.calendarType(typeId);
             final boolean repeating = rs.getBoolean("repeating");
             final String recurrence = rs.getString("recurrence");
-            // A non-repeating calendar has no recurrence rule and CalendarUtils cannot parse a null one:
-            // fall back to the INVALID/0 defaults (same guard as the humanReadable computation below).
-            final EnumOptionData frequency = CalendarEnumerations
-                    .calendarFrequencyType(recurrence != null ? CalendarUtils.getFrequency(recurrence) : CalendarFrequencyType.INVALID);
-            final Integer interval = recurrence != null ? Integer.valueOf(CalendarUtils.getInterval(recurrence)) : 0;
-            final EnumOptionData repeatsOnDay = CalendarEnumerations
-                    .calendarWeekDaysType(recurrence != null ? CalendarUtils.getRepeatsOnDay(recurrence) : CalendarWeekDaysType.INVALID);
-            final EnumOptionData repeatsOnNthDayOfMonth = CalendarEnumerations.calendarFrequencyNthDayType(
-                    recurrence != null ? CalendarUtils.getRepeatsOnNthDayOfMonth(recurrence) : NthDayType.INVALID);
+            final EnumOptionData frequency = CalendarEnumerations.calendarFrequencyType(CalendarUtils.getFrequency(recurrence));
+            final Integer interval = Integer.valueOf(CalendarUtils.getInterval(recurrence));
+            final EnumOptionData repeatsOnDay = CalendarEnumerations.calendarWeekDaysType(CalendarUtils.getRepeatsOnDay(recurrence));
+            final EnumOptionData repeatsOnNthDayOfMonth = CalendarEnumerations
+                    .calendarFrequencyNthDayType(CalendarUtils.getRepeatsOnNthDayOfMonth(recurrence));
             final Integer remindById = rs.getInt("remindById");
             EnumOptionData remindBy = null;
             if (remindById != null && remindById != 0) {
@@ -521,7 +494,7 @@ public class CalendarReadPlatformServiceImpl implements CalendarReadPlatformServ
             final Long lastUpdatedByUserId = null;
             final String lastUpdatedByUserName = null;
             final LocalTime meetingTime = null;
-            Integer monthOnDay = recurrence != null ? CalendarUtils.getMonthOnDay(recurrence) : null;
+            Integer monthOnDay = CalendarUtils.getMonthOnDay(recurrence);
 
             return CalendarData.instance(id, calendarInstanceId, entityId, entityType, title, description, location, startDate, endDate,
                     duration, type, repeating, recurrence, frequency, interval, repeatsOnDay, repeatsOnNthDayOfMonth, remindBy,
