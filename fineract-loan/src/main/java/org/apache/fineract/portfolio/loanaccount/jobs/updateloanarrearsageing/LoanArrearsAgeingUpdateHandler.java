@@ -78,10 +78,9 @@ public class LoanArrearsAgeingUpdateHandler {
         final SQLInsertClause insert = ageingInsert(null);
         insert.setUseLiterals(true);
         final String insertSql = insert.getSQL().getFirst().getSQL();
-        final Map<Long, List<LoanSchedulePeriodData>> schedules = getOriginalSchedules(findAllLoanIdsWithOriginalSchedule());
-        final int[] inserted = jdbcTemplate.batchUpdate(insertSql);
-        final int originalScheduleCount = loanArrearsAgingService.insertOriginalScheduleArrears(schedules);
-        logUpdatedRecords(inserted, originalScheduleCount);
+        final List<String> statements = prepareOriginalScheduleInserts(findAllLoanIdsWithOriginalSchedule());
+        statements.addFirst(insertSql);
+        logUpdatedRecords(jdbcTemplate.batchUpdate(statements.toArray(new String[0])));
     }
 
     public void updateLoanArrearsAgeingDetails(final List<Long> loanIdsForUpdate) {
@@ -91,14 +90,15 @@ public class LoanArrearsAgeingUpdateHandler {
         final List<Object[]> batch = loanIdsForUpdate.stream().map(loanId -> new Object[] { loanId }).toList();
         final int[] inserted = jdbcTemplate.batchUpdate(insert.getSQL().getFirst().getSQL(), batch);
 
-        final Map<Long, List<LoanSchedulePeriodData>> schedules = getOriginalSchedules(findLoanIdsWithOriginalSchedule(loanIdsForUpdate));
-        final int originalScheduleCount = loanArrearsAgingService.insertOriginalScheduleArrears(schedules);
-        logUpdatedRecords(inserted, originalScheduleCount);
+        final List<String> originalScheduleStatements = prepareOriginalScheduleInserts(findLoanIdsWithOriginalSchedule(loanIdsForUpdate));
+        final int[] originalScheduleCounts = originalScheduleStatements.isEmpty() ? new int[0]
+                : jdbcTemplate.batchUpdate(originalScheduleStatements.toArray(new String[0]));
+        logUpdatedRecords(inserted, originalScheduleCounts);
     }
 
-    private void logUpdatedRecords(final int[] inserted, final int originalScheduleCount) {
+    private void logUpdatedRecords(final int[]... batchCounts) {
         if (log.isDebugEnabled()) {
-            final long updated = Arrays.stream(inserted).asLongStream().sum() + originalScheduleCount;
+            final long updated = Arrays.stream(batchCounts).flatMapToInt(Arrays::stream).asLongStream().sum();
             log.debug("Records affected by updateLoanArrearsAgeingDetails: {}", updated);
         }
     }
@@ -140,15 +140,16 @@ public class LoanArrearsAgeingUpdateHandler {
                         .groupBy(loan.id));
     }
 
-    private Map<Long, List<LoanSchedulePeriodData>> getOriginalSchedules(final List<Long> loanIds) {
+    private List<String> prepareOriginalScheduleInserts(final List<Long> loanIds) {
+        final List<String> insertStatement = new ArrayList<>();
         if (!loanIds.isEmpty()) {
             final Map<Long, List<LoanSchedulePeriodData>> scheduleDate = getScheduleDate(loanIds);
             final List<Map<String, Object>> loanSummary = getLoanSummary(loanIds);
             loanArrearsAgingService.updateScheduleWithPaidDetail(scheduleDate, loanSummary);
-            return scheduleDate;
+            loanArrearsAgingService.createInsertStatements(insertStatement, scheduleDate, true);
         }
 
-        return Map.of();
+        return insertStatement;
     }
 
     List<Long> findAllLoanIdsWithOriginalSchedule() {
@@ -240,7 +241,6 @@ public class LoanArrearsAgeingUpdateHandler {
 
     private static BigDecimal zeroIfNull(BigDecimal amount) {
         return amount == null ? BigDecimal.ZERO : amount;
-
     }
 
 }

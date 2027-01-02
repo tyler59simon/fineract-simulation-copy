@@ -26,8 +26,11 @@ import static org.apache.fineract.query.QMProductLoanRecalculationDetails.mProdu
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.matches;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -125,7 +128,8 @@ class LoanArrearsAgeingUpdateHandlerDatabaseTest extends QuerydslDatabaseTest {
 
     @Test
     void bulkRefreshAggregatesEachLoanAndAppliesItsGraceCutoff() {
-        when(loanArrearsAgingService.insertOriginalScheduleArrears(anyMap())).thenAnswer(invocation -> {
+        doAnswer(invocation -> {
+            final List<String> statements = invocation.getArgument(0);
             final SQLInsertClause insert = queryFactory.insert(mLoanArrearsAging)
                     .columns(mLoanArrearsAging.loanId, mLoanArrearsAging.principalOverdueDerived, mLoanArrearsAging.totalOverdueDerived,
                             mLoanArrearsAging.overdueSinceDateDerived)
@@ -133,8 +137,10 @@ class LoanArrearsAgeingUpdateHandlerDatabaseTest extends QuerydslDatabaseTest {
                             .select(Expressions.constant(ORIGINAL_SCHEDULE_LOAN), mLoanArrearsAging.principalOverdueDerived,
                                     mLoanArrearsAging.principalOverdueDerived, mLoanArrearsAging.overdueSinceDateDerived)
                             .from(mLoanArrearsAging).where(mLoanArrearsAging.loanId.eq(FIRST_LOAN)));
-            return Math.toIntExact(insert.execute());
-        });
+            insert.setUseLiterals(true);
+            statements.add(insert.getSQL().getFirst().getSQL());
+            return null;
+        }).when(loanArrearsAgingService).createInsertStatements(anyList(), anyMap(), eq(true));
         transaction().executeWithoutResult(status -> {
             insertProduct(CURRENT_PRODUCT, "Q038", false);
             insertProduct(ORIGINAL_PRODUCT, "Q039", true);
