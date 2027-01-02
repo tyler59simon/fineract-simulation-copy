@@ -69,7 +69,7 @@ tasks.register('buildJavaSdk', org.openapitools.generator.gradle.plugin.tasks.Ge
             useJakartaEe               : 'true'
 
     ]
-    dependsOn(':fineract-provider:copyOpenApiSpec')
+    dependsOn(':fineract-provider:resolve')
 }
 
 sourceSets {
@@ -153,6 +153,10 @@ tasks.withType(JavaCompile).configureEach {
     }
 }
 
+test {
+    useJUnitPlatform()
+}
+
 configurations {
     generatedCompileClasspath.extendsFrom implementation
     generatedRuntimeClasspath.extendsFrom runtimeClasspath
@@ -171,7 +175,7 @@ spotbugsTest {
 }
 
 jacoco {
-    toolVersion = "0.8.16"
+    toolVersion = "0.8.14"
 }
 
 jacocoTestReport {

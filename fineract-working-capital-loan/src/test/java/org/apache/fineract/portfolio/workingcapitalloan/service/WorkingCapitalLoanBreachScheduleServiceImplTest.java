@@ -35,6 +35,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -82,14 +83,9 @@ import org.mockito.quality.Strictness;
 class WorkingCapitalLoanBreachScheduleServiceImplTest {
 
     private static final Long LOAN_ID = 1L;
-    private static final int HALF_UP_ROUNDING_MODE = 4;
     private static final NearBreachParameters NEAR_BREACH_PARAMETERS = new NearBreachParameters(BigDecimal.valueOf(33), 3,
             WorkingCapitalLoanPeriodFrequencyType.DAYS, 0, List.of(), List.of());
 
-    @Mock
-    private WorkingCapitalLoanChargebackAfterMaturityResolver chargebackAfterMaturityResolver;
-    @Mock
-    private WorkingCapitalLoanChargedBackChargeTracker chargedBackChargeTracker;
     @Mock
     private WorkingCapitalLoanBreachScheduleRepository repository;
 
@@ -130,13 +126,12 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
     void setUp() {
         originalTenant = ThreadLocalContextUtil.getTenant();
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
-        MoneyHelper.initializeTenantRoundingMode("default", HALF_UP_ROUNDING_MODE);
+        MoneyHelper.initializeTenantRoundingMode("default", RoundingMode.HALF_UP.ordinal());
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BUSINESS_DATE, LocalDate.of(2026, 6, 1))));
         underTest = new WorkingCapitalLoanBreachScheduleServiceImpl(repository, mapper, loanRepository, breachActionRepository,
                 nearBreachActionRepository, transactionRepository, balanceRepository, businessEventNotifierService,
                 new WorkingCapitalLoanActiveBreachResetResolver(breachActionRepository),
-                new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService),
-                chargebackAfterMaturityResolver, chargedBackChargeTracker);
+                new WorkingCapitalLoanNearBreachRederivation(nearBreachEvaluationService, businessEventNotifierService));
         loan = new WorkingCapitalLoan();
         loan.setId(LOAN_ID);
         balance = WorkingCapitalLoanBalance.createFor(loan);
@@ -293,7 +288,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest.applyRepaymentUndo(loan, transactionDate, BigDecimal.valueOf(60));
 
         verify(nearBreachEvaluationService).rederiveNearBreach(List.of(openPeriod), NEAR_BREACH_PARAMETERS, LocalDate.of(2026, 5, 31));
-        assertEquals(Boolean.valueOf(true), openPeriod.getNearBreach());
+        assertEquals(Boolean.TRUE, openPeriod.getNearBreach());
         verify(businessEventNotifierService).notifyPostBusinessEvent(any(WorkingCapitalLoanNearBreachChangeBusinessEvent.class));
     }
 
@@ -345,7 +340,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
 
         underTest.reprocessBreachSchedule(loan);
 
-        assertEquals(Boolean.valueOf(true), closedOut.getNearBreach());
+        assertEquals(Boolean.TRUE, closedOut.getNearBreach());
         verify(businessEventNotifierService, never()).notifyPostBusinessEvent(any(WorkingCapitalLoanNearBreachChangeBusinessEvent.class));
     }
 
@@ -365,7 +360,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
 
         assertBounds(splitPeriod, LocalDate.of(2026, 5, 25), LocalDate.of(2026, 5, 31), 7);
         verify(nearBreachEvaluationService).rederiveNearBreach(List.of(splitPeriod), NEAR_BREACH_PARAMETERS, LocalDate.of(2026, 5, 31));
-        assertEquals(Boolean.valueOf(true), splitPeriod.getNearBreach());
+        assertEquals(Boolean.TRUE, splitPeriod.getNearBreach());
         verify(businessEventNotifierService, never()).notifyPostBusinessEvent(any(WorkingCapitalLoanNearBreachChangeBusinessEvent.class));
     }
 
@@ -428,7 +423,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest.reprocessBreachSchedule(loan);
 
         verify(repository, times(1)).findByLoanIdOrderByPeriodNumberAsc(LOAN_ID);
-        assertEquals(Boolean.valueOf(true), closedOut.getNearBreach());
+        assertEquals(Boolean.TRUE, closedOut.getNearBreach());
         verify(businessEventNotifierService, never()).notifyPostBusinessEvent(any(WorkingCapitalLoanNearBreachChangeBusinessEvent.class));
     }
 
@@ -456,8 +451,8 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         final WorkingCapitalLoanBreachSchedule splitPeriod = period(1, LocalDate.of(2026, 5, 25), LocalDate.of(2026, 5, 28), 4);
         splitPeriod.setNearBreach(true);
         final WorkingCapitalLoanBreachSchedule openedPeriod = period(2, LocalDate.of(2026, 5, 29), LocalDate.of(2026, 6, 7), 10);
-        when(repository.findByLoanIdOrderByPeriodNumberAsc(LOAN_ID)).thenReturn(List.of(splitPeriod, openedPeriod))
-                .thenReturn(List.of(splitPeriod, openedPeriod)).thenReturn(List.of(splitPeriod));
+        when(repository.findByLoanIdOrderByPeriodNumberAsc(LOAN_ID)).thenReturn(List.of(splitPeriod, openedPeriod),
+                List.of(splitPeriod, openedPeriod), List.of(splitPeriod));
         when(transactionRepository.fetchTransactionDateAndAmount(anyLong(), any())).thenReturn(List.of());
         givenNearBreachResolvesTo(splitPeriod, Boolean.TRUE);
 
@@ -491,7 +486,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest.rederiveNearBreachIfReopened(loan, LoanStatus.CLOSED_OBLIGATIONS_MET);
 
         verify(nearBreachEvaluationService).rederiveNearBreach(List.of(openPeriod), NEAR_BREACH_PARAMETERS, LocalDate.of(2026, 5, 31));
-        assertEquals(Boolean.valueOf(true), openPeriod.getNearBreach());
+        assertEquals(Boolean.TRUE, openPeriod.getNearBreach());
         verify(businessEventNotifierService).notifyPostBusinessEvent(any(WorkingCapitalLoanNearBreachChangeBusinessEvent.class));
     }
 
@@ -504,7 +499,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest.rederiveNearBreachIfReopened(loan, LoanStatus.ACTIVE);
 
         verify(nearBreachEvaluationService, never()).rederiveNearBreach(anyList(), any(), any());
-        assertEquals(Boolean.valueOf(false), openPeriod.getNearBreach());
+        assertEquals(Boolean.FALSE, openPeriod.getNearBreach());
     }
 
     @Test
@@ -537,8 +532,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         final WorkingCapitalLoanBreachScheduleServiceImpl service = new WorkingCapitalLoanBreachScheduleServiceImpl(repository, mapper,
                 loanRepository, breachActionRepository, nearBreachActionRepository, transactionRepository, balanceRepository,
                 businessEventNotifierService, new WorkingCapitalLoanActiveBreachResetResolver(breachActionRepository),
-                new WorkingCapitalLoanNearBreachRederivation(evaluationService, businessEventNotifierService),
-                chargebackAfterMaturityResolver, chargedBackChargeTracker);
+                new WorkingCapitalLoanNearBreachRederivation(evaluationService, businessEventNotifierService));
         givenActiveLoanWithNearBreachConfiguration();
         final LocalDate transactionDate = LocalDate.of(2026, 5, 25);
         final WorkingCapitalLoanBreachSchedule openPeriod = period(3, LocalDate.of(2026, 5, 21), LocalDate.of(2026, 6, 10),
@@ -551,7 +545,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         service.applyRepayment(loan, transactionDate, BigDecimal.valueOf(60));
 
         // As of 2026-05-31 the 2026-05-29 checkpoint requires 3 x 33% of 100 = 99, and 60 was paid.
-        assertEquals(Boolean.valueOf(true), openPeriod.getNearBreach());
+        assertEquals(Boolean.TRUE, openPeriod.getNearBreach());
         verify(breachActionRepository, times(1)).isBreachDisabled(LOAN_ID);
         verify(nearBreachActionRepository, times(1)).findTopByWorkingCapitalLoanIdAndActionOrderByIdDesc(LOAN_ID,
                 NearBreachActionType.RESCHEDULE);
@@ -601,7 +595,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest.applyRepayment(loan, transactionDate, BigDecimal.valueOf(100));
 
         verify(nearBreachEvaluationService, never()).rederiveNearBreach(anyList(), any(), any());
-        assertEquals(Boolean.valueOf(true), closedPeriod.getNearBreach());
+        assertEquals(Boolean.TRUE, closedPeriod.getNearBreach());
     }
 
     @Test
@@ -661,7 +655,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest.applyRepaymentUndo(loan, transactionDate, BigDecimal.valueOf(100));
 
         assertEquals(0, BigDecimal.valueOf(100).compareTo(endedPeriod.getOutstandingAmount()));
-        assertEquals(Boolean.valueOf(true), endedPeriod.getBreach());
+        assertEquals(Boolean.TRUE, endedPeriod.getBreach());
     }
 
     @Test
@@ -677,7 +671,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
 
         assertEquals(0, BigDecimal.ZERO.compareTo(resetPeriod.getPaidAmount()));
         assertEquals(0, BigDecimal.valueOf(100).compareTo(resetPeriod.getOutstandingAmount()));
-        assertEquals(Boolean.valueOf(true), resetPeriod.getBreach());
+        assertEquals(Boolean.TRUE, resetPeriod.getBreach());
     }
 
     @Test
@@ -748,9 +742,9 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         underTest.reprocessBreachSchedule(loan);
 
         assertEquals(0, BigDecimal.ZERO.compareTo(period1.getOutstandingAmount()));
-        assertEquals(Boolean.valueOf(false), period1.getBreach());
+        assertEquals(Boolean.FALSE, period1.getBreach());
         assertEquals(0, BigDecimal.valueOf(100).compareTo(period2.getOutstandingAmount()));
-        assertEquals(Boolean.valueOf(true), period2.getBreach());
+        assertEquals(Boolean.TRUE, period2.getBreach());
 
         assertEquals(0, BigDecimal.valueOf(100).compareTo(balance.getBreachPastDueAmount()));
     }
@@ -776,7 +770,7 @@ class WorkingCapitalLoanBreachScheduleServiceImplTest {
         assertFalse(normalPeriod.isReset());
         assertEquals(0, BigDecimal.ZERO.compareTo(resetPeriod.getOutstandingAmount()));
         assertEquals(0, BigDecimal.valueOf(100).compareTo(resetPeriod.getPaidAmount()));
-        assertEquals(Boolean.valueOf(false), resetPeriod.getBreach());
+        assertEquals(Boolean.FALSE, resetPeriod.getBreach());
 
         assertEquals(0, BigDecimal.valueOf(100).compareTo(balance.getBreachPastDueAmount()));
     }

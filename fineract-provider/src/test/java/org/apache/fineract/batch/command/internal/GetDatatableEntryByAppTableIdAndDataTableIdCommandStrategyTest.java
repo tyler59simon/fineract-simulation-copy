@@ -24,11 +24,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.core.UriInfo;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.RandomUtils;
 import org.apache.fineract.batch.domain.BatchRequest;
@@ -72,18 +70,17 @@ public class GetDatatableEntryByAppTableIdAndDataTableIdCommandStrategyTest {
     public void testExecuteSuccessScenario(final String queryParameter, final int numberOfQueryParams) {
         final TestContext testContext = new TestContext();
 
-        final Long loanId = RandomUtils.secure().randomLong();
-        final Long datatableId = RandomUtils.secure().randomLong();
+        final Long loanId = RandomUtils.nextLong();
+        final Long datatableId = RandomUtils.nextLong();
         final String datatableName = "dt_loan_xyz";
         final BatchRequest request = getBatchRequest(loanId, datatableId, queryParameter, datatableName);
-        final Object result = List.of(Map.of("id", 1));
-        final String responseBody = "[{\"id\":1}]";
+        final String responseBody = "{\\\"columnHeaders\\\":[{}],\\\"data\\\":\\\"{}\\\"}";
         Boolean genericResultSet = false;
         if (queryParameter != null && queryParameter.contains("genericResultSet=true")) {
             genericResultSet = Boolean.TRUE;
         }
         given(testContext.dataTableApiResource.getDatatableManyEntry(eq(datatableName), eq(loanId), eq(datatableId), eq(null),
-                eq(genericResultSet), any(UriInfo.class))).willReturn(result);
+                eq(genericResultSet), any(UriInfo.class))).willReturn(responseBody);
 
         final BatchResponse response = testContext.subjectToTest.execute(request, testContext.uriInfo);
         assertEquals(HttpStatus.SC_OK, response.getStatusCode());
@@ -120,10 +117,10 @@ public class GetDatatableEntryByAppTableIdAndDataTableIdCommandStrategyTest {
             relativeUrl = relativeUrl + "?" + queryParameter;
         }
 
-        br.setRequestId(RandomUtils.secure().randomLong());
+        br.setRequestId(RandomUtils.nextLong());
         br.setRelativeUrl(relativeUrl);
         br.setMethod(HttpMethod.GET);
-        br.setReference(RandomUtils.secure().randomLong());
+        br.setReference(RandomUtils.nextLong());
         br.setBody("{}");
 
         return br;
@@ -162,7 +159,7 @@ public class GetDatatableEntryByAppTableIdAndDataTableIdCommandStrategyTest {
          */
         private TestContext() {
             MockitoAnnotations.openMocks(this);
-            subjectToTest = new GetDatatableEntryByAppTableIdAndDataTableIdCommandStrategy(dataTableApiResource, new ObjectMapper());
+            subjectToTest = new GetDatatableEntryByAppTableIdAndDataTableIdCommandStrategy(dataTableApiResource);
         }
     }
 }

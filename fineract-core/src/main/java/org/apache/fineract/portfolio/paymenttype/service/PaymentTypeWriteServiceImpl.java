@@ -40,12 +40,11 @@ import org.springframework.orm.jpa.JpaSystemException;
 @RequiredArgsConstructor
 public class PaymentTypeWriteServiceImpl implements PaymentTypeWriteService {
 
-    protected final PaymentTypeRepository repository;
-    protected final PaymentTypeCreateRequestMapper createRequestMapper;
+    private final PaymentTypeRepository repository;
+    private final PaymentTypeCreateRequestMapper createRequestMapper;
 
     @Override
-    @CacheEvict(cacheNames = { "payment_types",
-            "paymentTypesWithCode" }, key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat('payment_types')")
+    @CacheEvict(value = "payment_types", key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat('payment_types')")
     public PaymentTypeCreateResponse createPaymentType(@Valid PaymentTypeCreateRequest request) {
         final var paymentType = createRequestMapper.map(request);
 
@@ -55,8 +54,8 @@ public class PaymentTypeWriteServiceImpl implements PaymentTypeWriteService {
     }
 
     @Override
-    @CacheEvict(cacheNames = { "payment_types",
-            "paymentTypesWithCode" }, key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat('payment_types')")
+    @CacheEvict(value = "payment_types", key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat('payment_types')")
+    @SuppressWarnings("AvoidHidingCauseException")
     public PaymentTypeUpdateResponse updatePaymentType(@Valid PaymentTypeUpdateRequest request) {
         try {
             final var paymentType = repository.findById(request.getId())
@@ -65,35 +64,32 @@ public class PaymentTypeWriteServiceImpl implements PaymentTypeWriteService {
             if (!Strings.CS.equals(request.getName(), paymentType.getName())) {
                 paymentType.setName(request.getName());
             }
-            // A field the request leaves out (null) keeps the stored value
-            if (request.getDescription() != null && !Strings.CS.equals(request.getDescription(), paymentType.getDescription())) {
+            if (!Strings.CS.equals(request.getDescription(), paymentType.getDescription())) {
                 paymentType.setDescription(request.getDescription());
             }
-            if (request.getCodeName() != null && !Strings.CS.equals(request.getCodeName(), paymentType.getCodeName())) {
+            if (!Strings.CS.equals(request.getCodeName(), paymentType.getCodeName())) {
                 paymentType.setCodeName(request.getCodeName());
             }
-            if (request.getPosition() != null && !Objects.equals(request.getPosition(), paymentType.getPosition())) {
+            if (!Objects.equals(request.getPosition(), paymentType.getPosition())) {
                 paymentType.setPosition(request.getPosition());
             }
-            if (request.getIsCashPayment() != null && !Objects.equals(request.getIsCashPayment(), paymentType.getIsCashPayment())) {
+            if (!Objects.equals(request.getIsCashPayment(), paymentType.getIsCashPayment())) {
                 paymentType.setIsCashPayment(request.getIsCashPayment());
             }
-            if (request.getIsSystemDefined() != null && !Objects.equals(request.getIsSystemDefined(), paymentType.getIsSystemDefined())) {
+            if (!Objects.equals(request.getIsSystemDefined(), paymentType.getIsSystemDefined())) {
                 paymentType.setIsSystemDefined(request.getIsSystemDefined());
             }
 
             repository.saveAndFlush(paymentType);
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw ErrorHandler.getMappable(e, "error.msg.paymenttypes.unknown.data.integrity.issue",
-                    "Unknown data integrity issue with resource.");
+            throw new PaymentTypeNotFoundException(request.getId());
         }
 
         return PaymentTypeUpdateResponse.builder().resourceId(request.getId()).build();
     }
 
     @Override
-    @CacheEvict(cacheNames = { "payment_types",
-            "paymentTypesWithCode" }, key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat('payment_types')")
+    @CacheEvict(value = "payment_types", key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat('payment_types')")
     public PaymentTypeDeleteResponse deletePaymentType(@Valid PaymentTypeDeleteRequest request) {
         final var paymentType = repository.findById(request.getId()).orElseThrow(() -> new PaymentTypeNotFoundException(request.getId()));
 
