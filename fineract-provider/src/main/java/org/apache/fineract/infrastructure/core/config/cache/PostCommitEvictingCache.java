@@ -32,16 +32,15 @@ import org.springframework.util.Assert;
 
 /**
  * {@link Cache} decorator that executes evictions and clears immediately and, when transaction synchronization is
- * active, repeats them in {@link TransactionSynchronization#afterCompletion(int)}.
+ * active, repeats them after commit.
  * <p>
  * Immediate eviction keeps reads within the same transaction consistent, while repeating the eviction or clear after
- * transaction completion reduces the window where a concurrent read before commit—or an in-transaction read before a
- * rollback—leaves a stale or uncommitted value cached. Because a concurrent read that loaded a value before commit and
- * writes it to the cache after {@code afterCompletion} can still populate a stale entry, the configured cache TTL
- * remains the backstop.
+ * commit reduces the window where a concurrent read can reload a stale value before the transaction commits. Because a
+ * concurrent read that loaded a value before commit and writes it to the cache after the post-commit eviction can still
+ * populate a stale entry, the configured cache TTL remains the backstop.
  * <p>
  * Only one synchronization is registered per cache and transaction. {@link #evictIfPresent(Object)} is repeated as
- * {@link #evict(Object)} and {@link #invalidate()} is repeated as {@link #clear()} after completion. Reads and puts are
+ * {@link #evict(Object)} and {@link #invalidate()} is repeated as {@link #clear()} after commit. Reads and puts are
  * delegated unchanged.
  */
 @Slf4j
@@ -177,26 +176,23 @@ class PostCommitEvictingCache implements Cache {
         }
 
         @Override
-        public void afterCompletion(final int status) {
+        public void afterCommit() {
             try {
                 if (clearAll) {
-                    try {
-                        delegate.clear();
-                    } catch (final RuntimeException ex) {
-                        log.warn("Failed to clear cache '{}' after transaction completion", delegate.getName(), ex);
-                    }
+                    delegate.clear();
                 } else {
                     for (final Object key : keys) {
-                        try {
-                            delegate.evict(key);
-                        } catch (final RuntimeException ex) {
-                            log.warn("Failed to evict cache '{}' after transaction completion", delegate.getName(), ex);
-                        }
+                        delegate.evict(key);
                     }
                 }
-            } finally {
-                TransactionSynchronizationManager.unbindResourceIfPossible(resourceKey);
+            } catch (final RuntimeException ex) {
+                log.warn("Failed to evict cache '{}' after commit", delegate.getName(), ex);
             }
+        }
+
+        @Override
+        public void afterCompletion(final int status) {
+            TransactionSynchronizationManager.unbindResourceIfPossible(resourceKey);
         }
     }
 }

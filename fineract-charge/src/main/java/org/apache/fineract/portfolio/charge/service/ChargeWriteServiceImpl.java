@@ -559,7 +559,8 @@ public class ChargeWriteServiceImpl implements ChargeWriteService {
         }
 
         log.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.charge.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.charge.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     private PaymentType findPaymentTypeWithNotFoundDetection(final Long paymentTypeId) {

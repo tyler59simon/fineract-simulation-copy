@@ -20,7 +20,6 @@ package org.apache.fineract.portfolio.loanaccount.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -40,8 +39,6 @@ import org.apache.fineract.accounting.journalentry.data.AdvancedMappingtDTO;
 import org.apache.fineract.accounting.journalentry.data.ChargeTaxDetailDTO;
 import org.apache.fineract.accounting.journalentry.data.LoanChargeDTO;
 import org.apache.fineract.accounting.journalentry.data.LoanChargePaidByDTO;
-import org.apache.fineract.accounting.journalentry.domain.JournalEntryRepository;
-import org.apache.fineract.accounting.journalentry.service.AccountingProcessorHelper;
 import org.apache.fineract.accounting.journalentry.service.ExternalOwnerJournalEntryWriteService;
 import org.apache.fineract.accounting.journalentry.service.JournalEntryWritePlatformService;
 import org.apache.fineract.infrastructure.codes.domain.CodeValue;
@@ -54,7 +51,6 @@ import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.portfolio.charge.domain.ChargeAmortizationIncomeType;
 import org.apache.fineract.portfolio.loanaccount.domain.AmortizationType;
-import org.apache.fineract.portfolio.loanaccount.domain.AmortizedChargeLifecycleSplit;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanAmortizationAllocationMapping;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanAmortizationAllocationMappingRepository;
@@ -94,7 +90,6 @@ public class LoanJournalEntryPosterImpl implements LoanJournalEntryPoster {
     private final LoanTransactionRepository loanTransactionRepository;
     private final LoanDeferredChargeBalanceRepository loanDeferredChargeBalanceRepository;
     private final GLClosureRepository glClosureRepository;
-    private final JournalEntryRepository journalEntryRepository;
 
     @Override
     public void postJournalEntriesForLoanTransaction(final LoanTransaction loanTransaction, final boolean isAccountTransfer,
@@ -113,27 +108,12 @@ public class LoanJournalEntryPosterImpl implements LoanJournalEntryPoster {
     }
 
     @Override
-    public boolean hasJournalEntries(final LoanTransaction loanTransaction) {
-        return !journalEntryRepository.findUnReversedSystemJournalEntriesByTransactionId(
-                AccountingProcessorHelper.LOAN_TRANSACTION_IDENTIFIER + loanTransaction.getId()).isEmpty();
-    }
-
-    @Override
     public boolean isAccountingClosedFor(final LoanTransaction loanTransaction) {
-        return isAccountingClosedFor(loanTransaction.getLoan(), loanTransaction.getOffice().getId(), loanTransaction.getTransactionDate());
-    }
-
-    @Override
-    public boolean isAccountingClosedFor(final Loan loan, final LocalDate transactionDate) {
-        return isAccountingClosedFor(loan, loan.getOfficeId(), transactionDate);
-    }
-
-    private boolean isAccountingClosedFor(final Loan loan, final Long officeId, final LocalDate transactionDate) {
-        if (loan.isAccountingDisabledOnLoanProduct()) {
+        if (loanTransaction.getLoan().isAccountingDisabledOnLoanProduct()) {
             return false;
         }
-        final GLClosure latestClosure = glClosureRepository.getLatestGLClosureByBranch(officeId);
-        return latestClosure != null && !DateUtils.isBefore(latestClosure.getClosingDate(), transactionDate);
+        final GLClosure latestClosure = glClosureRepository.getLatestGLClosureByBranch(loanTransaction.getOffice().getId());
+        return latestClosure != null && !DateUtils.isBefore(latestClosure.getClosingDate(), loanTransaction.getTransactionDate());
     }
 
     @Override
@@ -279,8 +259,6 @@ public class LoanJournalEntryPosterImpl implements LoanJournalEntryPoster {
         transactionDTO.setFeeChargesPortion(loanTransaction.getFeeChargesPortion());
         transactionDTO.setPenaltyChargesPortion(loanTransaction.getPenaltyChargesPortion());
         transactionDTO.setOverPaymentPortion(loanTransaction.getOverPaymentPortion());
-        transactionDTO.setUnrecognizedIncomePortion(loanTransaction.getUnrecognizedIncomePortion());
-        transactionDTO.setRecognizedInterestIncomePortion(AmortizedChargeLifecycleSplit.recognizedInterestIncome(loanTransaction));
 
         // Handle ChargeRefund transactions
         if (transactionDTO.getType().isChargeRefund()) {

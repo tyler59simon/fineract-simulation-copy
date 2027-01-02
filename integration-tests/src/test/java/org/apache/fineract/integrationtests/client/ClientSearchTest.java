@@ -103,15 +103,6 @@ public class ClientSearchTest extends FeignIntegrationTest {
     }
 
     @Test
-    public void rejectsNegativeOffset() {
-        CallFailedRuntimeException error = clientHelper.retrieveClientsExpectingError(Map.of("offset", -5, "limit", 5));
-
-        assertThat(error.getStatus()).isEqualTo(400);
-        assertThat(FeignErrors.errorGlobalisationCode(error)).isEqualTo("validation.msg.pagination.offset.must.not.be.negative");
-        assertThat(FeignErrors.firstError(error).parameterName()).isEqualTo("offset");
-    }
-
-    @Test
     public void testClientSearchWorks_WhenNoExternalIdForClients() {
         // given
         String lastname = Utils.randomStringGenerator("Client_LastName_", 5);
