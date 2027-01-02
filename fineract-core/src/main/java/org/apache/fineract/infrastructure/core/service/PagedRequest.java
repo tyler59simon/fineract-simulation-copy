@@ -30,7 +30,7 @@ import org.springframework.data.domain.Sort;
 @Data
 public class PagedRequest<T> {
 
-    public static final int DEFAULT_PAGE_SIZE = SearchParameters.DEFAULT_PAGE_LIMIT;
+    public static final int DEFAULT_PAGE_SIZE = 50;
 
     private T request;
 
@@ -44,12 +44,11 @@ public class PagedRequest<T> {
     }
 
     public PageRequest toPageable() {
-        final int pageSize = SearchParameters.pageLimit(size);
         if (isEmpty(sorts)) {
-            return PageRequest.of(page, pageSize);
+            return PageRequest.of(page, size);
         } else {
             List<Sort.Order> orders = sorts.stream().map(SortOrder::toOrder).toList();
-            return PageRequest.of(page, pageSize, Sort.by(orders));
+            return PageRequest.of(page, size, Sort.by(orders));
         }
     }
 
