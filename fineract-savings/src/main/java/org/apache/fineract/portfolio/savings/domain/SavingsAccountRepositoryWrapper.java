@@ -237,10 +237,7 @@ public class SavingsAccountRepositoryWrapper {
     @Transactional(readOnly = true)
     public List<SavingsAccrualData> findAccrualData(final LocalDate tillDate, final Long savingsId, final Integer status,
             final Integer accountingRule) {
-        if (savingsId == null) {
-            return this.repository.findAccrualData(tillDate, status, accountingRule);
-        }
-        return this.repository.findAccrualDataOfAccount(tillDate, savingsId, status, accountingRule);
+        return this.repository.findAccrualData(tillDate, savingsId, status, accountingRule);
     }
 
     public List<Long> findLoanIdsByStatusId(Integer status) {

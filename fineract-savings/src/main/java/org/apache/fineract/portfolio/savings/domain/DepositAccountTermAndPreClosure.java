@@ -46,7 +46,6 @@ import org.apache.fineract.infrastructure.core.domain.AbstractPersistableCustom;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.portfolio.savings.DepositAccountOnClosureType;
 import org.apache.fineract.portfolio.savings.SavingsPeriodFrequencyType;
-import org.apache.fineract.portfolio.savings.data.DepositTermAndPreClosureValidator;
 import org.apache.fineract.portfolio.savings.service.SavingsEnumerations;
 
 @Entity
@@ -180,13 +179,11 @@ public class DepositAccountTermAndPreClosure extends AbstractPersistableCustom<L
         }
 
         if (this.preClosureDetail != null) {
-            actualChanges.putAll(this.preClosureDetail.update(command));
-            DepositTermAndPreClosureValidator.validatePreClosureDetail(this.preClosureDetail, baseDataValidator);
+            actualChanges.putAll(this.preClosureDetail.update(command, baseDataValidator));
         }
 
         if (this.depositTermDetail != null) {
-            actualChanges.putAll(this.depositTermDetail.update(command));
-            DepositTermAndPreClosureValidator.validateDepositTerm(this.depositTermDetail, baseDataValidator);
+            actualChanges.putAll(this.depositTermDetail.update(command, baseDataValidator));
         }
 
         if (command.isChangeInBooleanParameterNamed(isRateChartOverriddenParamName, this.isRateChartOverridden)) {

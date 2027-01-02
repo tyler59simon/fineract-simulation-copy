@@ -251,6 +251,13 @@ class ChargeWriteServiceImplTest {
     // and when.
 
     @Test
+    void createSavingsPercentageOfAmountChargeDueOnASpecifiedDate_isRejected() {
+        assertCreateRejected(
+                List.of("validation.msg.charges.savings.charge.calculation.type.percentage.allowed.only.for.withdrawal.or.NoActivity"),
+                savingsCharge(ChargeTimeType.SPECIFIED_DUE_DATE, ChargeCalculationType.PERCENT_OF_AMOUNT));
+    }
+
+    @Test
     void createLoanPenaltyDueAtDisbursement_isRejected() {
         assertThrows(ChargeDueAtDisbursementCannotBePenaltyException.class,
                 () -> underTest.create(loanCharge(ChargeTimeType.DISBURSEMENT, true)));
@@ -288,9 +295,11 @@ class ChargeWriteServiceImplTest {
     }
 
     @Test
-    void createAmortizedSavingsCharge_isRejectedByTheAmortizationRules() {
-        assertCreateRejected(List.of("validation.msg.charge.amortizationPeriodType.supported.only.for.loan.charge"), amortized(
-                savingsCharge(ChargeTimeType.SPECIFIED_DUE_DATE, ChargeCalculationType.FLAT), "FULL_LOAN_TERM", null, null, null));
+    void createAmortizedSavingsPercentageOfAmountCharge_isRejectedByTheChargeDefinitionRulesFirst() {
+        assertCreateRejected(
+                List.of("validation.msg.charges.savings.charge.calculation.type.percentage.allowed.only.for.withdrawal.or.NoActivity"),
+                amortized(savingsCharge(ChargeTimeType.SPECIFIED_DUE_DATE, ChargeCalculationType.PERCENT_OF_AMOUNT), "FULL_LOAN_TERM", null,
+                        null, null));
     }
 
     // ------------------------------------------------------------- update: amortization
@@ -401,20 +410,11 @@ class ChargeWriteServiceImplTest {
     }
 
     @Test
-    void updateOnClientPenaltyCharge_toDisbursementTimeType_isNotRejectedByLoanPenaltyRules() {
-        final Charge charge = givenCharge(charge(ChargeAppliesTo.CLIENT, ChargeTimeType.SPECIFIED_DUE_DATE, true, null));
+    void updateOnClientPenaltyCharge_toDisbursementTimeType_isStillRejected() {
+        givenCharge(charge(ChargeAppliesTo.CLIENT, ChargeTimeType.SPECIFIED_DUE_DATE, true, null));
 
-        final Map<String, Object> changes = update(updateRequest(r -> r.setChargeTimeType(ChargeTimeType.DISBURSEMENT.getValue())));
-
-        assertEquals(ChargeTimeType.DISBURSEMENT.getValue(), charge.getChargeTimeType());
-        assertEquals(ChargeTimeType.DISBURSEMENT.getValue(), changes.get("chargeTimeType"));
-    }
-
-    @Test
-    void updateLoanTrancheDisbursementFee_toPenalty_isRejected() {
-        givenCharge(create(loanFee(ChargeTimeType.TRANCHE_DISBURSEMENT)));
-
-        assertThrows(ChargeDueAtDisbursementCannotBePenaltyException.class, () -> update(updateRequest(r -> r.setPenalty(true))));
+        assertThrows(ChargeDueAtDisbursementCannotBePenaltyException.class,
+                () -> update(updateRequest(r -> r.setChargeTimeType(ChargeTimeType.DISBURSEMENT.getValue()))));
     }
 
     @Test

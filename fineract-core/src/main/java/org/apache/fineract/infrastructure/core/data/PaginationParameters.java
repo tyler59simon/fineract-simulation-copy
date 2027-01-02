@@ -25,8 +25,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.infrastructure.security.utils.SqlIdentifierValidator;
 
+@Builder
 @Getter
-public final class PaginationParameters {
+public class PaginationParameters {
 
     // TODO: why do we really need this class? SearchParameters seems to provide similar functionality
 
@@ -38,17 +39,6 @@ public final class PaginationParameters {
     private String orderBy;
     @Getter(AccessLevel.NONE)
     private String sortOrder;
-
-    @Builder
-    private PaginationParameters(final boolean paged, final Integer offset, final Integer limit, final String orderBy,
-            final String sortOrder) {
-        OffsetValidator.validate(offset);
-        this.paged = paged;
-        this.offset = offset;
-        this.limit = limit;
-        this.orderBy = orderBy;
-        this.sortOrder = sortOrder;
-    }
 
     /**
      * The orderBy is concatenated into SQL by many read services, so only plain column identifiers are returned.
