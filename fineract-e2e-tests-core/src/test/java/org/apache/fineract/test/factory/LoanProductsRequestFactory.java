@@ -92,8 +92,6 @@ public class LoanProductsRequestFactory {
     public static final String NAME_PREFIX_INTEREST_RECALCULATION = "LP2InterestRecalculation-";
     public static final String DATE_FORMAT = "dd MMMM yyyy";
     public static final String LOCALE_EN = "en";
-    // The maximum length of a product short name
-    private static final int SHORT_NAME_LENGTH = 8;
     public static final String DESCRIPTION = "30 days repayment";
     public static final String DESCRIPTION_LP2 = "4 installments repayment";
     public static final String DESCRIPTION_LP2_EMI = "4 installments repayment with EMI";
@@ -1633,7 +1631,7 @@ public class LoanProductsRequestFactory {
     }
 
     public PostLoanProductsRequest defaultLoanProductsRequestLP2EmiCapitalizedIncome() {
-        return defaultLoanProductsRequestLP2EmiAdvancedPaymentAllocation()//
+        return defaultLoanProductsRequestLP2Emi()//
                 .enableIncomeCapitalization(true)
                 .capitalizedIncomeStrategy(PostLoanProductsRequest.CapitalizedIncomeStrategyEnum.EQUAL_AMORTIZATION)//
                 .capitalizedIncomeCalculationType(PostLoanProductsRequest.CapitalizedIncomeCalculationTypeEnum.FLAT)//
@@ -1786,27 +1784,25 @@ public class LoanProductsRequestFactory {
     }
 
     public PostLoanProductsRequest defaultLoanProductsRequestLP2ChargeOffReasonToExpenseAccountMappingsWithBuyDownFee() {
-        return defaultLoanProductsRequestLP2BuyDownFees()//
-                .chargeOffReasonToExpenseAccountMappings(defaultChargeOffReasonToExpenseAccountMappings());//
-    }
 
-    /**
-     * FRAUD → fraud expense; DELINQUENT / OTHER → charge-off expense. Used by products that need reason-mapped
-     * charge-off JE
-     */
-    public List<PostChargeOffReasonToExpenseAccountMappings> defaultChargeOffReasonToExpenseAccountMappings() {
-        final Long chargeOffReasonId = codeHelper.retrieveCodeByName(CHARGE_OFF_REASONS).getId();
-        final List<PostChargeOffReasonToExpenseAccountMappings> mappings = new ArrayList<>();
-        mappings.add(new PostChargeOffReasonToExpenseAccountMappings()
-                .chargeOffReasonCodeValueId(codeValueResolver.resolve(chargeOffReasonId, DefaultCodeValue.FRAUD))
-                .expenseAccountId(accountTypeResolver.resolve(DefaultAccountType.CREDIT_LOSS_BAD_DEBT_FRAUD)));
-        mappings.add(new PostChargeOffReasonToExpenseAccountMappings()
-                .chargeOffReasonCodeValueId(codeValueResolver.resolve(chargeOffReasonId, DefaultCodeValue.DELINQUENT))
-                .expenseAccountId(accountTypeResolver.resolve(DefaultAccountType.CREDIT_LOSS_BAD_DEBT)));
-        mappings.add(new PostChargeOffReasonToExpenseAccountMappings()
-                .chargeOffReasonCodeValueId(codeValueResolver.resolve(chargeOffReasonId, DefaultCodeValue.OTHER))
-                .expenseAccountId(accountTypeResolver.resolve(DefaultAccountType.CREDIT_LOSS_BAD_DEBT)));
-        return mappings;
+        Long chargeOffReasonId = codeHelper.retrieveCodeByName(CHARGE_OFF_REASONS).getId();
+
+        List<PostChargeOffReasonToExpenseAccountMappings> chargeOffReasonToExpenseAccountMappings = new ArrayList<>();
+        PostChargeOffReasonToExpenseAccountMappings chargeOffFraudReason = new PostChargeOffReasonToExpenseAccountMappings();
+        PostChargeOffReasonToExpenseAccountMappings chargeOffDelinquentReason = new PostChargeOffReasonToExpenseAccountMappings();
+        PostChargeOffReasonToExpenseAccountMappings chargeOffOtherReason = new PostChargeOffReasonToExpenseAccountMappings();
+        chargeOffFraudReason.chargeOffReasonCodeValueId(codeValueResolver.resolve(chargeOffReasonId, DefaultCodeValue.FRAUD));
+        chargeOffFraudReason.expenseAccountId(accountTypeResolver.resolve(DefaultAccountType.CREDIT_LOSS_BAD_DEBT_FRAUD));
+        chargeOffDelinquentReason.chargeOffReasonCodeValueId(codeValueResolver.resolve(chargeOffReasonId, DefaultCodeValue.DELINQUENT));
+        chargeOffDelinquentReason.expenseAccountId(accountTypeResolver.resolve(DefaultAccountType.CREDIT_LOSS_BAD_DEBT));
+        chargeOffOtherReason.chargeOffReasonCodeValueId(codeValueResolver.resolve(chargeOffReasonId, DefaultCodeValue.OTHER));
+        chargeOffOtherReason.expenseAccountId(accountTypeResolver.resolve(DefaultAccountType.CREDIT_LOSS_BAD_DEBT));
+        chargeOffReasonToExpenseAccountMappings.add(chargeOffFraudReason);
+        chargeOffReasonToExpenseAccountMappings.add(chargeOffDelinquentReason);
+        chargeOffReasonToExpenseAccountMappings.add(chargeOffOtherReason);
+
+        return defaultLoanProductsRequestLP2BuyDownFees()//
+                .chargeOffReasonToExpenseAccountMappings(chargeOffReasonToExpenseAccountMappings);//
     }
 
     public PostLoanProductsRequest defaultLoanProductsRequestLP2EmiUSD() {
@@ -2092,14 +2088,9 @@ public class LoanProductsRequestFactory {
                 .paymentAllocationOrder(allocationOrder);
     }
 
-    /**
-     * Makes a random product short name. Each feature file runs in a new JVM against the same database, thus the set
-     * prevents the same name only in one JVM. The name has the maximum length of 8 characters. Thus, it is almost not
-     * possible that a product of a previous JVM has the same name.
-     */
     public String generateShortNameSafely() {
         for (int counter = 0; counter < 999; counter++) {
-            String generatedShortName = Utils.randomStringGenerator("", SHORT_NAME_LENGTH);
+            String generatedShortName = Utils.randomStringGenerator("", 4);
             if (productShortNameMap.add(generatedShortName)) {
                 return generatedShortName;
             }
