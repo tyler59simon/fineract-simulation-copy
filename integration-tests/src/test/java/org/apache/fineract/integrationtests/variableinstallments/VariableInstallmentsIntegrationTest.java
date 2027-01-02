@@ -52,7 +52,6 @@ import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.integrationtests.common.loans.LoanProductTestBuilder;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanStatus;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 public class VariableInstallmentsIntegrationTest extends FeignLoanTestBase {
@@ -67,24 +66,10 @@ public class VariableInstallmentsIntegrationTest extends FeignLoanTestBase {
             FineractFeignClientHelper.getFineractFeignClient());
     private final FeignCollateralHelper collateralHelper = new FeignCollateralHelper(FineractFeignClientHelper.getFineractFeignClient());
 
-    private Long clientId;
-    private Long collateralId;
-    private Long decliningBalanceProductId;
-    private Long flatProductId;
-
-    @BeforeAll
-    public void createSharedClientAndProducts() {
-        clientId = createClient();
-        assertEquals(clientId, clientHelper.getClient(clientId).getId(), "ERROR IN CREATING THE CLIENT");
-        collateralId = collateralHelper.createCollateralProduct().getResourceId();
-        assertNotNull(collateralId);
-        decliningBalanceProductId = createDecliningBalanceProduct();
-        flatProductId = createFlatProduct();
-    }
-
     @Test
     public void testVariableLoanProductCreation() {
-        final GetLoanProductsProductIdResponse loanProduct = retrieveLoanProduct(decliningBalanceProductId);
+        final Long loanProductId = createDecliningBalanceProduct();
+        final GetLoanProductsProductIdResponse loanProduct = retrieveLoanProduct(loanProductId);
         assertTrue(loanProduct.getAllowVariableInstallments());
         assertEquals(5, loanProduct.getMinimumGap());
         assertEquals(90, loanProduct.getMaximumGap());
@@ -306,15 +291,20 @@ public class VariableInstallmentsIntegrationTest extends FeignLoanTestBase {
     }
 
     private Long createDecliningBalanceLoan() {
-        return applyForLoanApplication(decliningBalanceProductId, LoanTestData.AmortizationType.EQUAL_INSTALLMENTS,
+        return applyForLoanApplication(createDecliningBalanceProduct(), LoanTestData.AmortizationType.EQUAL_INSTALLMENTS,
                 LoanTestData.InterestType.DECLINING_BALANCE);
     }
 
     private Long createFlatLoan() {
-        return applyForLoanApplication(flatProductId, LoanTestData.AmortizationType.EQUAL_PRINCIPAL, LoanTestData.InterestType.FLAT);
+        return applyForLoanApplication(createFlatProduct(), LoanTestData.AmortizationType.EQUAL_PRINCIPAL, LoanTestData.InterestType.FLAT);
     }
 
     private Long applyForLoanApplication(final Long loanProductId, final Integer amortizationType, final Integer interestType) {
+        final Long clientId = createClient();
+        assertEquals(clientId, clientHelper.getClient(clientId).getId(), "ERROR IN CREATING THE CLIENT");
+
+        final Long collateralId = collateralHelper.createCollateralProduct().getResourceId();
+        assertNotNull(collateralId);
         final Long clientCollateralId = collateralHelper.createClientCollateral(clientId, collateralId).getResourceId();
         assertNotNull(clientCollateralId);
 

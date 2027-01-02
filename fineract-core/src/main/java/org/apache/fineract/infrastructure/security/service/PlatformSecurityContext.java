@@ -30,6 +30,8 @@ public interface PlatformSecurityContext extends PlatformUserRightsContext {
      *
      * To be used only in service layer methods that can be triggered via both the API and batch Jobs (which do not have
      * an authenticated user)
+     *
+     * @return
      */
     AppUser getAuthenticatedUserIfPresent();
 

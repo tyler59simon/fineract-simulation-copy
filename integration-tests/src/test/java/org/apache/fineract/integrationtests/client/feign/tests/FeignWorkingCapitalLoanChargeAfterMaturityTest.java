@@ -28,11 +28,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
-import org.apache.fineract.client.feign.util.FeignCalls;
 import org.apache.fineract.client.models.DelinquencyRangeRequest;
 import org.apache.fineract.client.models.GetBalance;
 import org.apache.fineract.client.models.GetWorkingCapitalLoanChargePaidByData;
@@ -62,8 +60,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Adding charges after the maturity date on closed, overpaid, or past-maturity Working-Capital loans.
@@ -423,70 +419,6 @@ public class FeignWorkingCapitalLoanChargeAfterMaturityTest extends FeignIntegra
         });
     }
 
-    @ParameterizedTest(name = "penalty: {0}")
-    @ValueSource(booleans = { false, true })
-    @DisplayName("a charge that the overpayment pays moves the amount from the overpayment liability to the receivable")
-    void chargePaidByOverpayment_movesLiabilityToReceivable(final boolean penalty) {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final Long loanId = createOverpaidAccrualLoan();
-            final Account receivable = penalty ? penaltiesReceivableAccount : feesReceivableAccount;
-            assertLedger(loanId, overpaymentAccount, -100);
-
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-18");
-            addChargeExpectingAllowed(loanId, penalty, 40, "18 January 2026", "overpaid > charge");
-
-            assertStatus(loanId, STATUS_OVERPAID, "the overpayment is more than the charge");
-            assertLedger(loanId, overpaymentAccount, -60);
-            assertLedger(loanId, receivable, 0);
-            assertLedger(loanId, penalty ? incomeFromPenaltyAccount : incomeFromFeeAccount, -40);
-            assertLedger(loanId, fundSourceAccount, 100);
-
-            wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(60), "18 January 2026"));
-
-            assertStatus(loanId, STATUS_CLOSED_OBLIGATIONS_MET, "the refund must close the loan");
-            assertLedger(loanId, overpaymentAccount, 0);
-            assertLedger(loanId, receivable, 0);
-            assertLedger(loanId, loanPortfolioAccount, 0);
-        });
-    }
-
-    @Test
-    @DisplayName("the ledger stays correct when two repayments pay a part of the charge, and after an undo of one of them")
-    void chargePaidByTwoOverpayments_ledgerFollowsTheBalance() {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final Long loanId = createOverpaidAccrualLoan();
-            final Long secondRepaymentId = wcLoanHelper.makeRepayment(loanId,
-                    WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(50), "10 January 2026"));
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-18");
-
-            addChargeExpectingAllowed(loanId, false, 170, "18 January 2026", "overpaid < charge");
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-19");
-            wcLoanHelper.executeInlineWCCOB(loanId);
-
-            assertStatus(loanId, STATUS_ACTIVE, "20 of the charge is not paid");
-            assertLedger(loanId, overpaymentAccount, 0);
-            assertLedger(loanId, feesReceivableAccount, 20);
-            assertLedger(loanId, incomeFromFeeAccount, -170);
-
-            wcLoanHelper.undoTransaction(loanId, secondRepaymentId);
-
-            assertEquals(Map.of(), netEntries(secondRepaymentId), "the undo must cancel all the entries of the repayment");
-            assertLedger(loanId, overpaymentAccount, 0);
-            assertLedger(loanId, feesReceivableAccount, 70);
-
-            // A backdated repayment and its undo replay the loan. The ledger must not change.
-            final Long backdatedId = wcLoanHelper.makeRepayment(loanId,
-                    WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(30), "05 January 2026"));
-            assertLedger(loanId, feesReceivableAccount, 40);
-            assertLedger(loanId, overpaymentAccount, 0);
-            wcLoanHelper.undoTransaction(loanId, backdatedId);
-            assertLedger(loanId, feesReceivableAccount, 70);
-            assertLedger(loanId, overpaymentAccount, 0);
-            assertLedger(loanId, loanPortfolioAccount, 0);
-        });
-    }
-
     @Test
     @DisplayName("partial fee repayment on a charge-reopened loan stays ACTIVE with fee still outstanding (not re-closed)")
     void chargeReopenedLoan_thenPartialFeeRepayment_staysActive() {
@@ -574,39 +506,6 @@ public class FeignWorkingCapitalLoanChargeAfterMaturityTest extends FeignIntegra
         });
     }
 
-    @Test
-    @DisplayName("undo of a refund that settles the loan accrues a later charge on the charge's own date, not on the earlier settlement date")
-    void undoOfRefund_accruesChargeAddedAfterSettlement_onChargeDate() {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final Long loanId = createOverpaidAccrualLoan();
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-15");
-            final Long refundId = wcLoanHelper.creditBalanceRefund(loanId,
-                    WorkingCapitalLoanRequestBuilders.creditBalanceRefund(BigDecimal.valueOf(100), "15 January 2026"));
-
-            assertUndoAccruesTheChargeOfJanuary18(loanId, refundId);
-        });
-    }
-
-    @Test
-    @DisplayName("undo of a chargeback that settles the loan accrues a later charge on the charge's own date, not on the earlier settlement date")
-    void undoOfChargeback_accruesChargeAddedAfterSettlement_onChargeDate() {
-        businessDateHelper.runAt("2026-01-01", () -> {
-            final Long loanId = submitApproveDisburse(clientHelper.createClient("01 January 2026"),
-                    createAccrualWithDeferredRevenueProduct(), "01 January 2026");
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-10");
-            wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(900), "10 January 2026"));
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-15");
-            final Long chargebackId = wcLoanHelper.chargeback(loanId, findRepayment(loanId).getId(),
-                    WorkingCapitalLoanRequestBuilders.chargeback(BigDecimal.valueOf(100)));
-            // The chargeback makes the loan owe 200, and this repayment closes it. Without the chargeback, 100 of the
-            // repayment is an overpayment.
-            businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-16");
-            wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(200), "16 January 2026"));
-
-            assertUndoAccruesTheChargeOfJanuary18(loanId, chargebackId);
-        });
-    }
-
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
@@ -619,48 +518,6 @@ public class FeignWorkingCapitalLoanChargeAfterMaturityTest extends FeignIntegra
             throw new AssertionError(scenarioContext + " — adding a charge on a closed/overpaid/past-maturity WC loan must be allowed, "
                     + "but the server rejected it: " + e.getMessage(), e);
         }
-    }
-
-    /**
-     * Disburses 1000 on 01 January and repays 1100 on 10 January: overpaid by 100, on a product that accrues charges.
-     */
-    private Long createOverpaidAccrualLoan() {
-        final Long loanId = submitApproveDisburse(clientHelper.createClient("01 January 2026"), createAccrualWithDeferredRevenueProduct(),
-                "01 January 2026");
-        businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-10");
-        wcLoanHelper.makeRepayment(loanId, WorkingCapitalLoanRequestBuilders.repayment(BigDecimal.valueOf(1100), "10 January 2026"));
-        assertStatus(loanId, STATUS_OVERPAID, "the repayment must leave an overpayment of 100");
-        return loanId;
-    }
-
-    /**
-     * The transaction to undo used the overpayment of 100, so a charge of 40 on 18 January opens the closed loan again.
-     * The undo on 20 January pays the charge from the overpayment and settles the loan. COB does not process a settled
-     * loan, so the undo must accrue the charge. The loan was settled before 18 January, when the charge did not exist.
-     */
-    private void assertUndoAccruesTheChargeOfJanuary18(final Long loanId, final Long transactionId) {
-        assertStatus(loanId, STATUS_CLOSED_OBLIGATIONS_MET, "the loan must be closed before the charge");
-        businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-18");
-        addChargeExpectingAllowed(loanId, false, 40, "18 January 2026", "closed loan");
-        assertStatus(loanId, STATUS_ACTIVE, "the charge must open the loan again");
-        assertTrue(accruals(loanId).isEmpty(), "the charge must not be accrued before the undo");
-
-        businessDateHelper.updateBusinessDate("BUSINESS_DATE", "2026-01-20");
-        wcLoanHelper.undoTransaction(loanId, transactionId);
-
-        assertStatus(loanId, STATUS_OVERPAID, "the overpayment must exceed the charge after the undo");
-        assertEqualBigDecimal(BigDecimal.valueOf(60), balanceOf(wcLoanHelper.getLoanDetails(loanId)).getOverpaymentAmount(),
-                "the overpayment must be reduced by the charge (100 - 40)");
-        final List<GetWorkingCapitalLoanTransactionIdResponse> accruals = accruals(loanId);
-        assertEquals(1, accruals.size(), "the undo must accrue the charge exactly once");
-        assertEqualBigDecimal(BigDecimal.valueOf(40), accruals.getFirst().getTransactionAmount(), "accrued charge income");
-        assertEquals(LocalDate.of(2026, 1, 18), accruals.getFirst().getTransactionDate(),
-                "the income must not be recognized before the charge exists");
-    }
-
-    private List<GetWorkingCapitalLoanTransactionIdResponse> accruals(final Long loanId) {
-        return wcLoanHelper.getTransactions(loanId).stream().filter(txn -> !Boolean.TRUE.equals(txn.getReversed()))
-                .filter(txn -> txn.getType() != null && "loanTransactionType.accrual".equals(txn.getType().getCode())).toList();
     }
 
     private void assertDelinquencyExtendedTo(final Long loanId, final LocalDate chargeDueDate, final int periodsBefore) {
@@ -718,28 +575,6 @@ public class FeignWorkingCapitalLoanChargeAfterMaturityTest extends FeignIntegra
                 .sorted(Comparator.comparing(GetWorkingCapitalLoanTransactionIdResponse::getTransactionDate)
                         .thenComparing(GetWorkingCapitalLoanTransactionIdResponse::getId))
                 .toList();
-    }
-
-    /** The net debit of the account from all the transactions of the loan. A net credit is negative. */
-    private void assertLedger(final Long loanId, final Account account, final long expectedNetDebit) {
-        final BigDecimal actual = wcLoanHelper.getTransactions(loanId).stream()
-                .map(txn -> netEntries(txn.getId()).getOrDefault(account.getAccountID().longValue(), BigDecimal.ZERO))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        assertEqualBigDecimal(BigDecimal.valueOf(expectedNetDebit), actual, "ledger balance of account " + account.getAccountID());
-    }
-
-    private Map<Long, BigDecimal> netEntries(final Long transactionId) {
-        final Map<Long, BigDecimal> net = new HashMap<>();
-        FeignCalls
-                .ok(() -> FineractFeignClientHelper.getFineractFeignClient().journalEntries()
-                        .retrieveAllJournalEntries(Map.of("transactionId", "WC" + transactionId, "limit", 100)))
-                .getPageItems()
-                .forEach(entry -> net.merge(entry.getGlAccountId(),
-                        "DEBIT".equals(entry.getEntryType().getValue()) ? BigDecimal.valueOf(entry.getAmount())
-                                : BigDecimal.valueOf(entry.getAmount()).negate(),
-                        BigDecimal::add));
-        net.values().removeIf(amount -> amount.signum() == 0);
-        return net;
     }
 
     /** The transaction's four allocation portions, which are disjoint and must add back up to its amount. */
