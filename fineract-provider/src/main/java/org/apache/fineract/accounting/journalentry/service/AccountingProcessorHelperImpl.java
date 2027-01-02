@@ -86,7 +86,6 @@ import org.apache.fineract.portfolio.account.service.AccountTransfersReadPlatfor
 import org.apache.fineract.portfolio.charge.domain.ChargeRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.ClientTransactionRepository;
 import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
-import org.apache.fineract.portfolio.savings.SavingsAccountTransactionType;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionEnumData;
 import org.apache.fineract.portfolio.shareaccounts.data.ShareAccountTransactionEnumData;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -163,8 +162,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
                     final Long loanChargeId = loanChargePaid.getLoanChargeId();
                     final boolean isPenalty = loanChargePaid.getIsPenalty();
                     final BigDecimal chargeAmountPaid = loanChargePaid.getAmount();
-                    final ChargePaymentDTO chargePaymentDTO = new ChargePaymentDTO(chargeId, chargeAmountPaid, loanChargeId,
-                            loanChargePaid.isAmortized());
+                    final ChargePaymentDTO chargePaymentDTO = new ChargePaymentDTO(chargeId, chargeAmountPaid, loanChargeId);
                     if (isPenalty) {
                         penaltyPaymentDetails.add(chargePaymentDTO);
                     } else {
@@ -195,8 +193,6 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
 
             transaction.setLoanToLoanTransfer(loanTxnDto.isLoanToLoanTransfer());
             transaction.setChargeTaxPayments(chargeTaxPayments);
-            transaction.setUnrecognizedIncomePortion(loanTxnDto.getUnrecognizedIncomePortion());
-            transaction.setRecognizedInterestIncomePortion(loanTxnDto.getRecognizedInterestIncomePortion());
             newLoanTransactions.add(transaction);
         }
 
@@ -404,10 +400,26 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
+     * @param office
+     *            office
+     * @param currencyCode
+     *            currencyCode
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
+     * @param loanProductId
+     *            loanProductId
+     * @param loanId
+     *            loanId
+     * @param transactionId
+     *            transactionId
+     * @param transactionDate
+     *            transactionDate
+     * @param totalAmount
+     *            totalAmount
+     * @param chargePaymentDTOs
+     *            chargePaymentDTOs
      */
     @Override
     public void createJournalEntriesForLoanCharges(final Office office, final String currencyCode, final Integer accountTypeToBeDebited,
@@ -472,10 +484,18 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
+     * @param office
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
+     * @param savingsProductId
+     * @param paymentTypeId
+     * @param loanId
+     * @param transactionId
+     * @param transactionDate
+     * @param amount
+     * @param isReversal
      */
     @Override
     public void createCashBasedJournalEntriesAndReversalsForSavings(final Office office, final String currencyCode,
@@ -491,22 +511,6 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         }
         createJournalEntriesForSavings(office, currencyCode, accountTypeToDebitId, accountTypeToCreditId, savingsProductId, paymentTypeId,
                 loanId, transactionId, transactionDate, amount);
-    }
-
-    @Override
-    public BigDecimal getUnpostedAccruedOverdraftInterest(final Long savingsProductId, final Long savingsId) {
-        final ProductToGLAccountMapping receivable = this.accountMappingRepository.findCoreProductToFinAccountMapping(savingsProductId,
-                PortfolioProductType.SAVING.getValue(), AccountingConstants.AccrualAccountsForSavings.INTEREST_RECEIVABLE.getValue());
-        // the mapping is optional, and nothing is accrued without it
-        if (receivable == null) {
-            return BigDecimal.ZERO;
-        }
-        // postings booked straight to income used their accrual too, so what they left in the receivable stays there
-        final GLAccount income = getLinkedGLAccountForSavingsProduct(savingsProductId,
-                AccountingConstants.AccrualAccountsForSavings.INCOME_FROM_INTEREST.getValue(), null);
-        return this.glJournalEntryRepository.findUnpostedAccruedOverdraftInterest(savingsId, receivable.getGlAccount().getId(),
-                income.getId(), SavingsAccountTransactionType.ACCRUAL.getValue(),
-                SavingsAccountTransactionType.OVERDRAFT_INTEREST.getValue());
     }
 
     /**
@@ -535,10 +539,17 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
+     * @param office
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
+     * @param loanProductId
+     * @param paymentTypeId
+     * @param loanId
+     * @param transactionId
+     * @param transactionDate
+     * @param amount
      */
     @Override
     public void createJournalEntriesForLoan(final Office office, final String currencyCode, final Integer accountTypeToBeDebited,
@@ -597,6 +608,10 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
                 transactionDate, amount);
     }
 
+    /**
+     * @param latestGLClosure
+     * @param transactionDate
+     */
     @Override
     public void checkForBranchClosures(final GLClosure latestGLClosure, final LocalDate transactionDate) {
         // check if an accounting closure has happened for this branch after the transaction Date
@@ -644,10 +659,20 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
+     * @param office
+     * @param currencyCode
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
+     * @param savingsProductId
+     * @param paymentTypeId
+     * @param savingsId
+     * @param transactionId
+     * @param transactionDate
+     * @param amount
+     * @param isReversal
+     * @param taxDetails
      */
     @Override
     public void createCashBasedJournalEntriesAndReversalsForSavingsTax(final Office office, final String currencyCode,
@@ -833,10 +858,30 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      *
      * The target accounts for debits and credits are switched in case of a reversal
      *
+     * @param office
+     *            office
+     * @param currencyCode
+     *            currencyCode
      * @param accountTypeToBeDebited
      *            Enum of the placeholder GLAccount to be debited
      * @param accountTypeToBeCredited
      *            Enum of the placeholder of the GLAccount to be credited
+     * @param savingsProductId
+     *            savingsProductId
+     * @param paymentTypeId
+     *            paymentTypeId
+     * @param loanId
+     *            loanId
+     * @param transactionId
+     *            transactionId
+     * @param transactionDate
+     *            transactionDate
+     * @param totalAmount
+     *            totalAmount
+     * @param isReversal
+     *            isReversal
+     * @param chargePaymentDTOs
+     *            chargePaymentDTOs
      */
     @Override
     public void createCashBasedJournalEntriesAndReversalsForSavingsCharges(final Office office, final String currencyCode,
