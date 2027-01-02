@@ -375,8 +375,7 @@ public class InteropServiceImpl implements InteropService {
 
         if (isDebit) {
             SavingsAccountTransaction holdTransaction = findTransaction(savingsAccount, transferCode, AMOUNT_HOLD.getValue());
-            // a released transfer has ended, thus it can no longer be committed
-            if (holdTransaction == null || holdTransaction.getReleaseIdOfHoldAmountTransaction() != null) {
+            if (holdTransaction == null) {
                 throw new InteropTransferMissingException(savingsAccount.getExternalId().getValue(), transferCode);
             }
 
@@ -390,13 +389,15 @@ public class InteropServiceImpl implements InteropService {
                         savingsAccount.getWithdrawableBalance(), null, totalTransferAmount);
             }
 
-            SavingsAccountTransaction releaseTransaction = savingsAccountTransactionRepository
-                    .saveAndFlush(releaseAmount(holdTransaction, transactionDate));
-            holdTransaction.updateReleaseId(releaseTransaction.getId());
-            savingsAccount.releaseOnHoldAmount(holdTransaction.getAmount());
-            savingsAccount.addTransaction(releaseTransaction);
+            if (holdTransaction.getReleaseIdOfHoldAmountTransaction() == null) {
+                SavingsAccountTransaction releaseTransaction = savingsAccountTransactionRepository
+                        .saveAndFlush(releaseAmount(holdTransaction, transactionDate));
+                holdTransaction.updateReleaseId(releaseTransaction.getId());
+                savingsAccount.releaseOnHoldAmount(holdTransaction.getAmount());
+                savingsAccount.addTransaction(releaseTransaction);
 
-            savingsAccountRepository.save(savingsAccount);
+                savingsAccountRepository.save(savingsAccount);
+            }
 
             SavingsTransactionBooleanValues transactionValues = new SavingsTransactionBooleanValues(false, true, true, false, false);
             transaction = savingsAccountService.handleWithdrawal(savingsAccount, fmt, transactionDate, request.getAmount().getAmount(),
@@ -626,7 +627,7 @@ public class InteropServiceImpl implements InteropService {
 
         log.error("Error occurred.", dve);
         throw ErrorHandler.getMappable(dve, "error.msg.interop.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     @NonNull

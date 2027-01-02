@@ -38,6 +38,7 @@ import org.apache.fineract.portfolio.loanaccount.data.LoanDeferredChargeAmortiza
 import org.apache.fineract.portfolio.loanaccount.data.LoanDeferredChargeCombinedAmortizationSchedule;
 import org.apache.fineract.portfolio.loanaccount.data.LoanDeferredChargeDetails;
 import org.apache.fineract.portfolio.loanaccount.data.LoanDeferredChargeSummaryTotals;
+import org.apache.fineract.portfolio.loanaccount.domain.AmortizationType;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanAmortizationAllocationMappingRepository;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanCharge;
@@ -57,7 +58,6 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
     private final LoanDeferredChargeBalanceRepository loanDeferredChargeBalanceRepository;
     private final LoanChargeRepository loanChargeRepository;
     private final LoanAmortizationAllocationMappingRepository loanAmortizationAllocationMappingRepository;
-    private final LoanDeferredChargeEffectiveRateService loanDeferredChargeEffectiveRateService;
 
     @Override
     @Transactional(readOnly = true)
@@ -91,6 +91,7 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
             final Supplier<LoanChargeNotFoundException> notFound) {
         final LoanDeferredChargeBalance balance = loanDeferredChargeBalanceRepository
                 .findByLoanIdAndLoanChargeIdAndDeletedFalseAndClosedFalse(loan.getId(), loanChargeId).orElseThrow(notFound);
+        rejectEffectiveRateSchedule(balance);
         return new LoanDeferredChargeAmortizationSchedule(loanChargeId, buildPeriods(loan, List.of(balance)));
     }
 
@@ -100,6 +101,7 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
         final Loan loan = requireLoanWithChargeAmortization(loanId);
         final List<LoanDeferredChargeBalance> balances = loanDeferredChargeBalanceRepository
                 .findAllByLoanIdAndDeletedFalseAndClosedFalse(loanId);
+        balances.forEach(this::rejectEffectiveRateSchedule);
         return new LoanDeferredChargeCombinedAmortizationSchedule(buildPeriods(loan, balances));
     }
 
@@ -146,6 +148,14 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
                 .subtract(MathUtil.nullToZero(balance.getAmountAdjustment())).subtract(MathUtil.nullToZero(balance.getChargedOffAmount()));
     }
 
+    private void rejectEffectiveRateSchedule(final LoanDeferredChargeBalance balance) {
+        if (balance.getCalculationType() == ChargeAmortizationCalculationType.EFFECTIVE_RATE) {
+            throw new GeneralPlatformDomainRuleException("error.msg.loan.deferred.charge.schedule.effective.rate.not.supported",
+                    "Deferred charge amortization schedule is not supported for EFFECTIVE_RATE calculation",
+                    Objects.requireNonNull(balance.getLoanCharge()).getId());
+        }
+    }
+
     private List<LoanDeferredChargeAmortizationPeriod> buildPeriods(final Loan loan, final List<LoanDeferredChargeBalance> balances) {
         final List<LoanRepaymentScheduleInstallment> installments = Objects
                 .requireNonNull(loan.getRepaymentScheduleInstallments()).stream().sorted(Comparator
@@ -182,26 +192,18 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
             if (index < 0) {
                 continue;
             }
-            chargeActual.set(index, chargeActual.get(index).add(mapping.getRecognizedIncomeChange()));
+            final BigDecimal signed = mapping.getAmortizationType() == AmortizationType.AM_ADJ
+                    ? MathUtil.nullToZero(mapping.getAmount()).negate()
+                    : MathUtil.nullToZero(mapping.getAmount());
+            chargeActual.set(index, chargeActual.get(index).add(signed));
         }
-        LoanDeferredChargeEffectiveRateService.carryNegativeAmountsBackwards(chargeActual);
+        carryNegativeAmountsBackwards(chargeActual);
 
         // Plan uses the contractual window and the current installment rows, or the stored remaining / days-left split
         // after a window-end change. Full recognition keeps that stored split so projected history does not restate.
         // Adjustments are not fed into the FLAT split: that split can make a later period negative. The stored
         // adjustment is taken from the last period backwards instead.
         final List<BigDecimal> chargeProjected = zeroAmounts(installments.size());
-        if (balance.getCalculationType() == ChargeAmortizationCalculationType.EFFECTIVE_RATE) {
-            final List<BigDecimal> erProjected = loanDeferredChargeEffectiveRateService.projectedAmounts(loan, balance, installments);
-            for (int i = 0; i < installments.size(); i++) {
-                chargeProjected.set(i, i < erProjected.size() ? erProjected.get(i) : BigDecimal.ZERO);
-            }
-            // Stored solves already use the unrecognized amount after a waive or charge adjustment. Cap the stitched
-            // plan to the remaining deferred amount instead of subtracting the adjustment a second time.
-            capProjectedToNetDeferred(chargeProjected, netDeferred(balance));
-            addToTotals(installments.size(), chargeProjected, chargeActual, projected, actual);
-            return;
-        }
         final LocalDate maturityDate = resolvePlanMaturityDate(loan, installments);
         final LocalDate windowEnd = LoanDeferredChargeAmortizationProcessingServiceImpl.resolveWindowEnd(balance, maturityDate);
         final BigDecimal alreadyRecognized = LoanDeferredChargeFlatRecognition.recognizedFromMappings(mappings);
@@ -217,12 +219,8 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
             chargeProjected.set(i, periodProjected);
         }
         reduceFromLastPeriod(chargeProjected, MathUtil.nullToZero(balance.getAmountAdjustment()));
-        addToTotals(installments.size(), chargeProjected, chargeActual, projected, actual);
-    }
 
-    private static void addToTotals(final int size, final List<BigDecimal> chargeProjected, final List<BigDecimal> chargeActual,
-            final List<BigDecimal> projected, final List<BigDecimal> actual) {
-        for (int i = 0; i < size; i++) {
+        for (int i = 0; i < installments.size(); i++) {
             projected.set(i, projected.get(i).add(chargeProjected.get(i)));
             actual.set(i, actual.get(i).add(chargeActual.get(i)));
         }
@@ -236,20 +234,6 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
         return amounts;
     }
 
-    private static BigDecimal netDeferred(final LoanDeferredChargeBalance balance) {
-        return MathUtil.subtract(MathUtil.nullToZero(balance.getAmount()), MathUtil.nullToZero(balance.getAmountAdjustment()));
-    }
-
-    private static void capProjectedToNetDeferred(final List<BigDecimal> amounts, final BigDecimal netDeferred) {
-        BigDecimal total = BigDecimal.ZERO;
-        for (final BigDecimal amount : amounts) {
-            total = total.add(MathUtil.nullToZero(amount));
-        }
-        if (total.compareTo(netDeferred) > 0) {
-            reduceFromLastPeriod(amounts, total.subtract(netDeferred));
-        }
-    }
-
     private static void reduceFromLastPeriod(final List<BigDecimal> amounts, final BigDecimal reduction) {
         BigDecimal remaining = reduction;
         for (int i = amounts.size() - 1; i >= 0 && MathUtil.isGreaterThanZero(remaining); i--) {
@@ -260,6 +244,15 @@ public class LoanDeferredChargeReadPlatformServiceImpl implements LoanDeferredCh
             final BigDecimal taken = available.min(remaining);
             amounts.set(i, available.subtract(taken));
             remaining = remaining.subtract(taken);
+        }
+    }
+
+    private static void carryNegativeAmountsBackwards(final List<BigDecimal> amounts) {
+        for (int i = amounts.size() - 1; i > 0; i--) {
+            if (MathUtil.isLessThanZero(amounts.get(i))) {
+                amounts.set(i - 1, amounts.get(i - 1).add(amounts.get(i)));
+                amounts.set(i, BigDecimal.ZERO);
+            }
         }
     }
 
