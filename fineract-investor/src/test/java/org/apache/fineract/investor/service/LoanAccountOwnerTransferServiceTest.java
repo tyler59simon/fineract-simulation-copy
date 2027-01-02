@@ -75,6 +75,8 @@ public class LoanAccountOwnerTransferServiceTest {
     @Mock
     private ExternalAssetOwnerTransferLoanMappingRepository externalAssetOwnerTransferLoanMappingRepository;
     @Mock
+    private AccountingService accountingService;
+    @Mock
     private BusinessEventNotifierService businessEventNotifierService;
     @Mock
     private ExternalAssetOwnerTransferOutstandingInterestCalculation externalAssetOwnerTransferOutstandingInterestCalculation;
