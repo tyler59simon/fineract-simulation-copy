@@ -72,10 +72,7 @@ public final class IdempotencyCommandProperties implements Serializable {
      *
      * <p>
      * Zero or empty switches the timeout off: a repeat of an unfinished claim is then answered {@code 425 Too Early}
-     * for as long as it stays unfinished. A negative value is refused at startup.
-     *
-     * <p>
-     * The legacy command processing reads the same setting for the commands that still go through it.
+     * for as long as it stays unfinished, as in the legacy command processing. A negative value is refused at startup.
      */
     @Builder.Default
     private Duration claimTimeout = Duration.ofMinutes(10);
