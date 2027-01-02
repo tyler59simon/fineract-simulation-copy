@@ -162,9 +162,4 @@ public class FineractStyleLoanRepaymentScheduleTransactionProcessor extends Abst
         }
         return transactionAmountRemaining;
     }
-
-    @Override
-    public boolean isInterestBeforePrincipalForPaymentInAdvance() {
-        return true;
-    }
 }

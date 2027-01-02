@@ -50,7 +50,6 @@ import org.apache.fineract.portfolio.loanaccount.domain.transactionprocessor.imp
 import org.apache.fineract.portfolio.loanaccount.loanschedule.data.LoanScheduleDTO;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanApplicationTerms;
 import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.LoanScheduleGenerator;
-import org.apache.fineract.portfolio.loanaccount.loanschedule.domain.ScheduledDateGenerator;
 import org.apache.fineract.portfolio.loanaccount.mapper.LoanTermVariationsMapper;
 import org.apache.fineract.portfolio.loanproduct.calc.data.ProgressiveLoanInterestScheduleModel;
 import org.apache.fineract.portfolio.loanproduct.domain.InterestMethod;
@@ -67,7 +66,6 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
     private final LoanTermVariationsMapper loanMapper;
     private final InterestScheduleModelRepositoryWrapper modelRepository;
     private final LoanTransactionService loanTransactionService;
-    private final ScheduledDateGenerator scheduledDateGenerator;
 
     @Override
     public boolean canProcessLatestTransactionOnly(Loan loan, LoanTransaction loanTransaction,
@@ -123,9 +121,7 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
             Pair<ChangedTransactionDetail, ProgressiveLoanInterestScheduleModel> result = advancedProcessor
                     .reprocessProgressiveLoanTransactions(disbursementDate, currentDate, loanTransactions, currency, installments, charges);
             if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
-                final Loan loan = getLoan(loanTransactions, installments, charges);
-                modelRepository.writeInterestScheduleModel(loan, result.getRight());
-                updateInterestRecalculatedOn(loan);
+                modelRepository.writeInterestScheduleModel(getLoan(loanTransactions, installments, charges), result.getRight());
             }
             return result.getLeft();
         } else {
@@ -158,13 +154,6 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
 
         return loanScheduleGenerator.rescheduleNextInstallments(mc, loanApplicationTerms, loan, generatorDTO.getHolidayDetailDTO(),
                 loanRepaymentScheduleTransactionProcessor, generatorDTO.getRecalculateFrom(), generatorDTO.getRecalculateTill());
-    }
-
-    @Override
-    public LocalDate calculatePrepaymentCutoff(ScheduleGeneratorDTO scheduleGeneratorDTO, LocalDate onDate, Loan loan) {
-        LoanApplicationTerms loanApplicationTerms = loanMapper.constructLoanApplicationTerms(scheduleGeneratorDTO, loan);
-        return scheduledDateGenerator.getPrepaymentInterestCalculationDate(onDate, loanApplicationTerms,
-                scheduleGeneratorDTO.getHolidayDetailDTO());
     }
 
     @Override
@@ -201,8 +190,6 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
         // Without interest recalculation the termination prorates the interest of the installment it lands in
         // and drops the interest of the installments after it. This mirrors handleAccelerateMaturityDate and
         // recalculateInstallmentFeeCharges in AdvancedPaymentScheduleTransactionProcessor: keep the two in sync.
-        // Installment-fee slice inclusion (current + past-due vs due on/before the date) must also stay aligned with
-        // LoanForeclosureNonAmortizedFeeHelper when Accrual strips amortized fees from the same detail.
         final MonetaryCurrency currency = loan.getCurrency();
         Money principal = Money.zero(currency);
         Money interest = Money.zero(currency);
@@ -217,11 +204,9 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
             } else if (installment.equals(currentInstallment) || !DateUtils.isBefore(onDate, installment.getDueDate())) {
                 interest = interest.plus(installment.getInterestOutstanding(currency));
             } else {
-                // The termination drops the installment fees of the installments after it. Specified-due-date fee
-                // slices (created by equal-amortization re-age) stay: the processor carries them over
+                // The termination drops the installment fees of the installments after it
                 for (final LoanInstallmentCharge installmentCharge : installment.getInstallmentCharges()) {
-                    final LoanCharge loanCharge = installmentCharge.getLoanCharge();
-                    if (!loanCharge.isPenaltyCharge() && loanCharge.isInstalmentFee()) {
+                    if (!installmentCharge.getLoanCharge().isPenaltyCharge()) {
                         feeCharges = feeCharges.minus(installmentCharge.getAmountOutstanding(currency));
                     }
                 }
@@ -258,9 +243,7 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
                 : currentInstallment.getInterestCharged(currency);
         for (final LoanInstallmentCharge installmentCharge : currentInstallment.getInstallmentCharges()) {
             final LoanCharge loanCharge = installmentCharge.getLoanCharge();
-            // Re-aged specified-due-date fee slices are not installment fees: the processor does not recalculate them
-            if (loanCharge.isPenaltyCharge() != penalty || !loanCharge.isActive() || (!penalty && !loanCharge.isInstalmentFee())
-                    || !loanCharge.getChargeCalculation().isPercentageBased()
+            if (loanCharge.isPenaltyCharge() != penalty || !loanCharge.isActive() || !loanCharge.getChargeCalculation().isPercentageBased()
                     || !DateUtils.isBefore(loanCharge.getSubmittedOnDate(), onDate)) {
                 continue;
             }
@@ -322,15 +305,8 @@ public class LoanTransactionProcessingServiceImpl implements LoanTransactionProc
         advancedProcessor.applyTransactionChanges(progressiveContext);
         if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             modelRepository.writeInterestScheduleModel(loan, model);
-            updateInterestRecalculatedOn(loan);
         }
         return result;
-    }
-
-    private static void updateInterestRecalculatedOn(final Loan loan) {
-        if (loan.isInterestBearingAndInterestRecalculationEnabled() && !loan.isNpa()) {
-            loan.setInterestRecalculatedOn(DateUtils.getBusinessLocalDate());
-        }
     }
 
     private Money getTotalRefundInterestAmount(Loan loan) {

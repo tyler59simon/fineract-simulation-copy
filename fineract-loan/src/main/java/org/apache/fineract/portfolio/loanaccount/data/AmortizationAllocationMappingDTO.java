@@ -23,7 +23,6 @@ import java.time.LocalDate;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
-import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.portfolio.loanaccount.domain.AmortizationType;
 
 /**
@@ -38,12 +37,4 @@ public class AmortizationAllocationMappingDTO {
     private LocalDate amortizationDate;
     private AmortizationType amortizationType;
     private BigDecimal amount;
-
-    /**
-     * The amount as a change of the recognized income: an amortization adjustment decreases it.
-     */
-    public BigDecimal getRecognizedIncomeChange() {
-        final BigDecimal nonNullAmount = MathUtil.nullToZero(amount);
-        return amortizationType == AmortizationType.AM_ADJ ? nonNullAmount.negate() : nonNullAmount;
-    }
 }
