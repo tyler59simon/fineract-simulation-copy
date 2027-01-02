@@ -223,7 +223,8 @@ public class LoanBalanceService {
         for (final LoanCharge charge : loan.getActiveCharges()) {
             if (charge.isOverdueInstallmentCharge()) {
                 charge.setActive(false);
-            } else if (charge.isTrancheDisbursementChargeOf(disbursementDetail)) {
+            } else if (charge.isTrancheDisbursementCharge() && disbursementDetail.getDisbursementDate()
+                    .equals(charge.getTrancheDisbursementCharge().getloanDisbursementDetails().actualDisbursementDate())) {
                 charge.resetToOriginal(loan.getCurrency());
             }
         }

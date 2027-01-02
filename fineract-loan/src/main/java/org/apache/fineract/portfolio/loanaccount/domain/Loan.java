@@ -53,6 +53,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.commons.collections4.CollectionUtils;
@@ -184,7 +185,7 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     @Column(name = "term_period_frequency_enum", nullable = false)
     private PeriodFrequencyType termPeriodFrequencyType;
 
-    @Setter
+    @Setter(AccessLevel.PACKAGE)
     @Column(name = "loan_status_id", nullable = false)
     @Convert(converter = LoanStatusConverter.class)
     private LoanStatus loanStatus;
@@ -1266,18 +1267,6 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
                 .max(LocalDate::compareTo).orElse(getDisbursementDate());
     }
 
-    /**
-     * Like {@link #getLastUserTransactionDate()}, but ignores deferred-charge amortization (and its adjustments) so
-     * they do not block a backdated charge-off that will reverse them. Capitalized-income and buy-down-fee amortization
-     * still count — those products do not reverse post-charge-off amortization the same way.
-     */
-    public LocalDate getLastUserTransactionDateExcludingDeferredChargeAmortization() {
-        return this.loanTransactions.stream().filter(this::isUserTransaction)
-                .filter(t -> !t.isDeferredChargeAmortization() && !t.isDeferredChargeAmortizationAdjustment())
-                .map(LoanTransaction::getTransactionDate).filter(date -> DateUtils.isBefore(getDisbursementDate(), date))
-                .max(LocalDate::compareTo).orElse(getDisbursementDate());
-    }
-
     public LocalDate getLastRepaymentDate() {
         LocalDate currentTransactionDate = getDisbursementDate();
         for (final LoanTransaction previousTransaction : this.loanTransactions) {
@@ -1471,6 +1460,7 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     /**
+     * @param date
      * @return a schedule installment is related to the provided date
      **/
     public LoanRepaymentScheduleInstallment getRelatedRepaymentScheduleInstallment(final LocalDate date) {
@@ -1582,11 +1572,6 @@ public class Loan extends AbstractAuditableWithUTCDateTimeCustom<Long> {
     }
 
     public LocalDate getActualDisbursementDate(final LoanCharge loanCharge) {
-        // Tranche-linked down-payment fees: only the disbursed tranche has an actual date; undisbursed ones stay null
-        // so they are not treated as effective on another tranche's disbursement.
-        if (loanCharge.isDueAtDownPayment() && loanCharge.getDisbursementDetail() != null) {
-            return loanCharge.getDisbursementDetail().actualDisbursementDate();
-        }
         LocalDate actualDisbursementDate = this.actualDisbursementDate;
         if (loanCharge.isDueAtDisbursement() && loanCharge.isActive()) {
             LoanTrancheDisbursementCharge trancheDisbursementCharge = loanCharge.getTrancheDisbursementCharge();

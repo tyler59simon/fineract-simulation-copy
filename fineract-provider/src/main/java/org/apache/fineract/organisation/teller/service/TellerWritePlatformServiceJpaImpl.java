@@ -19,10 +19,7 @@
 package org.apache.fineract.organisation.teller.service;
 
 import jakarta.persistence.PersistenceException;
-import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import lombok.AllArgsConstructor;
@@ -35,7 +32,6 @@ import org.apache.fineract.accounting.glaccount.domain.GLAccount;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntry;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryRepository;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryType;
-import org.apache.fineract.accounting.journalentry.service.JournalEntryTransactionIdGenerator;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
@@ -56,7 +52,6 @@ import org.apache.fineract.organisation.teller.domain.CashierTransactionReposito
 import org.apache.fineract.organisation.teller.domain.CashierTxnType;
 import org.apache.fineract.organisation.teller.domain.Teller;
 import org.apache.fineract.organisation.teller.domain.TellerRepositoryWrapper;
-import org.apache.fineract.organisation.teller.domain.TellerStatus;
 import org.apache.fineract.organisation.teller.exception.CashierExistForTellerException;
 import org.apache.fineract.organisation.teller.exception.CashierNotFoundException;
 import org.apache.fineract.organisation.teller.serialization.TellerCommandFromApiJsonDeserializer;
@@ -99,15 +94,7 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
             // final Office parent =
             // validateUserPriviledgeOnOfficeAndRetrieve(currentUser, officeId);
             final Office tellerOffice = this.officeRepositoryWrapper.findOneWithNotFoundDetection(officeId);
-            final String name = command.stringValueOfParameterNamed("name");
-            final String description = command.stringValueOfParameterNamed("description");
-            final LocalDate startDate = command.localDateValueOfParameterNamed("startDate");
-            final LocalDate endDate = command.localDateValueOfParameterNamed("endDate");
-            final Integer tellerStatusInt = command.integerValueOfParameterNamed("status");
-            final TellerStatus status = TellerStatus.fromInt(tellerStatusInt);
-
-            final Teller teller = new Teller().setOffice(tellerOffice).setName(name).setDescription(description).setStartDate(startDate)
-                    .setEndDate(endDate).setStatus(status.getValue());
+            final Teller teller = Teller.fromJson(tellerOffice, command);
 
             // pre save to generate id for use in office hierarchy
             this.tellerRepositoryWrapper.saveAndFlush(teller);
@@ -140,7 +127,7 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
 
             final Teller teller = validateUserPriviledgeOnTellerAndRetrieve(currentUser, tellerId);
 
-            final Map<String, Object> changes = updateTeller(teller, tellerOffice, command);
+            final Map<String, Object> changes = teller.update(tellerOffice, command);
 
             if (!changes.isEmpty()) {
                 this.tellerRepositoryWrapper.saveAndFlush(teller);
@@ -209,7 +196,8 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
         }
 
         log.error("Error occurred.", dve);
-        throw ErrorHandler.getMappable(dve, "error.msg.teller.unknown.data.integrity.issue", "Unknown data integrity issue with resource.");
+        throw ErrorHandler.getMappable(dve, "error.msg.teller.unknown.data.integrity.issue",
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 
     @Override
@@ -250,11 +238,7 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
                 }
 
             }
-            final String description = command.stringValueOfParameterNamed("description");
-            final LocalDate startDate = command.localDateValueOfParameterNamed("startDate");
-            final LocalDate endDate = command.localDateValueOfParameterNamed("endDate");
-            final Cashier cashier = new Cashier().setOffice(tellerOffice).setTeller(teller).setStaff(staff).setDescription(description)
-                    .setStartDate(startDate).setEndDate(endDate).setIsFullDay(isFullDay).setStartTime(startTime).setEndTime(endTime);
+            final Cashier cashier = Cashier.fromJson(tellerOffice, teller, staff, startTime, endTime, command);
             this.cashierTransactionDataValidator.validateCashierAllowedDateAndTime(cashier, teller);
 
             this.cashierRepository.save(cashier);
@@ -292,7 +276,7 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
 
             // TODO - check if staff office and teller office match
 
-            final Map<String, Object> changes = updateCashier(cashier, command);
+            final Map<String, Object> changes = cashier.update(command);
             // Only a new staff member, dates or hours can create an overlap, so other changes (e.g. the description)
             // still
             // work on an existing assignment that predates the overlap check
@@ -385,6 +369,9 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
 
     @Override
     public CommandProcessingResult settleCashFromCashier(final Long cashierId, JsonCommand command) {
+        findCashierOfTellerInUserScope(command.entityId(), cashierId);
+        this.cashierTransactionDataValidator.validateSettleCashAndCashOutTransactions(cashierId, command);
+
         return doTransactionForCashier(command.entityId(), cashierId, CashierTxnType.SETTLE, command);
     }
 
@@ -396,21 +383,9 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
             final Cashier cashier = findCashierOfTellerInUserScope(tellerId, cashierId);
 
             this.fromApiJsonDeserializer.validateForCashTxnForCashier(command.json());
-            if (txnType.equals(CashierTxnType.SETTLE)) {
-                this.cashierTransactionDataValidator.validateSettleCashAndCashOutTransactions(cashierId, command);
-            }
 
-            final BigDecimal txnAmount = command.bigDecimalValueOfParameterNamed("txnAmount");
-            final LocalDate txnDate = command.localDateValueOfParameterNamed("txnDate");
-            final String entityType = command.stringValueOfParameterNamed("entityType");
-            final String txnNote = command.stringValueOfParameterNamed("txnNote");
-            final Long entityId = command.longValueOfParameterNamed("entityId");
-            final String currencyCode = command.stringValueOfParameterNamed("currencyCode");
-
-            // TODO: get client/loan/savings details
-            final CashierTransaction cashierTxn = new CashierTransaction().setCashier(cashier).setTxnType(txnType.getId())
-                    .setTxnAmount(txnAmount).setTxnDate(txnDate).setEntityType(entityType).setEntityId(entityId).setTxnNote(txnNote)
-                    .setCurrencyCode(currencyCode);
+            final CashierTransaction cashierTxn = CashierTransaction.fromJson(cashier, command);
+            cashierTxn.setTxnType(txnType.getId());
 
             this.cashierTxnRepository.save(cashierTxn);
 
@@ -431,7 +406,9 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
 
             final Office cashierOffice = cashier.getTeller().getOffice();
 
-            final String transactionId = JournalEntryTransactionIdGenerator.generate(currentUser.getId(), cashierOffice.getId());
+            final Long time = System.currentTimeMillis();
+            final String uniqueVal = String.valueOf(time) + currentUser.getId() + cashierOffice.getId();
+            final String transactionId = Long.toHexString(Long.parseLong(uniqueVal));
 
             final JournalEntry debitJournalEntry = JournalEntry.createNew(cashierOffice, null, // payment
                                                                                                // detail
@@ -473,140 +450,6 @@ public class TellerWritePlatformServiceJpaImpl implements TellerWritePlatformSer
             handleTellerDataIntegrityIssues(command, throwable, dve);
             return CommandProcessingResult.empty();
         }
-    }
-
-    private Map<String, Object> updateTeller(final Teller teller, final Office tellerOffice, final JsonCommand command) {
-        final Map<String, Object> actualChanges = new LinkedHashMap<>(7);
-
-        final String dateFormatAsInput = command.dateFormat();
-        final String localeAsInput = command.locale();
-
-        final String officeIdParamName = "officeId";
-        if (command.isChangeInLongParameterNamed(officeIdParamName, teller.officeId())) {
-            final long newValue = command.longValueOfParameterNamed(officeIdParamName);
-            actualChanges.put(officeIdParamName, newValue);
-            teller.setOffice(tellerOffice);
-        }
-
-        final String nameParamName = "name";
-        if (command.isChangeInStringParameterNamed(nameParamName, teller.getName())) {
-            final String newValue = command.stringValueOfParameterNamed(nameParamName);
-            actualChanges.put(nameParamName, newValue);
-            teller.setName(newValue);
-        }
-
-        final String descriptionParamName = "description";
-        if (command.isChangeInStringParameterNamed(descriptionParamName, teller.getDescription())) {
-            final String newValue = command.stringValueOfParameterNamed(descriptionParamName);
-            actualChanges.put(descriptionParamName, newValue);
-            teller.setDescription(newValue);
-        }
-
-        final String startDateParamName = "startDate";
-        if (command.isChangeInLocalDateParameterNamed(startDateParamName, teller.getStartDate())) {
-            final String valueAsInput = command.stringValueOfParameterNamed(startDateParamName);
-            actualChanges.put(startDateParamName, valueAsInput);
-            actualChanges.put("dateFormat", dateFormatAsInput);
-            actualChanges.put("locale", localeAsInput);
-
-            teller.setStartDate(command.localDateValueOfParameterNamed(startDateParamName));
-        }
-
-        final String endDateParamName = "endDate";
-        if (command.isChangeInLocalDateParameterNamed(endDateParamName, teller.getEndDate())) {
-            final String valueAsInput = command.stringValueOfParameterNamed(endDateParamName);
-            actualChanges.put(endDateParamName, valueAsInput);
-            actualChanges.put("dateFormat", dateFormatAsInput);
-            actualChanges.put("locale", localeAsInput);
-
-            teller.setEndDate(command.localDateValueOfParameterNamed(endDateParamName));
-        }
-
-        final String statusParamName = "status";
-        if (command.isChangeInIntegerParameterNamed(statusParamName, teller.getStatus())) {
-            final Integer valueAsInput = command.integerValueOfParameterNamed(statusParamName);
-            actualChanges.put(statusParamName, valueAsInput);
-            final Integer newValue = command.integerValueOfParameterNamed(statusParamName);
-            final TellerStatus status = TellerStatus.fromInt(newValue);
-            if (status != TellerStatus.INVALID) {
-                teller.setStatus(status.getValue());
-            }
-        }
-
-        return actualChanges;
-    }
-
-    private Map<String, Object> updateCashier(final Cashier cashier, final JsonCommand command) {
-        final Map<String, Object> actualChanges = new LinkedHashMap<>(7);
-
-        final String dateFormatAsInput = command.dateFormat();
-        final String localeAsInput = command.locale();
-
-        final String descriptionParamName = "description";
-        if (command.isChangeInStringParameterNamed(descriptionParamName, cashier.getDescription())) {
-            final String newValue = command.stringValueOfParameterNamed(descriptionParamName);
-            actualChanges.put(descriptionParamName, newValue);
-            cashier.setDescription(newValue);
-        }
-
-        final String startDateParamName = "startDate";
-        if (command.isChangeInLocalDateParameterNamed(startDateParamName, cashier.getStartDate())) {
-            final String valueAsInput = command.stringValueOfParameterNamed(startDateParamName);
-            actualChanges.put(startDateParamName, valueAsInput);
-            actualChanges.put("dateFormat", dateFormatAsInput);
-            actualChanges.put("locale", localeAsInput);
-
-            cashier.setStartDate(command.localDateValueOfParameterNamed(startDateParamName));
-        }
-
-        final String endDateParamName = "endDate";
-        if (command.isChangeInLocalDateParameterNamed(endDateParamName, cashier.getEndDate())) {
-            final String valueAsInput = command.stringValueOfParameterNamed(endDateParamName);
-            actualChanges.put(endDateParamName, valueAsInput);
-            actualChanges.put("dateFormat", dateFormatAsInput);
-            actualChanges.put("locale", localeAsInput);
-
-            cashier.setEndDate(command.localDateValueOfParameterNamed(endDateParamName));
-        }
-
-        final String isFullDayParamName = TellerCommandFromApiJsonDeserializer.IS_FULL_DAY;
-        final Boolean fullDayFlag = command.booleanObjectValueOfParameterNamed(isFullDayParamName);
-        if (command.isChangeInBooleanParameterNamed(isFullDayParamName, cashier.getIsFullDay())) {
-            final Boolean newValue = command.booleanObjectValueOfParameterNamed(isFullDayParamName);
-            actualChanges.put(isFullDayParamName, newValue);
-            cashier.setIsFullDay(newValue);
-        }
-
-        if (!fullDayFlag) {
-            final String hourStartTimeParamName = TellerCommandFromApiJsonDeserializer.HOUR_START_TIME;
-            final String minStartTimeParamName = TellerCommandFromApiJsonDeserializer.MIN_START_TIME;
-            final String hourEndTimeParamName = TellerCommandFromApiJsonDeserializer.HOUR_END_TIME;
-            final String minEndTimeParamName = TellerCommandFromApiJsonDeserializer.MIN_END_TIME;
-
-            if (command.isChangeInLongParameterNamed(hourStartTimeParamName, cashier.getHourFromStartTime())
-                    || command.isChangeInLongParameterNamed(minStartTimeParamName, cashier.getMinFromStartTime())) {
-                final String newStartHour = formatTimeUnit(command.stringValueOfParameterNamed(hourStartTimeParamName));
-                actualChanges.put(hourStartTimeParamName, newStartHour);
-                final String newStartMin = formatTimeUnit(command.stringValueOfParameterNamed(minStartTimeParamName));
-                actualChanges.put(minStartTimeParamName, newStartMin);
-                cashier.setStartTime(newStartHour + ":" + newStartMin);
-            }
-
-            if (command.isChangeInLongParameterNamed(hourEndTimeParamName, cashier.getHourFromEndTime())
-                    || command.isChangeInLongParameterNamed(minEndTimeParamName, cashier.getMinFromEndTime())) {
-                final String newEndHour = formatTimeUnit(command.stringValueOfParameterNamed(hourEndTimeParamName));
-                actualChanges.put(hourEndTimeParamName, newEndHour);
-                final String newEndMin = formatTimeUnit(command.stringValueOfParameterNamed(minEndTimeParamName));
-                actualChanges.put(minEndTimeParamName, newEndMin);
-                cashier.setEndTime(newEndHour + ":" + newEndMin);
-            }
-        }
-
-        return actualChanges;
-    }
-
-    private String formatTimeUnit(final String value) {
-        return "0".equalsIgnoreCase(value) ? value + "0" : value;
     }
 
 }
