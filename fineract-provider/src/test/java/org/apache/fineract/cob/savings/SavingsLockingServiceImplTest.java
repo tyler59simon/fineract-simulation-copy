@@ -34,12 +34,8 @@ import com.querydsl.sql.MySQLTemplates;
 import com.querydsl.sql.SQLBindings;
 import com.querydsl.sql.SQLQuery;
 import com.querydsl.sql.SQLQueryFactory;
-import com.querydsl.sql.dml.SQLUpdateClause;
-import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import org.apache.fineract.cob.domain.LockOwner;
@@ -124,39 +120,26 @@ class SavingsLockingServiceImplTest {
     // ---------- upgradeLock ----------
 
     @Test
-    void upgradeLockBatchUpdatesWithConfiguredChunkSize() {
-        List<Long> savingsIds = List.of(10L, 20L, 30L);
-        when(queryProperties.getInClauseParameterSizeLimit()).thenReturn(2);
-        List<List<SQLBindings>> executedBatches = new ArrayList<>();
-        when(queryFactory.update(mSavingsAccountLocks)).thenAnswer(invocation -> new SQLUpdateClause((Connection) null,
-                new Configuration(MySQLTemplates.builder().build()), mSavingsAccountLocks) {
-
-            @Override
-            public long execute() {
-                executedBatches.add(getSQL());
-                return getBatchCount();
-            }
-        });
+    void upgradeLockBatchUpdatesWithConfiguredChunkSize() throws Exception {
+        List<Long> savingsIds = List.of(10L, 20L);
+        when(queryProperties.getInClauseParameterSizeLimit()).thenReturn(500);
 
         service.upgradeLock(savingsIds, LockOwner.SAVINGS_COB_CHUNK_PROCESSING);
 
-        assertThat(executedBatches).hasSize(2);
-        assertThat(executedBatches.get(0)).hasSize(2);
-        assertThat(executedBatches.get(1)).hasSize(1);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ParameterizedPreparedStatementSetter<Long>> setterCaptor = ArgumentCaptor
+                .forClass(ParameterizedPreparedStatementSetter.class);
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).batchUpdate(sqlCaptor.capture(), eq(savingsIds), eq(500), setterCaptor.capture());
 
-        List<SQLBindings> allBindings = executedBatches.stream().flatMap(List::stream).toList();
-        for (int i = 0; i < savingsIds.size(); i++) {
-            SQLBindings bindings = allBindings.get(i);
-            assertThat(normalize(bindings.getSQL())).isEqualTo(
-                    "update m_savings_account_locks set version = version + ?, lock_owner = ?, lock_placed_on = ? where m_savings_account_locks.savings_id = ?");
-            List<Object> params = bindings.getNullFriendlyBindings();
-            assertThat(params).hasSize(4);
-            assertThat(params.get(0)).isEqualTo(1L);
-            assertThat(params.get(1)).isEqualTo("SAVINGS_COB_CHUNK_PROCESSING");
-            assertThat(params.get(2)).isInstanceOf(OffsetDateTime.class);
-            assertThat(params.get(3)).isEqualTo(savingsIds.get(i));
-        }
-        verifyNoInteractions(jdbcTemplate);
+        assertThat(normalize(sqlCaptor.getValue())).isEqualTo(
+                "UPDATE m_savings_account_locks SET version = version + 1, lock_owner = ?, lock_placed_on = ? WHERE savings_id = ?");
+
+        PreparedStatement ps = mock(PreparedStatement.class);
+        setterCaptor.getValue().setValues(ps, 99L);
+        verify(ps).setString(1, "SAVINGS_COB_CHUNK_PROCESSING");
+        verify(ps).setObject(eq(2), any());
+        verify(ps).setLong(3, 99L);
     }
 
     // ---------- updateLockError ----------
@@ -223,6 +206,27 @@ class SavingsLockingServiceImplTest {
 
         assertThat(result).isEmpty();
         verifyNoInteractions(jdbcTemplate, sqlGenerator, queryFactory);
+    }
+
+    // ---------- deleteByLoanIdInAndLockOwner ----------
+
+    @Test
+    void deleteByLoanIdInAndLockOwnerSkipsQueryWhenInputEmpty() {
+        service.deleteByLoanIdInAndLockOwner(List.of(), LockOwner.SAVINGS_COB_CHUNK_PROCESSING);
+
+        verifyNoInteractions(jdbcTemplate, sqlGenerator);
+    }
+
+    @Test
+    void deleteByLoanIdInAndLockOwnerIssuesParameterisedDelete() {
+        List<Long> savingsIds = List.of(10L, 20L);
+        when(sqlGenerator.in("savings_id", savingsIds)).thenReturn("savings_id IN (?,?)");
+        when(sqlGenerator.inParametersFor(savingsIds)).thenReturn(new Object[] { 10L, 20L });
+
+        service.deleteByLoanIdInAndLockOwner(savingsIds, LockOwner.SAVINGS_COB_CHUNK_PROCESSING);
+
+        verify(jdbcTemplate).update("DELETE FROM m_savings_account_locks WHERE savings_id IN (?,?) AND lock_owner = ?",
+                new Object[] { 10L, 20L, "SAVINGS_COB_CHUNK_PROCESSING" });
     }
 
     private String normalize(String sql) {

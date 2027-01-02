@@ -30,7 +30,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
@@ -43,7 +42,6 @@ import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.portfolio.loanaccount.data.AccrualBalances;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
-import org.apache.fineract.portfolio.loanaccount.domain.LoanAmortizedChargeAccrualHelper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanCharge;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanChargePaidBy;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanRepaymentScheduleInstallment;
@@ -73,12 +71,6 @@ public class LoanAccrualReprocessingServiceImpl implements LoanAccrualReprocessi
      */
     @Override
     public void reprocessExistingAccruals(@NonNull final Loan loan, final boolean addEvent) {
-        reprocessExistingAccruals(loan, addEvent, List.of());
-    }
-
-    @Override
-    public void reprocessExistingAccruals(@NonNull final Loan loan, final boolean addEvent,
-            @NonNull final List<LoanTransaction> unsavedAccruals) {
         if (loan.getId() == null) {
             // a not-yet-persisted loan cannot have accrual transactions; also, EclipseLink 5 types a
             // null entity parameter as VARCHAR, which PostgreSQL rejects against the bigint FK column
@@ -87,50 +79,15 @@ public class LoanAccrualReprocessingServiceImpl implements LoanAccrualReprocessi
         List<LoanTransaction> accrualTransactions = retrieveListOfAccrualTransactions(loan);
         if (!accrualTransactions.isEmpty()) {
             if (loan.isPeriodicAccrualAccountingEnabledOnLoanProduct()) {
-                reprocessPeriodicAccruals(loan, accrualTransactions, unsavedAccruals, addEvent);
+                reprocessPeriodicAccruals(loan, accrualTransactions, addEvent);
             } else if (configurationDomainService.isAllowCashAndNonCashAccrual() ? !loan.isPeriodicAccrualAccountingEnabledOnLoanProduct()
                     : loan.isUpfrontAccrualAccountingEnabledOnLoanProduct()) {
                 reprocessNonPeriodicAccruals(loan, accrualTransactions, addEvent);
             }
-        } else if (!unsavedAccruals.isEmpty() && loan.isPeriodicAccrualAccountingEnabledOnLoanProduct() && !loan.isChargedOff()
-                && !loanAccrualTransactionService.isProgressiveAccrual(loan)) {
-            addUnsavedAccrualsToInstallments(loan, unsavedAccruals);
         }
     }
 
-    /**
-     * Cumulative loans keep the accrued amounts on the installments, and the closure accrual tops each installment up
-     * to its charged amounts. An accrual that is not saved yet, like the one a foreclosure creates, is not found in the
-     * database, so it is added here, in installment order and never above what an installment is charged. Otherwise the
-     * same income is accrued a second time.
-     */
-    private void addUnsavedAccrualsToInstallments(final Loan loan, final List<LoanTransaction> unsavedAccruals) {
-        final MonetaryCurrency currency = loan.getCurrency();
-        Money interest = Money.zero(currency);
-        Money fee = Money.zero(currency);
-        Money penalty = Money.zero(currency);
-        for (LoanTransaction accrual : unsavedAccruals) {
-            interest = interest.plus(accrual.getInterestPortion(currency));
-            fee = fee.plus(accrual.getFeeChargesPortion(currency));
-            penalty = penalty.plus(accrual.getPenaltyChargesPortion(currency));
-        }
-        for (LoanRepaymentScheduleInstallment installment : loan.getRepaymentScheduleInstallments()) {
-            final Money interestAdded = MathUtil.min(interest,
-                    MathUtil.minusToZero(installment.getInterestCharged(currency), installment.getInterestAccrued(currency)), true);
-            final Money feeAdded = MathUtil.min(fee,
-                    MathUtil.minusToZero(installment.getFeeChargesCharged(currency), installment.getFeeAccrued(currency)), true);
-            final Money penaltyAdded = MathUtil.min(penalty,
-                    MathUtil.minusToZero(installment.getPenaltyChargesCharged(currency), installment.getPenaltyAccrued(currency)), true);
-            installment.updateAccrualPortion(installment.getInterestAccrued(currency).plus(interestAdded),
-                    installment.getFeeAccrued(currency).plus(feeAdded), installment.getPenaltyAccrued(currency).plus(penaltyAdded));
-            interest = interest.minus(interestAdded);
-            fee = fee.minus(feeAdded);
-            penalty = penalty.minus(penaltyAdded);
-        }
-    }
-
-    private void reprocessPeriodicAccruals(Loan loan, final List<LoanTransaction> accrualTransactions,
-            final List<LoanTransaction> unsavedAccruals, final boolean addEvent) {
+    private void reprocessPeriodicAccruals(Loan loan, final List<LoanTransaction> accrualTransactions, final boolean addEvent) {
         if (loan.isChargedOff()) {
             return;
         }
@@ -142,7 +99,7 @@ public class LoanAccrualReprocessingServiceImpl implements LoanAccrualReprocessi
         LocalDate lastDueDate = lastInstallment.getDueDate();
         if (loanAccrualTransactionService.isProgressiveAccrual(loan)) {
             AccrualBalances accrualBalances = new AccrualBalances();
-            Stream.concat(accrualTransactions.stream(), unsavedAccruals.stream()).forEach(lt -> {
+            accrualTransactions.forEach(lt -> {
                 switch (lt.getTypeOf()) {
                     case ACCRUAL -> {
                         accrualBalances.setFeePortion(MathUtil.add(accrualBalances.getFeePortion(), lt.getFeeChargesPortion()));
@@ -161,8 +118,7 @@ public class LoanAccrualReprocessingServiceImpl implements LoanAccrualReprocessi
             });
             for (LoanRepaymentScheduleInstallment installment : loan.getRepaymentScheduleInstallments()) {
                 BigDecimal maximumAccruableInterest = MathUtil.nullToZero(installment.getInterestCharged());
-                BigDecimal maximumAccruableFee = MathUtil
-                        .nullToZero(LoanAmortizedChargeAccrualHelper.feeChargesForAccrualActivity(loan, installment));
+                BigDecimal maximumAccruableFee = MathUtil.nullToZero(installment.getFeeChargesCharged());
                 BigDecimal maximumAccruablePenalty = MathUtil.nullToZero(installment.getPenaltyCharges());
 
                 if (MathUtil.isLessThanOrEqualTo(maximumAccruableInterest, accrualBalances.getInterestPortion())) {
@@ -194,7 +150,7 @@ public class LoanAccrualReprocessingServiceImpl implements LoanAccrualReprocessi
                 }
             }
             if (realTimeChargeAccrual) {
-                distributeChargeAccrualsByPaidBy(loan, loan.getRepaymentScheduleInstallments(), accrualTransactions, accrualBalances);
+                distributeChargeAccrualsByPaidBy(loan.getRepaymentScheduleInstallments(), accrualTransactions, accrualBalances);
             }
         } else {
             List<LoanRepaymentScheduleInstallment> installments = loan.getRepaymentScheduleInstallments();
@@ -203,22 +159,19 @@ public class LoanAccrualReprocessingServiceImpl implements LoanAccrualReprocessi
                 checkAndUpdateAccrualsForInstallment(loan, accrualTransactions, installments, isBasedOnSubmittedOnDate, installment,
                         addEvent);
             }
-            if (!unsavedAccruals.isEmpty()) {
-                addUnsavedAccrualsToInstallments(loan, unsavedAccruals);
-            }
         }
         // For post-due-date accruals: create ACCRUAL_ADJUSTMENT instead of reversing. This path does NOT recreate
         // the accrual, so reversal would permanently de-recognize income. ACCRUAL_ADJUSTMENT preserves the audit trail.
         loanAccrualTransactionService.adjustAccrualsAfter(loan, lastDueDate, addEvent);
     }
 
-    private void distributeChargeAccrualsByPaidBy(final Loan loan, final List<LoanRepaymentScheduleInstallment> installments,
+    private void distributeChargeAccrualsByPaidBy(final List<LoanRepaymentScheduleInstallment> installments,
             final List<LoanTransaction> accrualTransactions, final AccrualBalances totals) {
         final Map<Integer, AccrualBalances> mapped = sumChargeAccrualsByInstallment(accrualTransactions);
         final AccrualBalances none = new AccrualBalances();
         final BigDecimal[] fees = distributeByInstallment(installments, totals.getFeePortion(),
                 i -> mapped.getOrDefault(i.getInstallmentNumber(), none).getFeePortion(),
-                i -> LoanAmortizedChargeAccrualHelper.feeChargesForAccrualActivity(loan, i));
+                LoanRepaymentScheduleInstallment::getFeeChargesCharged);
         final BigDecimal[] penalties = distributeByInstallment(installments, totals.getPenaltyPortion(),
                 i -> mapped.getOrDefault(i.getInstallmentNumber(), none).getPenaltyPortion(),
                 LoanRepaymentScheduleInstallment::getPenaltyCharges);

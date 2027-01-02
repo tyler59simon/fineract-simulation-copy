@@ -41,19 +41,16 @@ public class WorkingCapitalLoanSummaryData implements Serializable {
     private BigDecimal principal;
     private BigDecimal principalPaid;
     private BigDecimal principalAdjustment;
-    private BigDecimal principalChargedBack;
     private BigDecimal principalOutstanding;
 
     // Fee
     private BigDecimal fee;
-    private BigDecimal feeChargedBack;
     private BigDecimal feePaid;
     private BigDecimal feeWaived;
     private BigDecimal feeOutstanding;
 
     // Penalty
     private BigDecimal penalty;
-    private BigDecimal penaltyChargedBack;
     private BigDecimal penaltyPaid;
     private BigDecimal penaltyWaived;
     private BigDecimal penaltyOutstanding;
