@@ -186,8 +186,7 @@ public class RecurringDepositAccountWritePlatformService {
             }
 
             account.validateAccountBalanceConstraints(SavingsAccountTransactionType.PAY_CHARGE.name(), depositAccountOnHoldTransactions,
-                    false, this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                    this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+                    false);
 
             this.savingAccountRepositoryWrapper.saveAndFlush(account);
         }
@@ -219,7 +218,6 @@ public class RecurringDepositAccountWritePlatformService {
 
         final RecurringDepositAccount recurringDepositAccount = (RecurringDepositAccount) this.depositAccountAssembler
                 .assembleFrom(savingsId, DepositAccountType.RECURRING_DEPOSIT);
-        this.depositAccountTransactionDataValidator.validateAccountActiveForDepositAmountUpdate(recurringDepositAccount);
         DepositAccountRecurringDetail recurringDetail = recurringDepositAccount.getRecurringDetail();
         Map<String, Object> changes = recurringDetail.updateMandatoryRecommendedDepositAmount(mandatoryRecommendedDepositAmount,
                 depositAmountUpdateEffectiveFromDate);
@@ -258,8 +256,6 @@ public class RecurringDepositAccountWritePlatformService {
         final PaymentDetail paymentDetail = this.paymentDetailWritePlatformService.createAndPersistPaymentDetail(command, changes);
         final SavingsAccountTransaction deposit = this.depositAccountDomainService.handleRDDeposit(account, fmt, transactionDate,
                 transactionAmount, paymentDetail, isRegularTransaction);
-
-        this.depositAccountWriteHelper.saveTransactionNote(account, deposit, command);
 
         return new CommandProcessingResultBuilder() //
                 .withEntityId(deposit.getId()) //
@@ -322,9 +318,7 @@ public class RecurringDepositAccountWritePlatformService {
                     .findBySavingsAccountAndReversedFalseOrderByCreatedDateAsc(account);
         }
 
-        account.validateAccountBalanceConstraints(SavingsApiConstants.undoTransactionAction, depositAccountOnHoldTransactions, false,
-                this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+        account.validateAccountBalanceConstraints(SavingsApiConstants.undoTransactionAction, depositAccountOnHoldTransactions, false);
         // account.activateAccountBasedOnBalance();
         final boolean isPreMatureClosure = false;
         this.depositAccountInterestCalculationService.updateMaturityDateAndAmount(account, mc, isPreMatureClosure,
@@ -383,16 +377,7 @@ public class RecurringDepositAccountWritePlatformService {
         if (account.isNotActive()) {
             this.depositAccountWriteHelper.throwValidationForActiveStatus(SavingsApiConstants.adjustTransactionAction);
         }
-
-        // Adjusting a transaction replaces it with a new one of the same type, so the account's blocked sub-status has
-        // to be honoured here the same way handleWithdrawal and handleDeposit honour it: the status checks above read
-        // the status, and the block is a sub-status, so a blocked account is still active. See FINERACT-3388.
-        account.validateForAccountBlock();
-        if (savingsAccountTransaction.isDeposit()) {
-            account.validateForCreditBlock();
-        } else {
-            account.validateForDebitBlock();
-        }
+        account.validateForTransactionAdjustmentBlock(savingsAccountTransaction);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         this.depositAccountWriteHelper.updateExistingTransactionsDetails(account, existingTransactionIds, existingReversedTransactionIds);
@@ -417,8 +402,7 @@ public class RecurringDepositAccountWritePlatformService {
         } else {
             final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionAmount,
                     paymentDetail, null, accountType);
-            transaction = account.withdraw(transactionDTO, true, false, relaxingDaysConfigForPivotDate, refNo.toString(),
-                    savingsAccountTransaction.isForceTransaction());
+            transaction = account.withdraw(transactionDTO, true, false, relaxingDaysConfigForPivotDate, refNo.toString());
         }
         final Long newtransactionId = this.depositAccountWriteHelper.saveTransactionToGenerateTransactionId(transaction);
         boolean isInterestTransfer = false;
@@ -438,9 +422,7 @@ public class RecurringDepositAccountWritePlatformService {
                     .findBySavingsAccountAndReversedFalseOrderByCreatedDateAsc(account);
         }
 
-        account.validateAccountBalanceConstraints(SavingsApiConstants.adjustTransactionAction, depositAccountOnHoldTransactions, false,
-                this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
-                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
+        account.validateAccountBalanceConstraints(SavingsApiConstants.adjustTransactionAction, depositAccountOnHoldTransactions, false);
         account.activateAccountBasedOnBalance();
 
         if (savingsAccountTransaction.isDeposit()) {
