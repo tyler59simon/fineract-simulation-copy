@@ -299,13 +299,13 @@ public class ReportMailingJobValidator {
      *            -- json string to be validated
      * @return if string is valid or empty, a HashMap object, else null
      **/
-    public Map<String, String> validateStretchyReportParamMap(String stretchyReportParamMap) {
-        Map<String, String> stretchyReportParamHashMap = new HashMap<>();
+    public HashMap<String, String> validateStretchyReportParamMap(String stretchyReportParamMap) {
+        HashMap<String, String> stretchyReportParamHashMap = new HashMap<>();
 
         if (!StringUtils.isEmpty(stretchyReportParamMap)) {
             try {
                 stretchyReportParamHashMap = new ObjectMapper().readValue(stretchyReportParamMap,
-                        new TypeReference<Map<String, String>>() {});
+                        new TypeReference<HashMap<String, String>>() {});
             }
 
             catch (Exception e) {

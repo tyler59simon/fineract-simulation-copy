@@ -200,7 +200,7 @@ public class MeetingWriteServiceImpl implements MeetingWriteService {
         return calendarInstance;
     }
 
-    Set<MeetingAttendance> getClientsAttendance(Meeting meeting, List<MeetingAttendanceData> attendances) {
+    HashSet<MeetingAttendance> getClientsAttendance(Meeting meeting, List<MeetingAttendanceData> attendances) {
         var meetingAttendances = new HashSet<MeetingAttendance>();
 
         if (attendances == null) {
@@ -239,6 +239,6 @@ public class MeetingWriteServiceImpl implements MeetingWriteService {
         }
 
         return ErrorHandler.getMappable(dve, "error.msg.meeting.unknown.data.integrity.issue",
-                "Unknown data integrity issue with resource.");
+                "Unknown data integrity issue with resource: " + realCause.getMessage());
     }
 }

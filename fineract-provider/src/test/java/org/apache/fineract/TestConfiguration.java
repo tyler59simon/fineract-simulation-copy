@@ -18,13 +18,11 @@
  */
 package org.apache.fineract;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.RETURNS_MOCKS;
 import static org.mockito.Mockito.mock;
 
 import com.querydsl.sql.PostgreSQLTemplates;
-import com.querydsl.sql.RelationalPath;
 import com.querydsl.sql.SQLQueryFactory;
 import com.querydsl.sql.SQLTemplates;
 import com.zaxxer.hikari.HikariConfig;
@@ -223,10 +221,7 @@ public class TestConfiguration {
 
     @Primary
     @Bean
-    public SQLQueryFactory sqlQueryFactory(final SQLTemplates sqlTemplates) {
-        final SQLQueryFactory queryFactory = mock(SQLQueryFactory.class, RETURNS_MOCKS);
-        final SQLQueryFactory renderingFactory = new SQLQueryFactory(sqlTemplates, () -> null);
-        given(queryFactory.insert(any(RelationalPath.class))).willAnswer(invocation -> renderingFactory.insert(invocation.getArgument(0)));
-        return queryFactory;
+    public SQLQueryFactory sqlQueryFactory() {
+        return mock(SQLQueryFactory.class, RETURNS_MOCKS);
     }
 }
