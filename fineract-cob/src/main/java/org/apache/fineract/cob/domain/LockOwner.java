@@ -20,7 +20,5 @@ package org.apache.fineract.cob.domain;
 
 public enum LockOwner {
     LOAN_COB_CHUNK_PROCESSING, //
-    LOAN_INLINE_COB_PROCESSING, //
-    SAVINGS_COB_CHUNK_PROCESSING, //
-    SAVINGS_INLINE_COB_PROCESSING; //
+    LOAN_INLINE_COB_PROCESSING; //
 }

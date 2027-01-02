@@ -69,12 +69,6 @@ public class EmbeddableProgressiveLoanScheduleGenerator {
         }
 
         @Override
-        public ProgressiveLoanInterestScheduleModel writeInterestScheduleModel(Loan loan, ProgressiveLoanInterestScheduleModel model,
-                LocalDate calculatedTillDate) {
-            return null;
-        }
-
-        @Override
         public Optional<ProgressiveLoanInterestScheduleModel> readProgressiveLoanInterestScheduleModel(Long loanId,
                 ILoanConfigurationDetails detail, Integer installmentAmountInMultipliesOf) {
             return Optional.empty();
@@ -87,11 +81,6 @@ public class EmbeddableProgressiveLoanScheduleGenerator {
 
         @Override
         public Optional<ProgressiveLoanInterestScheduleModel> getSavedModel(Loan loan, LocalDate businessDate) {
-            return Optional.empty();
-        }
-
-        @Override
-        public Optional<ProgressiveLoanInterestScheduleModel> readSavedModel(Loan loan, LocalDate businessDate) {
             return Optional.empty();
         }
 

@@ -30,7 +30,6 @@ import org.apache.fineract.infrastructure.security.service.InputValidator;
 public abstract class AbstractReportingProcessService implements ReportingProcessService {
 
     private static final String NUMERIC_FORMAT_TYPE = "number";
-    private static final String INTEGER_FORMAT_TYPE = "integer";
     private static final String DATE_FORMAT_TYPE = "date";
 
     private final InputValidator inputValidator;
@@ -62,7 +61,7 @@ public abstract class AbstractReportingProcessService implements ReportingProces
                                 paramVariable, reportName));
                     }
 
-                    validateParamByType(pValue, formatType);
+                    validateParamByType(paramVariable, pValue, formatType);
                 }
 
                 reportParams.put(pKey, pValue);
@@ -71,8 +70,8 @@ public abstract class AbstractReportingProcessService implements ReportingProces
         return reportParams;
     }
 
-    private void validateParamByType(final String value, final String formatType) {
-        if (NUMERIC_FORMAT_TYPE.equalsIgnoreCase(formatType) || INTEGER_FORMAT_TYPE.equalsIgnoreCase(formatType)) {
+    private void validateParamByType(final String paramName, final String value, final String formatType) {
+        if (NUMERIC_FORMAT_TYPE.equalsIgnoreCase(formatType)) {
             inputValidator.validate(NUMERIC_FORMAT_TYPE, value);
         } else if (DATE_FORMAT_TYPE.equalsIgnoreCase(formatType)) {
             inputValidator.validate(DATE_FORMAT_TYPE, value);

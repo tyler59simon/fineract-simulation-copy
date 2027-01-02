@@ -82,13 +82,11 @@ public class Staff extends AbstractPersistableCustom<Long> {
     // TODO: these functions are mistakenly included in an API serialization
 
     @Deprecated(forRemoval = true)
-    @SuppressWarnings("InlineMeSuggester")
     public boolean isNotLoanOfficer() {
         return !isLoanOfficer();
     }
 
     @Deprecated(forRemoval = true)
-    @SuppressWarnings("InlineMeSuggester")
     public boolean isNotActive() {
         return !isActive();
     }

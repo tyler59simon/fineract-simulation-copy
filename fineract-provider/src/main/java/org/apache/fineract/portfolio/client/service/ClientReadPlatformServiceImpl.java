@@ -18,14 +18,14 @@
  */
 package org.apache.fineract.portfolio.client.service;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -59,7 +59,8 @@ import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.ClientStatus;
 import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.portfolio.client.mapper.ClientMapper;
-import org.apache.fineract.portfolio.collateralmanagement.service.ClientCollateralReadService;
+import org.apache.fineract.portfolio.collateralmanagement.domain.ClientCollateralManagement;
+import org.apache.fineract.portfolio.collateralmanagement.domain.ClientCollateralManagementRepositoryWrapper;
 import org.apache.fineract.portfolio.group.data.GroupGeneralData;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -85,7 +86,7 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
     private final ParentGroupsMapper clientGroupsMapper = new ParentGroupsMapper();
 
     private final ColumnValidator columnValidator;
-    private final ClientCollateralReadService clientCollateralReadService;
+    private final ClientCollateralManagementRepositoryWrapper clientCollateralManagementRepositoryWrapper;
     private final ClientRepositoryWrapper clientRepositoryWrapper;
     private final ClientNonPersonRepositoryWrapper clientNonPersonRepositoryWrapper;
     private final ClientMapper clientMapper;
@@ -94,7 +95,15 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
     @Override
     public Page<ClientData> retrieveAll(final SearchParameters searchParameters) {
 
-        final Set<Integer> statuses = parseStatuses(searchParameters == null ? null : searchParameters.getStatus());
+        if (searchParameters != null && searchParameters.getStatus() != null
+                && ClientStatus.fromString(searchParameters.getStatus()) == ClientStatus.INVALID) {
+            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+            final String defaultUserMessage = "The Status value '" + searchParameters.getStatus() + "' is not supported.";
+            final ApiParameterError error = ApiParameterError.parameterError("validation.msg.client.status.value.is.not.supported",
+                    defaultUserMessage, "status", searchParameters.getStatus());
+            dataValidationErrors.add(error);
+            throw new PlatformApiDataValidationException(dataValidationErrors);
+        }
 
         final String userOfficeHierarchy = this.context.officeHierarchy();
         final String underHierarchySearchString = userOfficeHierarchy + "%";
@@ -111,8 +120,7 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
 
         if (searchParameters != null) {
 
-            final String extraCriteria = buildSqlStringFromClientCriteria(this.clientToDataMapper.schema(), searchParameters, statuses,
-                    paramList);
+            final String extraCriteria = buildSqlStringFromClientCriteria(this.clientToDataMapper.schema(), searchParameters, paramList);
 
             if (StringUtils.isNotBlank(extraCriteria)) {
                 sqlBuilder.append(" and (").append(extraCriteria).append(")");
@@ -143,33 +151,14 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
         return this.paginationHelper.fetchPage(this.jdbcTemplate, sqlBuilder.toString(), paramList.toArray(), this.clientToDataMapper);
     }
 
-    private static Set<Integer> parseStatuses(String status) {
-        if (status == null) {
-            return Set.of();
-        }
-        Set<Integer> statuses = new LinkedHashSet<>();
-        for (String token : status.split(",", -1)) {
-            String name = token.trim();
-            ClientStatus clientStatus = ClientStatus.fromString(name);
-            if (clientStatus == ClientStatus.INVALID) {
-                String message = "The Status value '" + name + "' is not supported.";
-                ApiParameterError error = ApiParameterError.parameterErrorWithValue("validation.msg.client.status.value.is.not.supported",
-                        message, "status", name);
-                throw new PlatformApiDataValidationException(List.of(error));
-            }
-            statuses.add(clientStatus.getValue());
-        }
-        return statuses;
-    }
-
-    private String buildSqlStringFromClientCriteria(String schemaSql, final SearchParameters searchParameters, Set<Integer> statuses,
-            List<Object> paramList) {
+    private String buildSqlStringFromClientCriteria(String schemaSql, final SearchParameters searchParameters, List<Object> paramList) {
 
         final Long officeId = searchParameters.getOfficeId();
         final String externalId = searchParameters.getExternalId();
         final String displayName = searchParameters.getName();
         final String firstname = searchParameters.getFirstname();
         final String lastname = searchParameters.getLastname();
+        final String status = searchParameters.getStatus();
 
         String extraCriteria = "";
         if (officeId != null) {
@@ -189,9 +178,9 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
             extraCriteria += " and c.display_name like ? ";
         }
 
-        if (!statuses.isEmpty()) {
-            extraCriteria += " and c.status_enum in (" + String.join(", ", Collections.nCopies(statuses.size(), "?")) + ") ";
-            paramList.addAll(statuses);
+        if (status != null) {
+            ClientStatus clientStatus = ClientStatus.fromString(status);
+            extraCriteria += " and c.status_enum = " + clientStatus.getValue().toString() + " ";
         }
 
         if (firstname != null) {
@@ -243,9 +232,20 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
                 clientData.setClientNonPersonDetails(toClientNonPersonData(clientNonPerson));
             }
 
-            // Get client collaterals (mapped to DTOs by the collateral-management module)
-            final Set<ClientCollateralManagementData> clientCollateralManagementDataSet = this.clientCollateralReadService
-                    .retrieveCollateralDataForClient(clientId);
+            // Get client collaterals
+            final Collection<ClientCollateralManagement> clientCollateralManagements = this.clientCollateralManagementRepositoryWrapper
+                    .getCollateralsPerClient(clientId);
+            final Set<ClientCollateralManagementData> clientCollateralManagementDataSet = new HashSet<>();
+
+            // Map to client collateral data class
+            for (ClientCollateralManagement clientCollateralManagement : clientCollateralManagements) {
+                BigDecimal total = clientCollateralManagement.getTotal();
+                BigDecimal totalCollateral = clientCollateralManagement.getTotalCollateral(total);
+                clientCollateralManagementDataSet.add(new ClientCollateralManagementData(clientCollateralManagement.getId(),
+                        clientCollateralManagement.getCollaterals().getName(), clientCollateralManagement.getQuantity(),
+                        clientCollateralManagement.getCollaterals().getPctToBase(),
+                        clientCollateralManagement.getCollaterals().getBasePrice(), total, totalCollateral));
+            }
 
             final String clientGroupsSql = "select " + this.clientGroupsMapper.parentGroupsSchema();
 
@@ -391,7 +391,7 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
             this.schema = sqlBuilder.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.schema;
         }
 
@@ -500,9 +500,8 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
         final String hierarchy = currentUser.getOffice().getHierarchy();
         final String hierarchySearchString = hierarchy + "%";
 
-        // A client can belong to more than one group of the center.
-        final String sql = "select distinct " + this.membersOfGroupMapper.schema()
-                + " left join m_group g on pgc.group_id=g.id where o.hierarchy like ? and g.parent_id = ? and c.status_enum = ?";
+        final String sql = "select " + this.membersOfGroupMapper.schema()
+                + " left join m_group g on pgc.group_id=g.id where o.hierarchy like ? and g.parent_id = ? and c.status_enum = ? group by c.id";
 
         return this.jdbcTemplate.query(sql, this.membersOfGroupMapper, // NOSONAR
                 hierarchySearchString, centerId, ClientStatus.ACTIVE.getValue());
@@ -510,7 +509,7 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
 
     private static final class ParentGroupsMapper implements RowMapper<GroupGeneralData> {
 
-        private String parentGroupsSchema() {
+        public String parentGroupsSchema() {
             return "gp.id As groupId , gp.account_no as accountNo, gp.display_name As groupName from m_client cl JOIN m_group_client gc ON cl.id = gc.client_id "
                     + "JOIN m_group gp ON gp.id = gc.group_id WHERE cl.id  = ?";
         }
@@ -541,7 +540,7 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
             this.schema = builder.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.schema;
         }
 
@@ -572,7 +571,7 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
 
     private static final class ClientIdentifierMapper implements RowMapper<ClientData> {
 
-        private String clientLookupByIdentifierSchema() {
+        public String clientLookupByIdentifierSchema() {
             return "c.id as id, c.account_no as accountNo, c.firstname as firstname, c.middlename as middlename, c.lastname as lastname, "
                     + "c.fullname as fullname, c.display_name as displayName," + "c.office_id as officeId, o.name as officeName "
                     + " from m_client c, m_office o, m_client_identifier ci " + "where o.id = c.office_id and c.id=ci.client_id "
@@ -674,7 +673,7 @@ public class ClientReadPlatformServiceImpl implements ClientReadPlatformService 
             this.schema = builder.toString();
         }
 
-        private String schema() {
+        public String schema() {
             return this.schema;
         }
 

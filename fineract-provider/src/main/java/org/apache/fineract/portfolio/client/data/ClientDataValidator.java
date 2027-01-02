@@ -28,7 +28,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
@@ -44,9 +43,9 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.validator.PhoneNumberValidationService;
 import org.apache.fineract.infrastructure.dataqueries.data.EntityTables;
 import org.apache.fineract.infrastructure.dataqueries.data.StatusEnum;
-import org.apache.fineract.organisation.office.domain.Office;
+import org.apache.fineract.infrastructure.dataqueries.domain.EntityDatatableChecks;
+import org.apache.fineract.infrastructure.dataqueries.domain.EntityDatatableChecksRepository;
 import org.apache.fineract.portfolio.client.api.ClientApiConstants;
-import org.apache.fineract.portfolio.client.contract.ClientDatatableChecksReadService;
 import org.apache.fineract.portfolio.client.domain.LegalForm;
 import org.apache.fineract.validation.constraints.DateFormatValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,17 +56,17 @@ public final class ClientDataValidator {
 
     private final FromJsonHelper fromApiJsonHelper;
     private final ConfigurationReadPlatformService configurationReadPlatformService;
-    private final ClientDatatableChecksReadService clientDatatableChecksReadService;
+    private final EntityDatatableChecksRepository entityDatatableChecksRepository;
     private final PhoneNumberValidationService phoneNumberValidationService;
 
     @Autowired
     public ClientDataValidator(final FromJsonHelper fromApiJsonHelper,
             final ConfigurationReadPlatformService configurationReadPlatformService,
-            final ClientDatatableChecksReadService clientDatatableChecksReadService,
+            final EntityDatatableChecksRepository entityDatatableChecksRepository,
             final PhoneNumberValidationService phoneNumberValidationService) {
         this.fromApiJsonHelper = fromApiJsonHelper;
         this.configurationReadPlatformService = configurationReadPlatformService;
-        this.clientDatatableChecksReadService = clientDatatableChecksReadService;
+        this.entityDatatableChecksRepository = entityDatatableChecksRepository;
         this.phoneNumberValidationService = phoneNumberValidationService;
     }
 
@@ -540,7 +539,6 @@ public final class ClientDataValidator {
         }
 
         if (this.fromApiJsonHelper.parameterExists("isStaff", element)) {
-            atLeastOneParameterPassedForUpdate = true;
             final Boolean isStaffFlag = this.fromApiJsonHelper.extractBooleanNamed("isStaff", element);
             baseDataValidator.reset().parameter("isStaff").value(isStaffFlag).notNull();
         }
@@ -650,34 +648,6 @@ public final class ClientDataValidator {
             final String message = "Invalid dateFormat: `" + dateFormat + "`. Use a valid Java date/time pattern (e.g. dd MMMM yyyy).";
             dataValidationErrors.add(ApiParameterError.parameterError("validation.msg.invalid.dateFormat.format", message,
                     ClientApiConstants.dateFormatParamName));
-        }
-    }
-
-    public void validateClientNonPerson(final LocalDate dateOfBirth, final LocalDate incorpValidityTill, final Long constitutionId) {
-        final DataValidatorBuilder validator = new DataValidatorBuilder();
-
-        validateClientNonPersonDates(dateOfBirth, incorpValidityTill, validator);
-
-        if (constitutionId == null) {
-            validator.parameter(ClientApiConstants.constitutionIdParamName)
-                    .failWithExactCodeAndMessage("error.msg.clients.constitutionid.is.null", "Constitution ID may not be null");
-        }
-
-        throwExceptionIfValidationWarningsExist(validator.getDataValidationErrors());
-    }
-
-    public void validateClientNonPersonDates(final LocalDate dateOfBirth, final LocalDate incorpValidityTill) {
-        final DataValidatorBuilder validator = new DataValidatorBuilder();
-        validateClientNonPersonDates(dateOfBirth, incorpValidityTill, validator);
-        throwExceptionIfValidationWarningsExist(validator.getDataValidationErrors());
-    }
-
-    private void validateClientNonPersonDates(final LocalDate dateOfBirth, final LocalDate incorpValidityTill,
-            DataValidatorBuilder validator) {
-        if (incorpValidityTill != null && dateOfBirth != null && DateUtils.isAfter(dateOfBirth, incorpValidityTill)) {
-            validator.parameter(ClientApiConstants.incorpValidityTillParamName).failWithExactCodeAndMessage(
-                    "error.msg.clients.incorpValidityTill.after.incorp.date",
-                    "The incorporation validity date cannot be before the incorporation date.", incorpValidityTill);
         }
     }
 
@@ -934,90 +904,6 @@ public final class ClientDataValidator {
 
     }
 
-    public void validateClient(final String fullname, final String firstname, final String middlename, final String lastname,
-            final LocalDate submittedOnDate, final LocalDate activationDate, final LocalDate reopenedDate, final Office office) {
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        validateNameParts(fullname, firstname, middlename, lastname, dataValidationErrors);
-        validateActivationDate(submittedOnDate, activationDate, reopenedDate, office, dataValidationErrors);
-
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-    }
-
-    public void validateUpdate(final LocalDate submittedOnDate, final LocalDate activationDate, final LocalDate reopenedDate,
-            final Office office) {
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        // Name fields may coexist when switching between individual and organization.
-        validateActivationDate(submittedOnDate, activationDate, reopenedDate, office, dataValidationErrors);
-
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-    }
-
-    private void validateNameParts(final String fullname, final String firstname, final String middlename, final String lastname,
-            final List<ApiParameterError> dataValidationErrors) {
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("client");
-
-        if (StringUtils.isNotBlank(fullname)) {
-            baseDataValidator.reset().parameter(ClientApiConstants.firstnameParamName).value(firstname)
-                    .mustBeBlankWhenParameterProvided(ClientApiConstants.fullnameParamName, fullname);
-
-            baseDataValidator.reset().parameter(ClientApiConstants.middlenameParamName).value(middlename)
-                    .mustBeBlankWhenParameterProvided(ClientApiConstants.fullnameParamName, fullname);
-
-            baseDataValidator.reset().parameter(ClientApiConstants.lastnameParamName).value(lastname)
-                    .mustBeBlankWhenParameterProvided(ClientApiConstants.fullnameParamName, fullname);
-        } else {
-            baseDataValidator.reset().parameter(ClientApiConstants.firstnameParamName).value(firstname).notBlank().notExceedingLengthOf(50);
-            baseDataValidator.reset().parameter(ClientApiConstants.middlenameParamName).value(middlename).ignoreIfNull()
-                    .notExceedingLengthOf(50);
-            baseDataValidator.reset().parameter(ClientApiConstants.lastnameParamName).value(lastname).notBlank().notExceedingLengthOf(50);
-        }
-    }
-
-    private void validateActivationDate(final LocalDate submittedOnDate, final LocalDate activationDate, final LocalDate reopenedDate,
-            final Office office, final List<ApiParameterError> dataValidationErrors) {
-        if (submittedOnDate != null && DateUtils.isDateInTheFuture(submittedOnDate)) {
-            final String defaultUserMessage = "submitted date cannot be in the future.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.submittedOnDate.in.the.future",
-                    defaultUserMessage, ClientApiConstants.submittedOnDateParamName, submittedOnDate);
-
-            dataValidationErrors.add(error);
-        }
-        if (activationDate != null && DateUtils.isAfter(submittedOnDate, activationDate)) {
-            final String defaultUserMessage = "submitted date cannot be after the activation date";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.submittedOnDate.after.activation.date",
-                    defaultUserMessage, ClientApiConstants.submittedOnDateParamName, submittedOnDate);
-
-            dataValidationErrors.add(error);
-        }
-        if (activationDate != null && DateUtils.isAfter(reopenedDate, activationDate)) {
-            final String defaultUserMessage = "reopened date cannot be after the submittedon date";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.submittedOnDate.after.reopened.date",
-                    defaultUserMessage, ClientApiConstants.reopenedDateParamName, reopenedDate);
-
-            dataValidationErrors.add(error);
-        }
-        if (DateUtils.isDateInTheFuture(activationDate)) {
-            final String defaultUserMessage = "Activation date cannot be in the future.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.activationDate.in.the.future",
-                    defaultUserMessage, ClientApiConstants.activationDateParamName, activationDate);
-
-            dataValidationErrors.add(error);
-        }
-        if (activationDate != null) {
-            if (office.isOpeningDateAfter(activationDate)) {
-                final String defaultUserMessage = "Client activation date cannot be a date before the office opening date.";
-                final ApiParameterError error = ApiParameterError.parameterError(
-                        "error.msg.clients.activationDate.cannot.be.before.office.activation.date", defaultUserMessage,
-                        ClientApiConstants.activationDateParamName, activationDate);
-                dataValidationErrors.add(error);
-            }
-        }
-    }
-
     /**
      * Determines whether datatables are required for client creation based on configured entity datatable checks and
      * legal form.
@@ -1031,7 +917,11 @@ public final class ClientDataValidator {
         final Integer createStatus = StatusEnum.CREATE.getValue();
         final String entitySubtype = resolveEntitySubtype(legalFormId);
 
-        return this.clientDatatableChecksReadService.hasDatatableChecks(entityName, createStatus, entitySubtype);
+        final List<EntityDatatableChecks> requiredDatatables = entitySubtype == null
+                ? entityDatatableChecksRepository.findByEntityAndStatus(entityName, createStatus)
+                : entityDatatableChecksRepository.findByEntityAndStatusAndSubtype(entityName, createStatus, entitySubtype);
+
+        return requiredDatatables != null && !requiredDatatables.isEmpty();
     }
 
     /**
@@ -1042,7 +932,6 @@ public final class ClientDataValidator {
             return null;
         }
         final LegalForm legalForm = LegalForm.fromInt(legalFormId);
-        return legalForm != null ? legalForm.getLabel().toUpperCase(Locale.ROOT) : null;
+        return legalForm != null ? legalForm.getLabel().toUpperCase() : null;
     }
-
 }

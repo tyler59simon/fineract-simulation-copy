@@ -28,7 +28,7 @@ import org.apache.fineract.portfolio.loanaccount.domain.GroupLoanIndividualMonit
 @RequiredArgsConstructor
 public class GLIMAccountInfoWritePlatformServiceImpl implements GLIMAccountInfoWritePlatformService {
 
-    protected final GLIMAccountInfoRepository glimAccountRepository;
+    private final GLIMAccountInfoRepository glimAccountRepository;
 
     @Override
     public GroupLoanIndividualMonitoringAccount createGLIMAccount(String accountNumber, Group group, BigDecimal principalAmount,

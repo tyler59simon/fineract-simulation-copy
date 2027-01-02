@@ -73,8 +73,6 @@ public class WorkingCapitalLoanDelinquencyActionWriteServiceImpl implements Work
         final WorkingCapitalLoanDelinquencyAction saved = actionRepository.saveAndFlush(action);
         log.debug("Created WC loan delinquency action {} for loan {}", action.getAction(), workingCapitalLoanId);
 
-        WorkingCapitalLoanDelinquencyClassificationMode classification = WorkingCapitalLoanDelinquencyClassificationMode.NONE;
-
         if (DelinquencyAction.ENABLE.equals(action.getAction())) {
             // Mirror breach action management: close the open disable at the day before the enable date so the loan
             // stops being considered disabled from the enable date on.
@@ -90,32 +88,30 @@ public class WorkingCapitalLoanDelinquencyActionWriteServiceImpl implements Work
             if (!rangeScheduleService.hasSchedule(workingCapitalLoanId)) {
                 rangeScheduleService.generateInitialPeriod(workingCapitalLoan);
             }
-            rangeScheduleService.startPeriodsAtChargebacksAfterMaturity(workingCapitalLoan);
             rangeScheduleService.recalculateBaseExpectedAmount(workingCapitalLoan);
-            classification = rangeScheduleService.reprocessSchedulePeriods(workingCapitalLoan);
+            rangeScheduleService.reprocessDelinquencySchedule(workingCapitalLoan);
         } else if (DelinquencyAction.PAUSE.equals(action.getAction())) {
             rangeScheduleService.extendPeriodsForPause(workingCapitalLoan, action.getStartDate(), action.getEndDate());
             if (!action.getStartDate().isAfter(DateUtils.getBusinessLocalDate())) {
-                classification = rangeScheduleService.reprocessSchedulePeriods(workingCapitalLoan);
+                rangeScheduleService.reprocessDelinquencySchedule(workingCapitalLoan);
             }
         } else if (DelinquencyAction.RESCHEDULE.equals(action.getAction())) {
             rangeScheduleService.rescheduleMinimumPayment(workingCapitalLoan, action);
-            classification = rangeScheduleService.reprocessSchedulePeriods(workingCapitalLoan);
+            rangeScheduleService.reprocessDelinquencySchedule(workingCapitalLoan);
         } else if (DelinquencyAction.RESUME.equals(action.getAction())) {
             final WorkingCapitalLoanDelinquencyAction activePause = validator.findActivePauseForResume(existing,
                     DateUtils.getBusinessLocalDate());
-            classification = rangeScheduleService.resumeActivePause(workingCapitalLoan, activePause, action);
+            rangeScheduleService.resumeActivePause(workingCapitalLoan, activePause, action);
         } else if (DelinquencyAction.RESET.equals(action.getAction())) {
             rangeScheduleService.resetPeriods(workingCapitalLoan, action);
         } else if (DelinquencyAction.UNDO_RESET.equals(action.getAction())) {
             List<WorkingCapitalLoanDelinquencyAction> byWorkingCapitalLoanIdOrderById = actionRepository
                     .findByWorkingCapitalLoanIdOrderById(workingCapitalLoanId);
             rangeScheduleService.undoResetPeriods(workingCapitalLoan, action, byWorkingCapitalLoanIdOrderById);
-            classification = rangeScheduleService.reprocessSchedulePeriods(workingCapitalLoan);
+            rangeScheduleService.reprocessDelinquencySchedule(workingCapitalLoan);
         } else if (DelinquencyAction.DISABLE.equals(action.getAction())) {
             classificationService.liftDelinquencyClassification(workingCapitalLoan, action.getStartDate());
         }
-        classificationService.classifyDelinquencyOnFinalState(workingCapitalLoan, classification);
 
         businessEventNotifierService.notifyPostBusinessEvent(delinquencyActionEvent(action.getAction(), workingCapitalLoan));
 
