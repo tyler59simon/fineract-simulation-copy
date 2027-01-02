@@ -20,7 +20,6 @@ package org.apache.fineract.batch.command.internal;
 
 import static org.apache.fineract.batch.command.CommandStrategyUtils.relativeUrlWithoutVersion;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.UriInfo;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -47,11 +46,6 @@ public class GetDatatableEntryByAppTableIdCommandStrategy implements CommandStra
      * Data table api resource {@link DatatablesApiResource}.
      */
     private final DatatablesApiResource dataTablesApiResource;
-
-    /**
-     * The mapper that writes the REST responses, so a batch body matches the body of the single call.
-     */
-    private final ObjectMapper objectMapper;
 
     @Override
     public BatchResponse execute(final BatchRequest request, @SuppressWarnings("unused") UriInfo uriInfo) {
@@ -89,8 +83,7 @@ public class GetDatatableEntryByAppTableIdCommandStrategy implements CommandStra
 
         // Calls 'getDatatable' function from 'DatatablesApiResource' to
         // get the datatable details based on the appTableId
-        responseBody = BatchJsonBody.write(objectMapper,
-                dataTablesApiResource.getDatatable(dataTableName, appTableId, null, parameterizedUriInfo));
+        responseBody = dataTablesApiResource.getDatatable(dataTableName, appTableId, null, parameterizedUriInfo);
 
         response.setStatusCode(HttpStatus.SC_OK);
 

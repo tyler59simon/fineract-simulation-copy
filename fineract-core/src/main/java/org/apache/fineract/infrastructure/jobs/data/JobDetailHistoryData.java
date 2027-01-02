@@ -18,8 +18,7 @@
  */
 package org.apache.fineract.infrastructure.jobs.data;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
-import java.time.Instant;
+import java.util.Date;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
@@ -36,12 +35,10 @@ public class JobDetailHistoryData {
     private Long version;
 
     @SuppressWarnings("unused")
-    @JsonFormat(shape = JsonFormat.Shape.STRING)
-    private Instant jobRunStartTime;
+    private Date jobRunStartTime;
 
     @SuppressWarnings("unused")
-    @JsonFormat(shape = JsonFormat.Shape.STRING)
-    private Instant jobRunEndTime;
+    private Date jobRunEndTime;
 
     @SuppressWarnings("unused")
     private String status;
