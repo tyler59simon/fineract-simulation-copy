@@ -298,8 +298,6 @@ public class LoanChargePaymentWritePlatformService {
             }
         }
         if (newChargeRefundTxn != null) {
-            loanDeferredChargeWritePlatformService.applyChargeRefund(loanCharge, newChargeRefundTxn);
-            loanJournalEntryPoster.postJournalEntriesForLoanTransaction(newChargeRefundTxn, false, false);
             businessEventNotifierService.notifyPostBusinessEvent(new LoanBalanceChangedBusinessEvent(newChargeRefundTxn.getLoan()));
         }
         businessEventNotifierService.notifyPostBusinessEvent(new LoanChargeRefundBusinessEvent(newChargeRefundTxn));
