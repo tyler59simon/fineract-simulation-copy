@@ -20,9 +20,6 @@ package org.apache.fineract.template.domain;
 
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.gson.annotations.SerializedName;
-import java.util.Arrays;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 @JsonSerialize(using = TemplateEntitySerializer.class)
 public enum TemplateEntity {
@@ -30,9 +27,6 @@ public enum TemplateEntity {
     @SerializedName("client")
     CLIENT(0, "client"), @SerializedName("loan")
     LOAN(1, "loan");
-
-    private static final Map<Integer, TemplateEntity> BY_ID = Arrays.stream(values())
-            .collect(Collectors.toMap(TemplateEntity::getId, v -> v));
 
     private final int id;
     private final String name;
@@ -50,11 +44,4 @@ public enum TemplateEntity {
         return this.id;
     }
 
-    public static TemplateEntity fromInt(final int id) {
-        TemplateEntity entity = BY_ID.get(id);
-        if (entity == null) {
-            throw new IllegalArgumentException("Unknown template entity id: " + id);
-        }
-        return entity;
-    }
 }

@@ -18,7 +18,6 @@
  */
 package org.apache.fineract.portfolio.shareaccounts.domain;
 
-import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.accounts.exceptions.ShareAccountNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -27,27 +26,14 @@ import org.springframework.stereotype.Service;
 public class ShareAccountRepositoryWrapper {
 
     private final ShareAccountRepository shareAccountRepository;
-    private final PlatformSecurityContext context;
 
     @Autowired
-    public ShareAccountRepositoryWrapper(final ShareAccountRepository shareAccountRepository, final PlatformSecurityContext context) {
+    public ShareAccountRepositoryWrapper(final ShareAccountRepository shareAccountRepository) {
         this.shareAccountRepository = shareAccountRepository;
-        this.context = context;
     }
 
     public ShareAccount findOneWithNotFoundDetection(final Long accountId) {
         return this.shareAccountRepository.findById(accountId).orElseThrow(() -> new ShareAccountNotFoundException(accountId));
-    }
-
-    /**
-     * Finds a share account for a command that changes it. The row stays locked until the transaction ends, so that a
-     * second command on the same account waits and then sees what the first one changed.
-     */
-    public ShareAccount findOneInUserScope(final Long accountId) {
-        final ShareAccount account = this.shareAccountRepository.findOneLocked(accountId)
-                .orElseThrow(() -> new ShareAccountNotFoundException(accountId));
-        this.context.validateAccessRights(account.getClient().getOffice().getHierarchy());
-        return account;
     }
 
     public void save(final ShareAccount shareAccount) {

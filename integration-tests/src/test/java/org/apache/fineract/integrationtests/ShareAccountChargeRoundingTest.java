@@ -25,9 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -37,13 +35,13 @@ import org.apache.fineract.accounting.journalentry.service.AccountingProcessorHe
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.AccountChargesRequest;
 import org.apache.fineract.client.models.AccountRequest;
-import org.apache.fineract.client.models.ChargeCreateRequest;
-import org.apache.fineract.client.models.ChargeCreateResponse;
+import org.apache.fineract.client.models.ChargeRequest;
 import org.apache.fineract.client.models.GetAccountsCharges;
 import org.apache.fineract.client.models.GetAccountsPurchasedShares;
 import org.apache.fineract.client.models.GetAccountsTypeAccountIdResponse;
 import org.apache.fineract.client.models.GetJournalEntriesTransactionIdResponse;
 import org.apache.fineract.client.models.JournalEntryTransactionItem;
+import org.apache.fineract.client.models.PostChargesResponse;
 import org.apache.fineract.client.models.PostProductsTypeRequest;
 import org.apache.fineract.client.models.PostSavingsProductsRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignSavingsTestBase;
@@ -55,6 +53,7 @@ import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.Account;
 import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccountStatusType;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 @Slf4j
@@ -63,16 +62,17 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
     private static final String DATE = "01 January 2026";
     private static final String LATER_DATE = "01 June 2026";
 
-    private FeignShareAccountHelper shareAccountHelper;
+    private static FeignShareAccountHelper shareAccountHelper;
 
     private Long clientId;
-    // the products only give the rounding rules, so the tests share them; each test makes its own savings account
-    private final Map<String, Long> savingsProductIds = new HashMap<>();
-    private final Map<String, Long> shareProductIds = new HashMap<>();
 
     @BeforeAll
-    public void setupShareFixture() {
+    public static void setupShareAccountHelper() {
         shareAccountHelper = new FeignShareAccountHelper(FineractFeignClientHelper.getFineractFeignClient());
+    }
+
+    @BeforeEach
+    public void setup() {
         clientId = createClient();
     }
 
@@ -83,7 +83,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createActivationFeeFlatCharge(19.8);
+            PostChargesResponse chargeResponse = createActivationFeeFlatCharge(19.8);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 19.8, DATE);
@@ -104,7 +104,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createActivationFeeFlatCharge(0.55);
+            PostChargesResponse chargeResponse = createActivationFeeFlatCharge(0.55);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 0.55, DATE);
@@ -126,7 +126,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createActivationFeeFlatCharge(0.5);
+            PostChargesResponse chargeResponse = createActivationFeeFlatCharge(0.5);
 
             Long shareProductId = createShareProduct(0, 1);
             CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class,
@@ -143,7 +143,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createActivationFeeFlatCharge(19.8);
+            PostChargesResponse chargeResponse = createActivationFeeFlatCharge(19.8);
 
             Long shareProductId = createShareProductWithAccountingRule2(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 19.8, DATE);
@@ -183,7 +183,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 3);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createPurchaseFeeFlatCharge(19.8);
+            PostChargesResponse chargeResponse = createPurchaseFeeFlatCharge(19.8);
 
             Long shareProductId = createShareProduct(0, 3);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 19.8, DATE);
@@ -202,7 +202,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createPurchaseFeeFlatCharge(0.51);
+            PostChargesResponse chargeResponse = createPurchaseFeeFlatCharge(0.51);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 0.51, DATE);
@@ -222,7 +222,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createPurchaseFeeFlatCharge(0.5);
+            PostChargesResponse chargeResponse = createPurchaseFeeFlatCharge(0.5);
 
             Long shareProductId = createShareProduct(0, 1);
             CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class,
@@ -240,7 +240,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createPurchaseFeePercentCharge(2.5);
+            PostChargesResponse chargeResponse = createPurchaseFeePercentCharge(2.5);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 2.5, DATE);
@@ -259,7 +259,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createPurchaseFeePercentCharge(0.51);
+            PostChargesResponse chargeResponse = createPurchaseFeePercentCharge(0.51);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 0.51, DATE);
@@ -279,7 +279,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createPurchaseFeePercentCharge(0.5);
+            PostChargesResponse chargeResponse = createPurchaseFeePercentCharge(0.5);
 
             Long shareProductId = createShareProduct(0, 1);
             CallFailedRuntimeException exception = assertThrows(CallFailedRuntimeException.class,
@@ -297,7 +297,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createRedeemFeeFlatCharge(10.7);
+            PostChargesResponse chargeResponse = createRedeemFeeFlatCharge(10.7);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 10.7, DATE);
@@ -319,7 +319,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createRedeemFeeFlatCharge(0.6);
+            PostChargesResponse chargeResponse = createRedeemFeeFlatCharge(0.6);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 0.6, DATE);
@@ -342,7 +342,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createRedeemFeeFlatCharge(0.5);
+            PostChargesResponse chargeResponse = createRedeemFeeFlatCharge(0.5);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 0.5, DATE);
@@ -366,7 +366,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createRedeemFeePercentCharge(5.5);
+            PostChargesResponse chargeResponse = createRedeemFeePercentCharge(5.5);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 5.5, DATE);
@@ -388,7 +388,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createRedeemFeePercentCharge(1.5);
+            PostChargesResponse chargeResponse = createRedeemFeePercentCharge(1.5);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 1.5, DATE);
@@ -411,7 +411,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
             Long savingsProductId = createSavingsProduct(0, 1);
             Long savingsAccountId = createAndActivateSavingsAccount(savingsProductId, DATE);
 
-            ChargeCreateResponse chargeResponse = createRedeemFeePercentCharge(1);
+            PostChargesResponse chargeResponse = createRedeemFeePercentCharge(1);
 
             Long shareProductId = createShareProduct(0, 1);
             Long shareAccountId = applyShareAccount(clientId, shareProductId, savingsAccountId, chargeResponse.getResourceId(), 1, DATE);
@@ -433,8 +433,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
     // -----------------------------
 
     private Long createSavingsProduct(int digitsAfterDecimal, int inMultiplesOf) {
-        return savingsProductIds.computeIfAbsent(digitsAfterDecimal + "/" + inMultiplesOf,
-                key -> savingsProductHelper.createSavingsProduct(baseSavingsProduct(digitsAfterDecimal, inMultiplesOf)).getResourceId());
+        return savingsProductHelper.createSavingsProduct(baseSavingsProduct(digitsAfterDecimal, inMultiplesOf)).getResourceId();
     }
 
     /** The daily-interest product the RestAssured base built, in USD and with the rounding under test. */
@@ -464,53 +463,48 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
         return createApproveActivateSavings(clientId, productId, date);
     }
 
-    private ChargeCreateResponse createActivationFeeFlatCharge(double amount) {
+    private PostChargesResponse createActivationFeeFlatCharge(double amount) {
         String uniqueChargeName = "Share Account Activation Fee Flat " + UUID.randomUUID().toString().replace("-", "");
-        return chargesHelper.createCharge(new ChargeCreateRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
+        return chargesHelper.createCharge(new ChargeRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
                 .chargeTimeType(13) // ACTIVATION
                 .chargeCalculationType(1) // FLAT
                 .amount(amount).currencyCode("USD").locale("en").active(true).penalty(false));
     }
 
-    private ChargeCreateResponse createPurchaseFeeFlatCharge(double amount) {
+    private PostChargesResponse createPurchaseFeeFlatCharge(double amount) {
         String uniqueChargeName = "Share Account Purchase Fee Flat " + UUID.randomUUID().toString().replace("-", "");
-        return chargesHelper.createCharge(new ChargeCreateRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
+        return chargesHelper.createCharge(new ChargeRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
                 .chargeTimeType(14) // PURCHASE
                 .chargeCalculationType(1) // FLAT
                 .amount(amount).currencyCode("USD").locale("en").active(true).penalty(false));
     }
 
-    private ChargeCreateResponse createPurchaseFeePercentCharge(double amount) {
+    private PostChargesResponse createPurchaseFeePercentCharge(double amount) {
         String uniqueChargeName = "Share Account Purchase Fee Percent " + UUID.randomUUID().toString().replace("-", "");
-        return chargesHelper.createCharge(new ChargeCreateRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
+        return chargesHelper.createCharge(new ChargeRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
                 .chargeTimeType(14) // PURCHASE
                 .chargeCalculationType(2) // PERCENT
                 .amount(amount).currencyCode("USD").locale("en").active(true).penalty(false));
     }
 
-    private ChargeCreateResponse createRedeemFeeFlatCharge(double amount) {
+    private PostChargesResponse createRedeemFeeFlatCharge(double amount) {
         String uniqueChargeName = "Share Account Redeem Fee Flat " + UUID.randomUUID().toString().replace("-", "");
-        return chargesHelper.createCharge(new ChargeCreateRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
+        return chargesHelper.createCharge(new ChargeRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
                 .chargeTimeType(15) // REDEEM
                 .chargeCalculationType(1) // FLAT
                 .amount(amount).currencyCode("USD").locale("en").active(true).penalty(false));
     }
 
-    private ChargeCreateResponse createRedeemFeePercentCharge(double amount) {
+    private PostChargesResponse createRedeemFeePercentCharge(double amount) {
         String uniqueChargeName = "Share Account Redeem Fee Percent " + UUID.randomUUID().toString().replace("-", "");
-        return chargesHelper.createCharge(new ChargeCreateRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
+        return chargesHelper.createCharge(new ChargeRequest().name(uniqueChargeName).chargeAppliesTo(4) // SHARE
                 .chargeTimeType(15) // REDEEM
                 .chargeCalculationType(2) // PERCENT
                 .amount(amount).currencyCode("USD").locale("en").active(true).penalty(false));
     }
 
     private Long createShareProduct(int digitsAfterDecimal, int inMultiplesOf) {
-        return shareProductIds.computeIfAbsent(digitsAfterDecimal + "/" + inMultiplesOf,
-                key -> createNewShareProduct(digitsAfterDecimal, inMultiplesOf));
-    }
 
-    /** 1000 shares in total: enough for the 8 accounts of 100 shares that the tests approve on one product. */
-    private Long createNewShareProduct(int digitsAfterDecimal, int inMultiplesOf) {
         PostProductsTypeRequest request = new PostProductsTypeRequest().name("Share Product " + UUID.randomUUID()).shortName("SP")
                 .description("Description").currencyCode("USD").digitsAfterDecimal(digitsAfterDecimal).inMultiplesOf(inMultiplesOf)
                 .locale("en").totalShares(1000).unitPrice(1).nominalShares(20).allowDividendCalculationForInactiveClients(true)
@@ -638,7 +632,7 @@ public class ShareAccountChargeRoundingTest extends FeignSavingsTestBase {
         assertNotNull(accountData.getStatus());
         assertEquals((long) ShareAccountStatusType.ACTIVE.getValue(), accountData.getStatus().getId());
         assertEquals(ShareAccountStatusType.ACTIVE.getCode(), accountData.getStatus().getCode());
-        assertEquals(Boolean.valueOf(true), accountData.getStatus().getActive());
+        assertEquals(Boolean.TRUE, accountData.getStatus().getActive());
     }
 
     private GetAccountsPurchasedShares getChargePaymentTransaction(GetAccountsTypeAccountIdResponse accountData) {

@@ -36,9 +36,6 @@ public interface WorkingCapitalLoanBreachScheduleRepository extends JpaRepositor
 
     boolean existsByLoanId(Long loanId);
 
-    /** Whether a chargeback after the maturity date started a period of the loan. */
-    boolean existsByLoanIdAndPreviousToDateBeforeChargebackIsNotNull(Long loanId);
-
     Optional<WorkingCapitalLoanBreachSchedule> findTopByLoanIdOrderByPeriodNumberDesc(Long loanId);
 
     Optional<WorkingCapitalLoanBreachSchedule> findTopByLoanIdOrderByPeriodNumberAsc(Long loanId);
